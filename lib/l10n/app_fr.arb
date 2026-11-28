@@ -1527,6 +1527,8 @@
   "notifLocalAgentResultsSub": "Un objectif a été mis en pause, s’est bloqué, s’est mis en attente ou s’est terminé pendant que la session restait connectée",
   "notifRunsTitle": "Exécutions",
   "notifRunsSub": "Quand une exécution se termine, avec succès ou erreur",
+  "notifStopActionTitle": "Action Arrêter",
+  "notifStopActionSub": "Bouton Arrêter sur les notifications d’un tour en cours ; désactivez-la pour qu’un appui accidentel ne l’annule pas",
   "notifRepliesTitle": "Réponses",
   "notifRepliesSub": "Réponses reçues pendant que Hermes est en arrière-plan",
   "notifForegroundTitle": "Alerter aussi au premier plan",

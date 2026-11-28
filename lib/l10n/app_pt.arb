@@ -2252,6 +2252,8 @@
   "notifLocalAgentResultsSub": "Um objetivo foi pausado, bloqueado, aguardou ou terminou enquanto a sessão continuava conectada",
   "notifRunsTitle": "Execuções",
   "notifRunsSub": "Quando uma execução termina, com sucesso ou erro",
+  "notifStopActionTitle": "Ação Parar",
+  "notifStopActionSub": "Botão Parar nos avisos de um turno em andamento; desligue para que um toque acidental não o cancele",
   "notifRepliesTitle": "Respostas",
   "notifRepliesSub": "Respostas recebidas enquanto o Hermes está em segundo plano",
   "notifForegroundTitle": "Avisar também em primeiro plano",

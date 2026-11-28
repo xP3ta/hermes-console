@@ -1527,6 +1527,8 @@
   "notifLocalAgentResultsSub": "세션이 연결된 동안 goal이 일시 중지, 차단, 대기 또는 완료되었을 때",
   "notifRunsTitle": "실행",
   "notifRunsSub": "실행이 성공 또는 오류로 종료될 때",
+  "notifStopActionTitle": "중지 액션",
+  "notifStopActionSub": "실행 중인 턴의 알림에 중지 버튼을 표시합니다. 끄면 잘못 눌러도 실행이 중지되지 않습니다",
   "notifRepliesTitle": "답변",
   "notifRepliesSub": "Hermes가 백그라운드에 있는 동안 수신한 답변",
   "notifForegroundTitle": "앱 사용 중에도 알림",

@@ -1955,6 +1955,8 @@
   "notifLocalAgentResultsSub": "A goal paused, blocked, waited or finished while the session stayed connected",
   "notifRunsTitle": "Runs",
   "notifRunsSub": "When a run finishes successfully or with an error",
+  "notifStopActionTitle": "Stop action",
+  "notifStopActionSub": "Stop button on notifications of a running turn; turn it off so a stray tap cannot cancel it",
   "notifRepliesTitle": "Replies",
   "notifRepliesSub": "Replies received while Hermes is in the background",
   "notifForegroundTitle": "Also alert in foreground",

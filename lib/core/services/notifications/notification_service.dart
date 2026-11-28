@@ -581,6 +581,7 @@ class NotificationService
   LiveTurnNotifications _newLiveTurns() => LiveTurnNotifications(
     sink: _rich,
     strings: () => NotifL10n.of(_prefs),
+    hideStopAction: () => hideStopAction,
     whoFor: (turn) => _agentName(turn.connId, turn.profile),
     iconFor: (turn) => _richFace(
       turn.connId,
@@ -1198,6 +1199,12 @@ class NotificationService
   static const _kForeground = 'notif_even_foreground';
   static const _kKeepAlive = 'notif_keepalive_while_working';
   static const _kHideSensitive = 'notif_hide_sensitive_content';
+
+  /// La acción Stop de un aviso de turno en marcha es la única superficie
+  /// destructiva de la bandeja: un toque suelto cancela el turno, y con la
+  /// app cerrada lo cancela en el servidor. El aviso se queda; el botón se
+  /// puede quitar (por defecto se muestra, como hasta ahora).
+  static const hideStopActionPreferenceKey = 'notif_hide_stop_action';
   // Marca de que ya se pidió el permiso una vez (para no insistir en cada
   // arranque; Android 13+ solo muestra el diálogo la primera vez de todos modos).
   static const _kPermRequested = 'notif_perm_requested';
@@ -1365,6 +1372,14 @@ class NotificationService
   bool forceHideSensitiveContent = false;
   Future<void> setHideSensitiveContent(bool v) =>
       _prefs.setBool(_kHideSensitive, v);
+
+  /// Quita (o devuelve) la acción Stop de los avisos de un turno en marcha.
+  /// Solo cambia lo que dibuja la bandeja: el turno se sigue parando desde la
+  /// app. Una fila ya publicada toma el valor en su siguiente actualización.
+  bool get hideStopAction =>
+      _prefs.getBool(hideStopActionPreferenceKey) ?? false;
+  Future<void> setHideStopAction(bool v) =>
+      _prefs.setBool(hideStopActionPreferenceKey, v);
 
   bool get available => _available;
 

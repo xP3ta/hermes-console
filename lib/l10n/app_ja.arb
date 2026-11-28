@@ -1527,6 +1527,8 @@
   "notifLocalAgentResultsSub": "接続中のセッションでgoalが一時停止、ブロック、待機、完了になったとき",
   "notifRunsTitle": "実行",
   "notifRunsSub": "実行が成功または失敗して終了したとき",
+  "notifStopActionTitle": "停止アクション",
+  "notifStopActionSub": "実行中のターンの通知に停止ボタンを出します。オフにすると誤タップで実行を止められません",
   "notifRepliesTitle": "回答",
   "notifRepliesSub": "Hermesがバックグラウンドの間に受信した回答",
   "notifForegroundTitle": "前面でも通知",

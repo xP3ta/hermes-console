@@ -1527,6 +1527,8 @@
   "notifLocalAgentResultsSub": "Un goal è stato messo in pausa, bloccato, in attesa o terminato mentre la sessione era ancora connessa",
   "notifRunsTitle": "Esecuzioni",
   "notifRunsSub": "Quando un'esecuzione termina, con successo o errore",
+  "notifStopActionTitle": "Azione Interrompi",
+  "notifStopActionSub": "Pulsante Interrompi negli avvisi di un turno in corso; disattivalo perché un tocco accidentale non lo annulli",
   "notifRepliesTitle": "Risposte",
   "notifRepliesSub": "Risposte ricevute mentre Hermes è in background",
   "notifForegroundTitle": "Avvisa anche in primo piano",
