@@ -297,6 +297,11 @@ class RichRoomNoticePresenter implements RoomNoticePresenter {
   bool get _hideSensitive =>
       prefs.getBool('notif_hide_sensitive_content') ?? true;
 
+  /// The same switch as the chat rows: with it off, a working room keeps its
+  /// Live Update (and still opens on tap) but carries no Stop action.
+  bool get _hideStopAction =>
+      prefs.getBool(NotificationService.hideStopActionPreferenceKey) ?? false;
+
   String _conn = '';
 
   Future<String?> _face(String? profile, BotFaceBitmapState state) async {
@@ -630,7 +635,7 @@ class RichRoomNoticePresenter implements RoomNoticePresenter {
         startedAtMs: notice.startedAtMs,
         round: notice.round,
         open: open,
-        stopAction: readOnly
+        stopAction: readOnly || _hideStopAction
             ? null
             : NotificationActionPayload(
                 route: NotificationActionRoute.room,

@@ -302,7 +302,9 @@ void main() {
         expect(build(en)['openLabel'], 'Open room');
         // Read-only: no Stop, but the room still opens.
         final readOnly = build(es, stopAction: null);
+        // Both halves of the action are gone: the row's only gate.
         expect(readOnly.containsKey('stopLabel'), isFalse);
+        expect(readOnly.containsKey('actionPayload'), isFalse);
         expect(readOnly['openLabel'], 'Abrir sala');
         expect(readOnly['openPayload'], open.toPayload());
       });

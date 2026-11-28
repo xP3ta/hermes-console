@@ -1527,6 +1527,8 @@
   "notifLocalAgentResultsSub": "会话保持连接期间，目标暂停、受阻、进入等待或完成时",
   "notifRunsTitle": "运行",
   "notifRunsSub": "运行成功结束或出错时",
+  "notifStopActionTitle": "停止操作",
+  "notifStopActionSub": "在运行中回合的通知上显示停止按钮；关闭后误触也不会取消该运行",
   "notifRepliesTitle": "回复",
   "notifRepliesSub": "Hermes 在后台时收到的回复",
   "notifForegroundTitle": "前台也提醒",

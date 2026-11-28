@@ -240,12 +240,15 @@ String liveTurnTag(LiveTurnSnapshot turn) {
 /// says so instead of repeating the last phase. A check that is only
 /// pending (the socket was cut, the next read is due) keeps the last real
 /// state: the phase, the counts and the elapsed time.
+/// [hideStopAction]: the user removed the Stop action from running rows; the
+/// row is otherwise the same one.
 Map<String, Object?> liveTurnArgs(
   NotifL10n t,
   LiveTurnSnapshot turn, {
   required String who,
   String? iconPath,
   bool hideSensitive = false,
+  bool hideStopAction = false,
   bool offline = false,
   Duration timeout = LiveTurnNotifications.rowLifetime,
 }) {
@@ -282,7 +285,9 @@ Map<String, Object?> liveTurnArgs(
         : turn.profile,
     surface: turn.surface,
   );
-  final stop = turn.readOnly
+  // Stop is drawn only when both the label and the payload exist, so a null
+  // here is the whole button gone: no Kotlin change needed.
+  final stop = turn.readOnly || hideStopAction
       ? null
       : NotificationActionPayload(
           route: NotificationActionRoute.session,
@@ -339,6 +344,7 @@ class LiveTurnNotifications {
   LiveTurnNotifications({
     required this.sink,
     required this.strings,
+    this.hideStopAction = _neverHideStopAction,
     this.whoFor,
     this.iconFor,
     Duration minInterval = const Duration(seconds: 5),
@@ -367,6 +373,14 @@ class LiveTurnNotifications {
 
   final RichNotificationSink sink;
   final NotifL10n Function() strings;
+
+  /// Whether the Stop action is to be left out of running rows. Read on every
+  /// post, so flipping the setting reaches the row's next update.
+  final bool Function() hideStopAction;
+
+  /// The default: the row carries Stop (unless the connection is read-only,
+  /// which [liveTurnArgs] gates on its own).
+  static bool _neverHideStopAction() => false;
 
   /// Display name of the agent of a turn (the Bot, or the brand).
   final String Function(LiveTurnSnapshot turn)? whoFor;
@@ -569,6 +583,7 @@ class LiveTurnNotifications {
       turn,
       who: who,
       hideSensitive: row.hideSensitive,
+      hideStopAction: hideStopAction(),
       offline: row.offline,
       timeout: row.background ? backgroundRowLifetime : rowLifetime,
     );

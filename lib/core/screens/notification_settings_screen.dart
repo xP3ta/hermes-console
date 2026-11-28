@@ -168,6 +168,7 @@ class _NotificationSettingsScreenState
                   children: [
                     _masterSwitch(colors, notif, s),
                     ..._eventSwitches(colors, notif, s),
+                    _stopActionSwitch(colors, notif, s),
                     _foregroundSwitch(colors, notif, s),
                     if (Platform.isAndroid) _keepAliveSwitch(colors, notif, s),
                     if (Platform.isAndroid) _listenerSwitch(colors, notif, s),
@@ -625,6 +626,30 @@ class _NotificationSettingsScreenState
       subtitle: subtitle,
       value: value && enabled,
       onChanged: enabled ? onChanged : null,
+    );
+  }
+
+  /// The running row's Stop is the only destructive button in the tray: a
+  /// stray tap cancels the turn (server-side too, with the app closed). This
+  /// switch leaves the notice as it is and only drops the action. The tile
+  /// shows what the label says (is the action visible?); the preference
+  /// stores the opposite so that its default is today's behavior.
+  Widget _stopActionSwitch(
+    HermesThemeColors colors,
+    NotificationService notif,
+    Strings s,
+  ) {
+    return _eventSwitch(
+      colors,
+      enabled: notif.enabled,
+      icon: HIcons.stop_circle_outlined,
+      title: s.notifStopActionTitle,
+      subtitle: s.notifStopActionSub,
+      value: !notif.hideStopAction,
+      onChanged: (v) async {
+        await notif.setHideStopAction(!v);
+        if (mounted) setState(() {});
+      },
     );
   }
 

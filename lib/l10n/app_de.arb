@@ -1527,6 +1527,8 @@
   "notifLocalAgentResultsSub": "Ein Ziel wurde pausiert, blockiert, wartete oder wurde beendet, während die Sitzung verbunden blieb",
   "notifRunsTitle": "Ausführungen",
   "notifRunsSub": "Wenn eine Ausführung erfolgreich oder mit einem Fehler endet",
+  "notifStopActionTitle": "Stopp-Aktion",
+  "notifStopActionSub": "Stopp-Schaltfläche in den Hinweisen eines laufenden Durchgangs; aus, damit ein versehentlicher Tipp ihn nicht abbricht",
   "notifRepliesTitle": "Antworten",
   "notifRepliesSub": "Empfangene Antworten, während Hermes im Hintergrund ist",
   "notifForegroundTitle": "Auch im Vordergrund benachrichtigen",
