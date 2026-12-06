@@ -4100,6 +4100,19 @@ typedef StoredSessionMessageLoader =
       String profile,
     );
 
+/// A recovery transcript read together with the proof it carries.
+///
+/// [complete] is true only when the read positively covered the whole stored
+/// history: every page was fully parsed, the pagination metadata was valid
+/// and continuous, the oldest page was reached, and the newest page did not
+/// move while the pages were being read. A partial or unstable read still
+/// yields the rows it managed to read, but it can never prove that a prompt is
+/// absent: callers must treat that absence as unknown, not as a failed send.
+typedef RecoveryTranscriptReadResult = ({
+  List<Map<String, dynamic>> messages,
+  bool complete,
+});
+
 typedef _CompressionProjectionAuthority = ({
   bool disposed,
   String? runtime,
@@ -5310,7 +5323,7 @@ class ActiveChat with WidgetsBindingObserver {
   /// the turn epoch plus the number of resume snapshots this recovery has
   /// received, so a read that predates a snapshot never answers a consumer
   /// that judges that snapshot. Failures are never kept.
-  ({String key, DateTime at, Future<List<Map<String, dynamic>>> read})?
+  ({String key, DateTime at, Future<RecoveryTranscriptReadResult> read})?
   _sharedRecoveryRead;
   int _recoverySnapshotSeq = 0;
   int _recoveryLoopsActive = 0;
@@ -5335,14 +5348,15 @@ class ActiveChat with WidgetsBindingObserver {
   Future<List<Map<String, dynamic>>> loadRecoveryTranscriptSharedForTesting(
     String storedId,
     String profile,
-  ) => _loadRecoveryTranscriptShared(storedId, profile);
+  ) async =>
+      (await _loadRecoveryTranscriptShared(storedId, profile)).messages;
 
   void _markRecoveryConverged() {
     _recoveryConvergedRun = _recoveryRuns;
     _recoveryConvergedAt = DateTime.now();
   }
 
-  Future<List<Map<String, dynamic>>> _loadRecoveryTranscriptShared(
+  Future<RecoveryTranscriptReadResult> _loadRecoveryTranscriptShared(
     String storedId,
     String profile,
   ) async {
@@ -5352,7 +5366,11 @@ class ActiveChat with WidgetsBindingObserver {
     if (shared != null &&
         shared.key == key &&
         DateTime.now().difference(shared.at) < _recoveryReadReuse) {
-      return List<Map<String, dynamic>>.of(await shared.read);
+      final read = await shared.read;
+      return (
+        messages: List<Map<String, dynamic>>.of(read.messages),
+        complete: read.complete,
+      );
     }
     final read = _loadRecoveryTranscript(storedId, profile);
     final entry = (key: key, at: DateTime.now(), read: read);
@@ -5365,7 +5383,11 @@ class ActiveChat with WidgetsBindingObserver {
         },
       ),
     );
-    return List<Map<String, dynamic>>.of(await read);
+    final result = await read;
+    return (
+      messages: List<Map<String, dynamic>>.of(result.messages),
+      complete: result.complete,
+    );
   }
 
   int _resumeReconcileReservations = 0;
@@ -24892,23 +24914,51 @@ class ActiveChat with WidgetsBindingObserver {
 
   /// Whether the stored history holds [prompt] as a user row (another
   /// surface may have written after it, so not only the newest); null when
-  /// it could not be read.
+  /// it could not be read, or when the read could not prove it covered the
+  /// whole stored history.
+  ///
+  /// This deliberately takes a fresh read instead of the per-turn shared one:
+  /// the send verdict is made at settle time, and a shared response taken a
+  /// moment earlier (before the server stored the prompt) is exactly the stale
+  /// evidence that produced the false card.
   Future<bool?> _durableTranscriptHasNewestPrompt(String prompt) async {
-    final List<Map<String, dynamic>> transcript;
+    final RecoveryTranscriptReadResult read;
     try {
-      transcript = await _loadRecoveryTranscriptShared(
+      read = await _loadRecoveryTranscript(
         serverSessionId,
         _storedSessionProfile,
       ).timeout(liveTurnProbeTimeout);
     } catch (_) {
       return null;
     }
+    return _durableTranscriptPromptVerdict(read, prompt);
+  }
+
+  /// Test seam for the send-confirmation verdict.
+  @visibleForTesting
+  Future<bool?> durableTranscriptHasNewestPromptForTesting(String prompt) =>
+      _durableTranscriptHasNewestPrompt(prompt);
+
+  /// `true` when [prompt] is present: a positive find never needs a complete
+  /// read. An absence is `false` only when the read proved coverage of the
+  /// whole history and of the server's announced count; otherwise it is
+  /// `null`: a partial or shifted read cannot prove that a delivered prompt
+  /// never existed, and must not become the «no se confirmó» card.
+  bool? _durableTranscriptPromptVerdict(
+    RecoveryTranscriptReadResult read,
+    String prompt,
+  ) {
     final wanted = _normalizedPromptText(prompt);
-    return transcript.any(
+    final found = read.messages.any(
       (message) =>
           isRealUserTurn(message) &&
           _normalizedPromptText(message['content']) == wanted,
     );
+    if (found) return true;
+    if (!read.complete || !_restTranscriptCoversAnnouncedCount(read.messages)) {
+      return null;
+    }
+    return false;
   }
 
   /// [_failRun]'s close without its error row or failure notice: the turn
@@ -25684,10 +25734,10 @@ class ActiveChat with WidgetsBindingObserver {
     }
     final List<Map<String, dynamic>> transcript;
     try {
-      transcript = await _loadRecoveryTranscriptShared(
+      transcript = (await _loadRecoveryTranscriptShared(
         serverSessionId,
         _storedSessionProfile,
-      );
+      )).messages;
     } catch (_) {
       return false;
     }
@@ -26100,7 +26150,16 @@ class ActiveChat with WidgetsBindingObserver {
       snapshot.identityAliasesConsistent &&
       snapshot.storedSessionId == (_desktopStoredSessionId ?? serverSessionId);
 
-  Future<List<Map<String, dynamic>>> _loadRecoveryTranscript(
+  /// Reads the recovery transcript and says whether the read proved that it
+  /// covered the whole stored history (see [RecoveryTranscriptReadResult]).
+  ///
+  /// The paginated path used to answer a bare list, losing the difference
+  /// between «the whole history has no such row» and «these pages have no such
+  /// row». Pages are read newest-first while the session may keep growing: the
+  /// newest page can move mid-walk, and an older page can silently stop
+  /// announcing pagination. Neither proves absence, so both now finish as an
+  /// incomplete read instead of a false «the message was not stored» verdict.
+  Future<RecoveryTranscriptReadResult> _loadRecoveryTranscript(
     String storedId,
     String profile,
   ) async {
@@ -26112,7 +26171,10 @@ class ActiveChat with WidgetsBindingObserver {
         !gateway.isConnected ||
         gateway is! HermesDesktopSessionHistoryGateway ||
         _desktopRuntimeSessionId == null) {
-      return _loadStoredMessages(profile);
+      // getMessages (the production whole-transcript reader) walks every page
+      // to the end or throws; injected loaders and the one-shot Dashboard read
+      // hand back the whole response without page metadata.
+      return (messages: await _loadStoredMessages(profile), complete: true);
     }
     final pages = <List<Map<String, dynamic>>>[];
     final signatures = <String>{};
@@ -26127,6 +26189,10 @@ class ActiveChat with WidgetsBindingObserver {
           message,
     ];
     var offset = 0;
+    var complete = false;
+    List<Map<String, dynamic>>? newestPage;
+    String? newestPageSignature;
+    var newestPageReturned = 0;
     while (true) {
       final page = await _requestStoredMessagesPage(
         storedSessionId: storedId,
@@ -26138,18 +26204,94 @@ class ActiveChat with WidgetsBindingObserver {
       if (!page.messagesFullyParsed || !page.paginationFullyParsed) {
         throw StateError('Incomplete recovery transcript');
       }
-      if (!page.paginationProvided) return withContent(page.messages);
+      if (!page.paginationProvided) {
+        // A legacy one-shot answer at offset 0 is the whole history. Losing
+        // the metadata after pagination already advanced proves only the rows
+        // read so far: never present this tail as the whole transcript.
+        pages.add(page.messages);
+        complete = offset == 0;
+        break;
+      }
       if (page.limit != 500 || page.offset != offset) {
         throw StateError('Invalid recovery pagination');
       }
+      if (newestPage != null) {
+        _requireRecoveryPageContinuity(newestPage, page.messages);
+      } else {
+        newestPage = page.messages;
+        newestPageSignature = jsonEncode(page.messages);
+        newestPageReturned = page.returned;
+      }
       pages.add(page.messages);
-      if (page.returned < 500) break;
+      if (page.returned < 500) {
+        complete = true;
+        break;
+      }
       if (!signatures.add(jsonEncode(page.messages))) {
         throw StateError('Recovery pagination stalled');
       }
       offset += page.returned;
     }
-    return withContent([for (final page in pages.reversed) ...page]);
+    if (complete && newestPageSignature != null) {
+      // Positive proof that the newest edge did not move while the older
+      // pages were read: re-read it and demand the same rows. A page that
+      // changed means offset pagination was not coherent, and absence in the
+      // union is unproven.
+      final head = await _requestStoredMessagesPage(
+        storedSessionId: storedId,
+        profile: profile,
+        limit: 500,
+        offset: 0,
+        allowNativeHistory: false,
+      );
+      if (!head.messagesFullyParsed ||
+          !head.paginationFullyParsed ||
+          !head.paginationProvided ||
+          head.limit != 500 ||
+          head.offset != 0 ||
+          head.returned != newestPageReturned ||
+          jsonEncode(head.messages) != newestPageSignature) {
+        throw StateError('Unstable recovery transcript');
+      }
+    }
+    return (
+      messages: withContent([for (final page in pages.reversed) ...page]),
+      complete: complete,
+    );
+  }
+
+  /// A newer page and the next older page must not overlap (and, when every
+  /// row carries a row id, the older page must sit strictly below the newer
+  /// one). Overlap is what a row inserted at the head during the walk looks
+  /// like: offsets shift older by one and a row is read twice while the new
+  /// row itself was never in a page. Such a walk proves nothing about absence.
+  void _requireRecoveryPageContinuity(
+    List<Map<String, dynamic>> newer,
+    List<Map<String, dynamic>> older,
+  ) {
+    if (newer.isEmpty || older.isEmpty) return;
+    Set<int> rowIdsOf(List<Map<String, dynamic>> rows) {
+      final ids = <int>{};
+      for (final row in rows) {
+        final rowId = canonicalTranscriptIdentity(row)?.rowId;
+        if (rowId != null) ids.add(rowId);
+      }
+      return ids;
+    }
+
+    final newerRowIds = rowIdsOf(newer);
+    final olderRowIds = rowIdsOf(older);
+    if (newerRowIds.length == newer.length &&
+        olderRowIds.length == older.length) {
+      if (olderRowIds.reduce(math.max) >= newerRowIds.reduce(math.min)) {
+        throw StateError('Recovery pagination shifted');
+      }
+      return;
+    }
+    final newerRows = <String>{for (final row in newer) jsonEncode(row)};
+    if (older.any((row) => newerRows.contains(jsonEncode(row)))) {
+      throw StateError('Recovery pagination shifted');
+    }
   }
 
   /// Resume only: a complete, causally anchored TURN can settle without
@@ -26354,16 +26496,17 @@ class ActiveChat with WidgetsBindingObserver {
         _turnEpochInvalidated.future,
       );
       if (read == null ||
+          !read.complete ||
           !_canRecoverTurn(turnEpoch) ||
           loadEpoch != _messageLoadEpoch ||
           storedId != serverSessionId ||
           profile != _storedSessionProfile) {
         return _RecoveryTranscriptRead.unread;
       }
-      if (!_restTranscriptCoversAnnouncedCount(read)) {
+      if (!_restTranscriptCoversAnnouncedCount(read.messages)) {
         return _RecoveryTranscriptRead.unread;
       }
-      transcript = read;
+      transcript = read.messages;
     } catch (_) {
       return _RecoveryTranscriptRead.unread;
     }

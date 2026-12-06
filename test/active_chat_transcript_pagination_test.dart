@@ -313,6 +313,56 @@ class _CompactedTranscriptServer {
   });
 }
 
+/// Serves the `order=latest` pages a recovery transcript walk reads, with two
+/// knobs the production read has to survive: a page that stops announcing
+/// pagination after the first one, and a row that lands at the head while the
+/// walk is already reading older pages.
+class _RecoveryVerdictServer {
+  _RecoveryVerdictServer({required this.rows, this.dropPaginationFromOffset});
+
+  final List<Map<String, dynamic>> rows;
+  final int? dropPaginationFromOffset;
+
+  /// Added at the head (the end of the chronological list) right after the
+  /// next newest page is answered.
+  Map<String, dynamic>? insertAfterNextNewestPage;
+  final requests = <Uri>[];
+
+  http.Client client() => MockClient((request) async {
+    requests.add(request.url);
+    final limit = int.parse(request.url.queryParameters['limit'] ?? '120');
+    final offset = int.parse(request.url.queryParameters['offset'] ?? '0');
+    final end = math.max(0, rows.length - offset);
+    final start = math.max(0, end - limit);
+    final page = rows.sublist(start, end);
+    final drop =
+        dropPaginationFromOffset != null &&
+        offset >= dropPaginationFromOffset!;
+    final body = <String, Object?>{
+      'object': 'list',
+      'session_id': 'stored-chat',
+      'data': page,
+      if (!drop)
+        'pagination': {
+          'limit': limit,
+          'offset': offset,
+          'order': 'latest',
+          'returned': page.length,
+        },
+    };
+    final pending = insertAfterNextNewestPage;
+    if (pending != null && offset == 0) {
+      insertAfterNextNewestPage = null;
+      rows.add(pending);
+    }
+    return http.Response(
+      jsonEncode(body),
+      200,
+      headers: {'content-type': 'application/json'},
+    );
+  });
+}
+
 class _OutOfOrderTranscriptServer {
   final requests = <({Uri url, Completer<http.Response> response})>[];
 
@@ -513,9 +563,137 @@ List<Map<String, dynamic>> _generatedImageRefs(Map<String, dynamic> message) {
       .toList(growable: false);
 }
 
+/// Regression cover for the send-confirmation verdict (REVISION-4 E): only a
+/// read that proved it covered the whole stored history may turn an absent
+/// prompt into the «no se confirmó» card. A truncated or shifted read must
+/// answer unknown and settle the turn without that card.
+void durableSendConfirmationTests() {
+  group('durable send confirmation', () {
+    Future<ActiveChat> open(
+      String id,
+      _RecoveryVerdictServer server, {
+      required int messageCount,
+    }) async {
+      final gateway = _HistoryGateway()
+        ..snapshot = DesktopSessionSnapshot(
+          runtimeSessionId: 'runtime-$id',
+          storedSessionId: 'stored-chat',
+          created: false,
+          messagesProvided: false,
+          messageCount: messageCount,
+        )
+        ..loader = () async => SessionMessagesPage.fromRaw(
+          rawMessages: const [],
+          pagination: null,
+          paginationProvided: false,
+        );
+      final chat = _chat(
+        id,
+        server.client(),
+        gateway: gateway,
+        transcriptPageSizeForTesting: 500,
+      );
+      addTearDown(chat.dispose);
+      await chat.loadMessages(expectedMessageCount: messageCount);
+      return chat;
+    }
+
+    test('a complete transcript without the prompt is false (the card may '
+        'show)', () async {
+      final server = _RecoveryVerdictServer(rows: _rows(3));
+      final chat = await open(
+        'verdict-complete-absent',
+        server,
+        messageCount: 3,
+      );
+
+      expect(
+        await chat.durableTranscriptHasNewestPromptForTesting(
+          'mensaje no guardado',
+        ),
+        isFalse,
+      );
+    });
+
+    test('a complete transcript with the prompt is true', () async {
+      final server = _RecoveryVerdictServer(
+        rows: [
+          ..._rows(2),
+          {
+            'id': 3,
+            'message_id': 'msg-3',
+            'role': 'user',
+            'content': 'mensaje guardado',
+          },
+        ],
+      );
+      final chat = await open(
+        'verdict-complete-present',
+        server,
+        messageCount: 3,
+      );
+
+      expect(
+        await chat.durableTranscriptHasNewestPromptForTesting(
+          'mensaje guardado',
+        ),
+        isTrue,
+      );
+    });
+
+    test('a truncated pagination with the prompt absent is unknown, not '
+        'false', () async {
+      final server = _RecoveryVerdictServer(
+        rows: _rows(600),
+        dropPaginationFromOffset: 500,
+      );
+      final chat = await open(
+        'verdict-truncated',
+        server,
+        messageCount: 600,
+      );
+
+      expect(
+        await chat.durableTranscriptHasNewestPromptForTesting(
+          'mensaje no guardado',
+        ),
+        isNull,
+      );
+    });
+
+    test(
+      'a prompt that lands at the head mid-walk is unknown, not false',
+      () async {
+        final server = _RecoveryVerdictServer(rows: _rows(600));
+        final chat = await open(
+          'verdict-shifted',
+          server,
+          messageCount: 600,
+        );
+        // The next offset-0 page is answered first, then this row is stored,
+        // so the newest edge moved while the walk reads the older pages.
+        server.insertAfterNextNewestPage = {
+          'id': 601,
+          'message_id': 'msg-601',
+          'role': 'user',
+          'content': 'mensaje recién guardado',
+        };
+
+        expect(
+          await chat.durableTranscriptHasNewestPromptForTesting(
+            'mensaje no guardado',
+          ),
+          isNull,
+        );
+      },
+    );
+  });
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   lc1215NativeLongSessionTests();
+  durableSendConfirmationTests();
 
   test(
     'native history keeps a REST-401 profile visible with recovery open',
