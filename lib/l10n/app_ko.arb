@@ -9586,6 +9586,8 @@
   "lflHapticsSubtitle": "탭하거나 전송하거나 턴이 끝날 때 부드럽게 진동합니다. 시스템의 터치 피드백이 꺼져 있으면 진동하지 않습니다",
   "lflDrawerSwipeTitle": "스와이프로 메뉴 열기",
   "lflDrawerSwipeSubtitle": "왼쪽 가장자리에서 스와이프하여 메뉴를 엽니다. 끄면 메뉴 버튼으로 열리고, 가장자리는 Android 뒤로 가기 제스처와 가로 스크롤에 사용됩니다",
+  "slSwipeArchiveTitle": "스와이프로 보관",
+  "slSwipeArchiveSubtitle": "대화를 오른쪽으로 끌면 보관됩니다. 보관된 대화는 같은 동작으로 목록에 다시 표시됩니다. 끄면 이 스와이프로 대화를 위에 고정하거나 고정을 해제합니다",
   "notifBgTitle": "백그라운드에서 수신",
   "notifBgSub": "앱이 닫혀 있어도 알림 수신 · 지속 알림 사용",
   "notifBgActive": "직접 끌 때까지 활성화됨 · 에이전트 이벤트 수신 중",

@@ -9586,6 +9586,8 @@
   "lflHapticsSubtitle": "Une vibration douce quand vous touchez, envoyez ou qu'un tour se termine. Si le retour tactile du système est désactivé, elle reste muette aussi",
   "lflDrawerSwipeTitle": "Ouvrir le menu en balayant",
   "lflDrawerSwipeSubtitle": "Balayez depuis le bord gauche pour ouvrir le menu. Désactivé, le menu s'ouvre avec son bouton et le bord reste au geste Retour d'Android et au défilement horizontal",
+  "slSwipeArchiveTitle": "Balayer pour archiver",
+  "slSwipeArchiveSubtitle": "Glisser une conversation vers la droite l'archive ; le même geste ramène une conversation archivée dans la liste. Désactivé, ce balayage épingle ou désépingle la conversation",
   "notifBgTitle": "Écouter en arrière-plan",
   "notifBgSub": "Reçoit les alertes avec l’application fermée · utilise une notification persistante",
   "notifBgActive": "Actif jusqu’à désactivation · écoute les événements de l’agent",

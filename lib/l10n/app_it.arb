@@ -9586,6 +9586,8 @@
   "lflHapticsSubtitle": "Una vibrazione leggera quando tocchi, invii o un turno finisce. Se il feedback tattile del sistema è disattivato, resta silenzioso",
   "lflDrawerSwipeTitle": "Apri il menu scorrendo",
   "lflDrawerSwipeSubtitle": "Scorri dal bordo sinistro per aprire il menu. Se disattivato, il menu si apre con il suo pulsante e il bordo resta al gesto Indietro di Android e allo scorrimento orizzontale",
+  "slSwipeArchiveTitle": "Scorri per archiviare",
+  "slSwipeArchiveSubtitle": "Trascinare una conversazione verso destra la archivia; lo stesso gesto riporta nella lista una conversazione archiviata. Se disattivato, questo scorrimento fissa in alto o toglie il fissaggio della conversazione",
   "notifBgTitle": "Ascolta in background",
   "notifBgSub": "Ricevi avvisi con l'app chiusa · usa una notifica persistente",
   "notifBgActive": "Attivo finché non lo disattivi · ascolto degli eventi dell'agente",

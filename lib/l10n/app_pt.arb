@@ -14500,7 +14500,7 @@
   "lflDrawerSwipeTitle": "Abrir o menu deslizando",
   "lflDrawerSwipeSubtitle": "Deslize a partir da borda esquerda para abrir o menu. Desativado, o menu abre pelo botão e a borda fica para o gesto Voltar do Android e para a rolagem horizontal",
   "slSwipeArchiveTitle": "Deslizar para arquivar",
-  "slSwipeArchiveSubtitle": "Arrastar uma conversa para a direita a arquiva, e o mesmo gesto a devolve à lista desde Arquivo. Desativado, esse gesto fixa e desfixa a conversa",
+  "slSwipeArchiveSubtitle": "Arrastar uma conversa para a direita a arquiva; o mesmo gesto a devolve à lista quando está arquivada. Desativado, esse gesto fixa e desfixa a conversa",
   "notifBgTitle": "Escutar em segundo plano",
   "notifBgSub": "Recebe avisos com o app fechado · usa uma notificação persistente",
   "notifBgActive": "Ativo até você desativar · escutando eventos do agente",

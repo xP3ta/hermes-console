@@ -9586,6 +9586,8 @@
   "lflHapticsSubtitle": "Ein sanftes Vibrieren beim Tippen, Senden und wenn ein Durchlauf endet. Ist das Tastfeedback des Systems aus, bleibt es ebenfalls still",
   "lflDrawerSwipeTitle": "Menü durch Wischen öffnen",
   "lflDrawerSwipeSubtitle": "Vom linken Rand wischen, um das Menü zu öffnen. Wenn aus, öffnet sich das Menü über seine Schaltfläche, und der Rand bleibt der Zurück-Geste von Android und dem horizontalen Scrollen",
+  "slSwipeArchiveTitle": "Zum Archivieren wischen",
+  "slSwipeArchiveSubtitle": "Eine Unterhaltung nach rechts ziehen archiviert sie; dieselbe Geste holt eine archivierte Unterhaltung in die Liste zurück. Wenn aus, heftet diese Wischgeste die Unterhaltung oben an bzw. löst die Anheftung",
   "notifBgTitle": "Im Hintergrund zuhören",
   "notifBgSub": "Empfängt Hinweise bei geschlossener App · verwendet eine dauerhafte Benachrichtigung",
   "notifBgActive": "Aktiv bis zur Deaktivierung · wartet auf Agentenereignisse",

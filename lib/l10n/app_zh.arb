@@ -9586,6 +9586,8 @@
   "lflHapticsSubtitle": "点按、发送和一轮结束时轻轻振动。如果系统的触摸反馈已关闭，则同样不会振动",
   "lflDrawerSwipeTitle": "滑动打开菜单",
   "lflDrawerSwipeSubtitle": "从左边缘滑动打开菜单。关闭时通过菜单按钮打开，左边缘留给 Android 返回手势和横向滚动",
+  "slSwipeArchiveTitle": "滑动归档",
+  "slSwipeArchiveSubtitle": "将对话向右拖动即可归档；已归档的对话可用同一手势恢复到列表。关闭时，该滑动用于置顶或取消置顶对话",
   "notifBgTitle": "后台监听",
   "notifBgSub": "应用关闭时也接收提醒 · 会显示常驻通知",
   "notifBgActive": "持续运行，直到你关闭 · 正在监听智能体事件",
