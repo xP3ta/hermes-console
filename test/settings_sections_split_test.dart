@@ -36,6 +36,7 @@ final Map<SettingsSection, Set<String>> _own = {
     'settings-reactions',
     'settings-pinned-prompt',
     'settings-reasoning-collapsed',
+    'settings-links-outside',
     'settings-streaming-cursor',
   },
   SettingsSection.appearance: {

@@ -19,6 +19,7 @@ import '../../browser/open_web_link.dart';
 import '../../design/tokens.dart';
 import '../../screens/image_viewer_screen.dart';
 import '../../services/chat_stream_trace.dart';
+import '../../services/link_opening_prefs.dart';
 import '../../services/media_dimensions.dart' show imageDimensionsFromHeader;
 import '../../theme/app_theme.dart';
 import '../../theme/theme_contrast.dart';
@@ -348,9 +349,11 @@ bool isAllowedMarkdownLinkScheme(String? href) {
 
 /// Abre un enlace tocado dentro del markdown del chat (usuario o agente),
 /// validando el esquema con [isAllowedMarkdownLinkScheme] antes de lanzarlo.
-/// Un enlace `http`/`https` se abre dentro de la app, en el navegador
-/// integrado ([openWebLinkInApp], decisión de the owner para 1.4.0; Desktop lo
-/// abre fuera); `mailto:` sigue yendo a la app de correo.
+/// Un enlace `http`/`https` se abre donde diga el ajuste (Ajustes → Chat →
+/// «Abrir los enlaces fuera»): por defecto aquí dentro, en el navegador de la
+/// app, como desde la 1.4.0; con el ajuste encendido, fuera, en el navegador
+/// del teléfono, que es el único con las sesiones de la persona. `mailto:`
+/// sigue yendo a la app de correo.
 Future<void> openChatMarkdownLink(BuildContext context, String? href) async {
   // A link to a file of the agent's machine opens as the file chip does:
   // in the viewer when the conversation can read it, else its path is copied.
@@ -381,7 +384,10 @@ Future<void> openChatMarkdownLink(BuildContext context, String? href) async {
     return;
   }
   final uri = Uri.parse(href!);
-  if (openWebLinkInApp(context, uri)) return;
+  // In the app's own browser unless Settings sends them out (Settings → Chat →
+  // «Abrir los enlaces fuera»): a WebView has none of the person's logins, and
+  // the system browser has none of the chat around it.
+  if (!LinkOpeningPrefs.openOutside && openWebLinkInApp(context, uri)) return;
   try {
     await launchUrl(uri, mode: LaunchMode.externalApplication);
   } catch (e) {

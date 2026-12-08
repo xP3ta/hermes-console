@@ -17,6 +17,7 @@ import '../services/chat_content_extractor.dart';
 import '../services/connection_manager.dart';
 import '../services/generated_media_service.dart';
 import '../services/global_artifacts.dart';
+import '../services/link_opening_prefs.dart';
 import '../theme/app_theme.dart';
 import '../utils/session_title.dart';
 import '../widgets/artifacts/artifact_sections.dart';
@@ -62,7 +63,8 @@ class ArtifactsScreen extends StatefulWidget {
   final void Function(BuildContext context, Session session)? openChat;
 
   /// Opens an `http`/`https` link inside the app; the in-app browser by
-  /// default.
+  /// default (tests inject a fake). The setting may send links outside
+  /// instead ([LinkOpeningPrefs]).
   final void Function(BuildContext context, Uri uri)? openInApp;
 
   /// Brings an image or file of [session] into the media cache; the
@@ -202,31 +204,61 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
     );
   }
 
+  /// An `http`/`https` [uri] in the browser the setting picks. False when it
+  /// did not take it.
+  Future<bool> _openLink(Uri uri) => LinkOpeningPrefs.openOutside
+      ? _launchOutside(uri)
+      : Future.value(_openInApp(uri));
+
+  /// [uri] in the phone's browser (`LaunchMode.externalApplication`); false
+  /// when nothing on the phone took it.
+  Future<bool> _launchOutside(Uri uri) async {
+    try {
+      return await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// [uri] in the in-app browser, coming back here; false when it is not a
+  /// web address.
+  bool _openInApp(Uri uri) {
+    final open = widget.openInApp;
+    if (open != null) {
+      if (!isBrowsableWebUri(uri)) return false;
+      open(context, uri);
+      return true;
+    }
+    return openWebLinkInApp(
+      context,
+      uri,
+      backLabel: Strings.of(context).brwBackToArtifacts,
+    );
+  }
+
+  /// The long press of a link row: the same address in the OTHER browser.
+  void _openLinkElsewhere(ChatContentItem item) {
+    final uri = Uri.tryParse(item.href);
+    if (uri == null) return;
+    if (LinkOpeningPrefs.openOutside) {
+      _openInApp(uri);
+    } else {
+      // Not _openLink: that one follows the setting, and this is the gesture
+      // that goes against it.
+      unawaited(_launchOutside(uri));
+    }
+  }
+
   Future<void> _open(ChatContentItem item) async {
     if (_opening) return;
     final strings = Strings.of(context);
     final notice = AppFeedback.of(context);
     if (item.kind == ChatContentKind.link) {
+      // The browser the setting picks (Settings → Chat → «Abrir los enlaces
+      // fuera»); a long press on the row opens the other one.
       final uri = Uri.tryParse(item.href);
       if (uri == null) return;
-      final inApp = widget.openInApp;
-      if (inApp != null && isBrowsableWebUri(uri)) {
-        inApp(context, uri);
-        return;
-      }
-      if (openWebLinkInApp(
-        context,
-        uri,
-        backLabel: strings.brwBackToArtifacts,
-      )) {
-        return;
-      }
-      bool ok;
-      try {
-        ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
-      } catch (_) {
-        ok = false;
-      }
+      final ok = await _openLink(uri);
       if (!ok && mounted) {
         notice.notify(FeedbackKind.error, strings.sa1215OpenFailed(item.label));
       }
@@ -442,6 +474,7 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
                     : null,
                 onOpen: (item) => unawaited(_open(item)),
                 onCopy: (item) => unawaited(_copy(item)),
+                onOpenElsewhere: _openLinkElsewhere,
                 keyOf: (item) => byItem[item]?.key ?? item.label,
                 originOf: (item) => _originOf(strings, item),
               );

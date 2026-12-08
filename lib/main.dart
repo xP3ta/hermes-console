@@ -37,6 +37,7 @@ import 'core/services/pinned_prompt_prefs.dart';
 import 'core/services/release_logging.dart';
 import 'core/services/subagent_group_visibility.dart';
 import 'core/services/motion_prefs.dart';
+import 'core/services/link_opening_prefs.dart';
 import 'core/services/reasoning_disclosure_prefs.dart';
 import 'core/services/retired_prefs.dart';
 import 'core/app_header_title.dart';
@@ -348,6 +349,7 @@ Future<Widget> bootstrapHermesApp() async {
   await PinnedPromptPrefs.load(prefs);
   await SubagentGroupVisibility.load(prefs);
   await ReasoningDisclosurePrefs.load(prefs);
+  await LinkOpeningPrefs.load(prefs);
   await MotionPrefs.load(prefs);
   await GlassLookPrefs.load(prefs);
   await HermesStylePrefs.load(prefs);
