@@ -18,6 +18,7 @@ import 'package:hermes_android/core/services/connection_manager.dart';
 import 'package:hermes_android/core/services/message_reaction_prefs.dart';
 import 'package:hermes_android/core/services/motion_prefs.dart';
 import 'package:hermes_android/core/services/pinned_prompt_prefs.dart';
+import 'package:hermes_android/core/services/session_swipe_prefs.dart';
 import 'package:hermes_android/core/settings/settings_deep_link.dart';
 import 'package:hermes_android/core/settings/settings_sections.dart';
 import 'package:hermes_android/core/theme/app_theme.dart';
@@ -34,6 +35,7 @@ final Map<SettingsSection, Set<String>> _own = {
   SettingsSection.security: {'settings-security-info', 'settings-vault'},
   SettingsSection.chat: {
     'settings-reactions',
+    'settings-swipe-archive',
     'settings-pinned-prompt',
     'settings-reasoning-collapsed',
     'settings-streaming-cursor',
@@ -226,6 +228,8 @@ void main() {
       await MessageReactionPrefs.load(prefs);
       await PinnedPromptPrefs.load(prefs);
       await MotionPrefs.load(prefs);
+      await SessionSwipePrefs.load(prefs);
+      addTearDown(() => SessionSwipePrefs.debugUse(null));
       await tester.pumpWidget(
         navApp(
           SettingsSectionScreen(
@@ -247,6 +251,13 @@ void main() {
       await tester.tap(_key('settings-pinned-prompt'));
       await tester.pump();
       expect(PinnedPromptPrefs.shared.enabled, !pinned);
+
+      // «Deslizar para archivar»: the row of the list gesture saves itself.
+      expect(SessionSwipePrefs.shared.archivesOnSwipe, isFalse);
+      await tester.tap(_key('settings-swipe-archive'));
+      await tester.pump();
+      expect(SessionSwipePrefs.shared.archivesOnSwipe, isTrue);
+      expect(prefs.getBool(SessionSwipePrefs.key), isTrue);
 
       final strings = Strings.of(tester.element(find.byType(Scaffold).first));
       await tester.tap(find.text(strings.motionCursorBlock));

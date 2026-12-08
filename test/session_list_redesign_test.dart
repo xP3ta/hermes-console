@@ -23,6 +23,7 @@ import 'package:hermes_android/core/services/compression_restore_store.dart';
 import 'package:hermes_android/core/services/desktop_control_gateway.dart';
 import 'package:hermes_android/core/services/dock_preferences_store.dart';
 import 'package:hermes_android/core/services/session_archive.dart';
+import 'package:hermes_android/core/services/session_swipe_prefs.dart';
 import 'package:hermes_android/core/services/session_repository.dart';
 import 'package:hermes_android/core/services/tui_gateway_client.dart';
 import 'package:hermes_android/core/theme/app_theme.dart';
@@ -241,6 +242,14 @@ Future<void> _pumpUntil(
     if (finder.evaluate().isNotEmpty) return;
   }
   expect(finder, findsWidgets);
+}
+
+/// Fixed-frame pump: enough for the row animation, the write and the amber
+/// notice to land, without a settle that could wait on the notice's timer.
+Future<void> _settle(WidgetTester tester) async {
+  for (var i = 0; i < 16; i++) {
+    await tester.pump(const Duration(milliseconds: 50));
+  }
 }
 
 void main() {
@@ -1018,6 +1027,54 @@ void main() {
     expect(find.text(strings.slMenuDelete), findsOneWidget);
     expect(find.text(strings.slMenuArchive), findsOneWidget);
     expect(find.text(strings.slMenuRename), findsOneWidget);
+  });
+
+  testWidgets('con «Deslizar para archivar» el gesto va a Archivo y no fija', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1170, 2532);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await pump(tester, [
+      _row('chat-1', title: 'Deploy a staging', lastActive: nowSeconds()),
+      _row('chat-2', title: 'Informe de costes', lastActive: nowSeconds() - 60),
+    ]);
+    await _pumpUntil(tester, find.text('Deploy a staging'));
+    final strings = Strings.of(tester.element(find.byType(SessionListScreen)));
+
+    // La preferencia es del aparato y la fila la escucha: encenderla con la
+    // lista ya montada basta, sin volver a abrir la pantalla.
+    await SessionSwipePrefs.load(await SharedPreferences.getInstance());
+    addTearDown(() => SessionSwipePrefs.debugUse(null));
+    await SessionSwipePrefs.shared.setArchivesOnSwipe(true);
+    await tester.pump();
+
+    // La fila arrastrada a la derecha ofrece «Archivar», no «Fijar». El
+    // primer tramo es el slop que el reconocedor consume al aceptar.
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.text('Deploy a staging')),
+    );
+    await gesture.moveBy(const Offset(24, 0));
+    await gesture.moveBy(const Offset(140, 0));
+    await tester.pump();
+    expect(find.text(strings.slMenuArchive), findsWidgets);
+    expect(find.text(strings.slMenuPin), findsNothing);
+
+    await gesture.moveBy(const Offset(300, 0));
+    await gesture.up();
+    await _settle(tester);
+
+    // Sale de la lista activa sin pasar por «Fijadas», y sigue existiendo.
+    expect(find.text('Deploy a staging'), findsNothing);
+    expect(find.text('Informe de costes'), findsOneWidget);
+    expect(find.text(strings.sesPinned.toUpperCase()), findsNothing);
+    final prefs = await SharedPreferences.getInstance();
+    final archive = await SessionArchive.load(prefs, _connectionId);
+    await archive.remoteStateSettled;
+    expect(archive.isArchived('chat-1'), isTrue);
+    expect(archive.isPinned('chat-1'), isFalse);
   });
 
   testWidgets('la lista reserva hueco inferior para el dock flotante', (

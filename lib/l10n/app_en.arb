@@ -12832,6 +12832,8 @@
   "lflHapticsSubtitle": "A soft vibration when you tap, send, or a turn finishes. If the system's touch feedback is off, it stays silent too",
   "lflDrawerSwipeTitle": "Open the menu by swiping",
   "lflDrawerSwipeSubtitle": "Swipe from the left edge to open the menu. When off, the menu opens from its button and the edge is left to Android's Back gesture and to horizontal scrolling",
+  "slSwipeArchiveTitle": "Swipe to archive",
+  "slSwipeArchiveSubtitle": "Dragging a conversation to the right archives it, and the same gesture brings it back to the list from Archive. When off, that swipe pins and unpins the conversation",
   "notifBgTitle": "Listen in background",
   "notifBgSub": "Receive alerts while the app is closed · uses a persistent notification",
   "notifBgActive": "Active until you turn it off · listening to agent events",

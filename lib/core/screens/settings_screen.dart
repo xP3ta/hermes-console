@@ -70,6 +70,7 @@ import '../services/message_reaction_prefs.dart';
 import '../services/motion_prefs.dart';
 import '../services/pinned_prompt_prefs.dart';
 import '../services/reasoning_disclosure_prefs.dart';
+import '../services/session_swipe_prefs.dart';
 import '../widgets/hermes_app_bar.dart';
 import 'backup_restore_screen.dart';
 import '../widgets/diagnostic_bundle_tile.dart';
@@ -535,6 +536,20 @@ List<Widget> settingsSectionRows(
               subtitle: Strings.of(context).reactSettingsSubtitle,
               value: MessageReactionPrefs.shared.enabled,
               onChanged: MessageReactionPrefs.shared.setEnabled,
+            ),
+          ),
+          // The row gesture of Conversaciones: right swipes pin unless the
+          // reader would rather they archived, the gesture a conversation
+          // list is expected to have. One gesture, one choice.
+          ListenableBuilder(
+            listenable: SessionSwipePrefs.shared,
+            builder: (context, _) => HermesToggleRow(
+              key: const ValueKey('settings-swipe-archive'),
+              icon: HIcons.archive_outlined,
+              title: Strings.of(context).slSwipeArchiveTitle,
+              subtitle: Strings.of(context).slSwipeArchiveSubtitle,
+              value: SessionSwipePrefs.shared.archivesOnSwipe,
+              onChanged: SessionSwipePrefs.shared.setArchivesOnSwipe,
             ),
           ),
           ListenableBuilder(

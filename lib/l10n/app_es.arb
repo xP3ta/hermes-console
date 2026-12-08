@@ -16029,6 +16029,8 @@
   "lflHapticsSubtitle": "Una vibración suave al pulsar, enviar y terminar un turno. Si el sistema tiene desactivada la respuesta táctil, tampoco vibra",
   "lflDrawerSwipeTitle": "Abrir el menú deslizando",
   "lflDrawerSwipeSubtitle": "Desliza desde el borde izquierdo para abrir el menú. Desactivado, el menú se abre con su botón y el borde queda para el gesto Atrás de Android y el desplazamiento horizontal",
+  "slSwipeArchiveTitle": "Deslizar para archivar",
+  "slSwipeArchiveSubtitle": "Arrastrar una conversación hacia la derecha la archiva, y el mismo gesto la devuelve a la lista desde Archivo. Desactivado, ese gesto fija y desfija la conversación",
   "notifBgTitle": "Escuchar en segundo plano",
   "notifBgSub": "Recibe avisos con la app cerrada · usa una notificación persistente",
   "notifBgActive": "Activo hasta que la desactives · escuchando eventos del agente",

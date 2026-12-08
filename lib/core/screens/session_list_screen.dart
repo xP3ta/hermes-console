@@ -43,6 +43,7 @@ import '../services/chat_draft_store.dart';
 import '../services/drawer_gesture_exclusion.dart';
 import '../services/roster_known_filter.dart';
 import '../services/session_archive.dart';
+import '../services/session_swipe_prefs.dart';
 import '../services/session_export_service.dart';
 import '../services/session_deletion.dart';
 import '../services/session_repository.dart';
@@ -3956,10 +3957,13 @@ class _SessionListScreenState extends State<SessionListScreen>
   /// Fila deslizable de una conversación.
   ///
   /// Dos gestos, ninguno destructivo:
-  ///  - hacia la derecha: "Fijar arriba" / "Desfijar", la acción del mockup.
+  ///  - hacia la derecha: "Fijar arriba" / "Desfijar", salvo que el lector
+  ///    haya encendido «Deslizar para archivar» (Ajustes → Chat), y entonces
+  ///    archiva / desarchiva (dentro de Archivo, la misma etiqueta).
   ///  - hacia la izquierda: "Gestionar", la entrada al menú de acciones que ya
-  ///    existía (y que sigue siendo la única vía a borrar, archivar, renombrar,
-  ///    detalles, ocultar y copiar ID).
+  ///    existía (y que sigue siendo la única vía a borrar, renombrar,
+  ///    detalles, ocultar y copiar ID; fijar vive ahí cuando la derecha
+  ///    archiva).
   /// Long-press se conserva como alternativa accesible para TalkBack y teclado.
   Widget _sessionRow(Session session, Strings s, HermesThemeColors colors) {
     final archived = _isArchived(session);
@@ -3970,41 +3974,62 @@ class _SessionListScreenState extends State<SessionListScreen>
     final streamActive = status.isLive;
     final stoppable =
         streamActive && status.phase != SessionLivePhase.compacting;
-    return Dismissible(
-      key: ValueKey('${session.id}-$archived'),
-      direction: DismissDirection.horizontal,
-      background: _SwipeAffordance(
-        alignment: Alignment.centerLeft,
-        icon: pinned ? HIcons.push_pin_outlined : HIcons.push_pin,
-        label: pinned ? s.slMenuUnpin : s.slMenuPin,
-      ),
-      secondaryBackground: _SwipeAffordance(
-        alignment: Alignment.centerRight,
-        icon: HIcons.tune_rounded,
-        label: s.slSwipeManage,
-      ),
-      confirmDismiss: (direction) async {
-        if (direction == DismissDirection.startToEnd) {
-          await _togglePin(session);
-        } else {
-          await _showSessionContextMenu(session);
-        }
-        // El gesto abre acciones o fija; nunca borra por arrastre.
-        return false;
+    // La preferencia del gesto es del aparato y puede cambiar en Ajustes
+    // mientras esta lista está detrás: la fila la escucha.
+    return ListenableBuilder(
+      listenable: SessionSwipePrefs.shared,
+      builder: (context, _) {
+        final archivesOnSwipe = SessionSwipePrefs.shared.archivesOnSwipe;
+        return Dismissible(
+          key: ValueKey('${session.id}-$archived'),
+          direction: DismissDirection.horizontal,
+          background: archivesOnSwipe
+              ? _SwipeAffordance(
+                  alignment: Alignment.centerLeft,
+                  icon: archived
+                      ? HIcons.unarchive_outlined
+                      : HIcons.archive_outlined,
+                  label: archived ? s.slMenuUnarchive : s.slMenuArchive,
+                )
+              : _SwipeAffordance(
+                  alignment: Alignment.centerLeft,
+                  icon: pinned ? HIcons.push_pin_outlined : HIcons.push_pin,
+                  label: pinned ? s.slMenuUnpin : s.slMenuPin,
+                ),
+          secondaryBackground: _SwipeAffordance(
+            alignment: Alignment.centerRight,
+            icon: HIcons.tune_rounded,
+            label: s.slSwipeManage,
+          ),
+          confirmDismiss: (direction) async {
+            if (direction == DismissDirection.startToEnd) {
+              if (archivesOnSwipe) {
+                await _toggleArchive(session);
+              } else {
+                await _togglePin(session);
+              }
+            } else {
+              await _showSessionContextMenu(session);
+            }
+            // El gesto archiva, fija o abre acciones; nunca borra por
+            // arrastre.
+            return false;
+          },
+          child: _SessionTile(
+            session: session,
+            leading: _botSprite(session, working: streamActive),
+            title: _titleFor(session),
+            formattedTime: _relativeTime(session.lastActivityAt, s),
+            pinned: pinned,
+            unread: _archive?.isSessionUnread(session) ?? false,
+            status: status,
+            streamActive: streamActive,
+            onStop: stoppable ? () => _stopSession(session) : null,
+            onTap: () => _openChat(session),
+            onLongPress: () => _showSessionContextMenu(session),
+          ),
+        );
       },
-      child: _SessionTile(
-        session: session,
-        leading: _botSprite(session, working: streamActive),
-        title: _titleFor(session),
-        formattedTime: _relativeTime(session.lastActivityAt, s),
-        pinned: pinned,
-        unread: _archive?.isSessionUnread(session) ?? false,
-        status: status,
-        streamActive: streamActive,
-        onStop: stoppable ? () => _stopSession(session) : null,
-        onTap: () => _openChat(session),
-        onLongPress: () => _showSessionContextMenu(session),
-      ),
     );
   }
 
