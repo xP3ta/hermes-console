@@ -223,6 +223,13 @@ class Session implements SessionSortKey {
   /// Chat que todavía existe únicamente como borrador cifrado en el móvil.
   bool get isDraftOnly => source == 'mobile-draft';
 
+  /// Id provisional de una conversación que el servidor todavía no conoce
+  /// (`generateSessionId`: `mob-<ts>-<uuid>`; también `mob-home-new`,
+  /// `mob-bot-*`, `mob-room-*`). El servidor asigna su propio id al crearla y
+  /// el chat mueve ahí su borrador, así que un id `mob-*` nunca corresponde a
+  /// una fila que el servidor liste.
+  bool get hasProvisionalId => id.startsWith('mob-');
+
   /// Sesión creada por la UI que aún no puede existir en `state.db`.
   ///
   /// Las rutas históricas etiquetaban estos chats como `mobile-draft`, pero

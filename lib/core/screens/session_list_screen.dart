@@ -132,11 +132,22 @@ extension _SessionCategoryLabel on SessionCategory {
 /// Combina la vista autoritativa del servidor con borradores que todavía no
 /// existen allí. Un borrador local nunca debe eclipsar metadatos remotos (por
 /// ejemplo, [Session.parentSessionId]) aunque tenga una fecha más reciente.
+///
+/// Una fila de borrador solo se pinta sola cuando la conversación no existe en
+/// el servidor, es decir cuando su id es el provisional `mob-*`
+/// ([Session.hasProvisionalId]). El borrador de una conversación que el
+/// servidor ya conoce viaja sobre la fila que el servidor lista (como chip de
+/// borrador); si esa fila no viene —archivada, oculta o fuera de la página— el
+/// borrador NO la resucita como «chat recuperable». Era el caso reportado:
+/// archivar con el compositor lleno y ver la conversación volver a la lista.
+/// [rescuePersistedDrafts] es la excepción sin lista del servidor (lectura
+/// offline), donde ese borrador es la única fila que hay.
 @visibleForTesting
 List<Session> mergeRemoteSessionsWithDrafts(
   Iterable<Session> authoritative,
-  Iterable<Session> drafts,
-) {
+  Iterable<Session> drafts, {
+  bool rescuePersistedDrafts = false,
+}) {
   (String, String) identity(Session session) =>
       (Session.profileOwner(session.profile), session.id);
   final byId = <(String, String), Session>{};
@@ -148,9 +159,12 @@ List<Session> mergeRemoteSessionsWithDrafts(
   for (final draft in drafts) {
     final key = identity(draft);
     final authoritativeSession = byId[key];
-    byId[key] = authoritativeSession == null
-        ? draft.copyWith(hasLocalDraft: true)
-        : authoritativeSession.copyWith(hasLocalDraft: true);
+    if (authoritativeSession != null) {
+      byId[key] = authoritativeSession.copyWith(hasLocalDraft: true);
+      continue;
+    }
+    if (!rescuePersistedDrafts && !draft.hasProvisionalId) continue;
+    byId[key] = draft.copyWith(hasLocalDraft: true);
   }
   return byId.values.toList(growable: false);
 }
@@ -766,7 +780,13 @@ class _SessionListScreenState extends State<SessionListScreen>
             Session.profileOwner(session.profile) == owner,
       );
       _sessions = _withoutDeleted(
-        mergeRemoteSessionsWithDrafts(visibleRemote, drafts),
+        mergeRemoteSessionsWithDrafts(
+          visibleRemote,
+          drafts,
+          // Sin lista del servidor, el borrador de una conversación ya conocida
+          // sigue siendo la única fila que la pantalla puede ofrecer.
+          rescuePersistedDrafts: true,
+        ),
       )..sort(compareSessionsByRecentActivity);
       _loading = false;
       _error = null;

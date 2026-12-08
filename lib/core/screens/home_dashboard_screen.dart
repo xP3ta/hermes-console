@@ -771,9 +771,19 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
         (e) => Session.profileOwner(e.profile) == owner.owner,
       )) {
         final existing = merged[entry.sessionId];
-        merged[entry.sessionId] =
-            existing?.copyWith(hasLocalDraft: true) ??
-            entry.toSession(fallbackTitle: Strings.of(context).drawerNewChat);
+        if (existing != null) {
+          merged[entry.sessionId] = existing.copyWith(hasLocalDraft: true);
+          continue;
+        }
+        // Un borrador solo se pinta como fila si la conversación todavía no
+        // existe en el servidor: el de un chat que el servidor ya conoce
+        // viaja como chip sobre su fila, y si esa fila no viene (archivada,
+        // oculta) no la resucita (bug: archivar con el compositor lleno).
+        final draft = entry.toSession(
+          fallbackTitle: Strings.of(context).drawerNewChat,
+        );
+        if (!draft.hasProvisionalId) continue;
+        merged[entry.sessionId] = draft;
       }
       setState(() {
         _recentSessions = merged.values.toList()
@@ -1689,13 +1699,21 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
     for (final draft in drafts.where(
       (draft) => Session.profileOwner(draft.profile) == ownerProfile,
     )) {
+      final authoritativeSession = merged[draft.sessionId];
+      if (authoritativeSession != null) {
+        merged[draft.sessionId] = authoritativeSession.copyWith(
+          hasLocalDraft: true,
+        );
+        continue;
+      }
+      // Mismo criterio que la lista: el borrador de una conversación que el
+      // servidor ya conoce no se pinta como fila propia (archivarla con texto
+      // en el compositor la resucitaba aquí y en Conversaciones).
       final localDraft = draft.toSession(
         fallbackTitle: Strings.of(context).drawerNewChat,
       );
-      final authoritativeSession = merged[draft.sessionId];
-      merged[draft.sessionId] = authoritativeSession == null
-          ? localDraft
-          : authoritativeSession.copyWith(hasLocalDraft: true);
+      if (!localDraft.hasProvisionalId) continue;
+      merged[draft.sessionId] = localDraft;
     }
     final visibleSessions = merged.values.toList()
       ..sort((a, b) => b.lastActivityAt.compareTo(a.lastActivityAt));

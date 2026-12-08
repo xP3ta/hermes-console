@@ -114,7 +114,7 @@ void main() {
       updatedAt: 10,
     );
     final draft = _session(
-      id: 'draft-id',
+      id: 'mob-1-draft',
       title: 'Draft title',
       source: 'mobile-draft',
       updatedAt: 20,
@@ -122,7 +122,39 @@ void main() {
 
     final merged = mergeRemoteSessionsWithDrafts([remote], [draft]);
 
-    expect(merged.map((session) => session.id), ['remote-id', 'draft-id']);
+    expect(merged.map((session) => session.id), ['remote-id', 'mob-1-draft']);
+  });
+
+  test('a draft never resurrects a conversation the server did not list '
+      '(archived with text in the composer)', () {
+    // El chat sigue existiendo en el servidor (id propio, no `mob-*`), pero
+    // la consulta de la lista lo excluye porque está archivado.
+    final draftOfArchived = _session(
+      id: 'archived-id',
+      title: 'Archived talk',
+      source: 'mobile-draft',
+      updatedAt: 30,
+    );
+
+    final merged = mergeRemoteSessionsWithDrafts(const [], [draftOfArchived]);
+
+    expect(merged, isEmpty);
+  });
+
+  test('the offline rescue still lists a draft of a known conversation', () {
+    final draftOfKnown = _session(
+      id: 'archived-id',
+      title: 'Archived talk',
+      source: 'mobile-draft',
+      updatedAt: 30,
+    );
+
+    final merged = mergeRemoteSessionsWithDrafts(const [], [
+      draftOfKnown,
+    ], rescuePersistedDrafts: true);
+
+    expect(merged.single.id, 'archived-id');
+    expect(merged.single.hasLocalDraft, isTrue);
   });
 
   test(
@@ -253,7 +285,7 @@ void main() {
 
   test('a new draft is included when no remote session has its id', () {
     final freshDraft = _session(
-      id: 'draft-id',
+      id: 'mob-2-fresh',
       title: 'Fresh draft',
       source: 'mobile-draft',
       updatedAt: 20,
@@ -267,15 +299,17 @@ void main() {
   });
 
   test('same opaque id in two profiles never deduplicates across owners', () {
+    // Id provisional: es el caso en que dos perfiles pueden compartir el mismo
+    // id de borrador (cada owner tiene su propio espacio de ids `mob-*`).
     final remote = _session(
-      id: 'shared-id',
+      id: 'mob-shared-id',
       title: 'Remote coding',
       source: 'gateway',
       updatedAt: 10,
       profile: 'coding',
     );
     final otherProfileDraft = _session(
-      id: 'shared-id',
+      id: 'mob-shared-id',
       title: 'Draft research',
       source: 'mobile-draft',
       updatedAt: 20,
@@ -451,7 +485,7 @@ void main() {
         }),
         ChatDraftStore.keyForTesting(
           'conn-merge',
-          'draft-only',
+          'mob-draft-only',
           profile: 'default',
         ): jsonEncode({
           'savedAt': now,
@@ -525,7 +559,10 @@ void main() {
       expect(find.text('Newer draft title'), findsNothing);
       expect(find.text('Draft only title'), findsWidgets);
       expect(find.byKey(const ValueKey('session-draft-shared-id')), findsOne);
-      expect(find.byKey(const ValueKey('session-draft-draft-only')), findsOne);
+      expect(
+        find.byKey(const ValueKey('session-draft-mob-draft-only')),
+        findsOne,
+      );
 
       client.healthy = false;
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
@@ -536,8 +573,95 @@ void main() {
       expect(find.text('Newer draft title'), findsNothing);
       expect(find.text('Draft only title'), findsWidgets);
       expect(find.byKey(const ValueKey('session-draft-shared-id')), findsOne);
-      expect(find.byKey(const ValueKey('session-draft-draft-only')), findsOne);
+      expect(
+        find.byKey(const ValueKey('session-draft-mob-draft-only')),
+        findsOne,
+      );
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'a draft of an archived conversation does not come back as a row',
+    (tester) async {
+      final values = <String, String>{};
+      const channel = MethodChannel(
+        'plugins.it_nomads.com/flutter_secure_storage',
+      );
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+        call,
+      ) async {
+        final args = call.arguments as Map?;
+        switch (call.method) {
+          case 'readAll':
+            return Map<String, String>.of(values);
+          case 'read':
+            return values[args!['key']];
+          case 'write':
+            values[args!['key'] as String] = args['value'] as String;
+          case 'delete':
+            values.remove(args!['key']);
+        }
+        return null;
+      });
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          channel,
+          null,
+        ),
+      );
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final manager = await ConnectionManager.create(prefs);
+      // El servidor no lista `archived-id`: así responde `archived=exclude`
+      // para una conversación archivada con el compositor lleno.
+      final client = _SessionListApiClient([
+        _session(
+          id: 'kept-id',
+          title: 'Kept conversation',
+          source: 'mobile',
+          updatedAt: 1,
+        ),
+      ]);
+      final connection = SavedConnection(
+        id: 'conn-merge',
+        label: 'QA',
+        host: 'hermes.test',
+        port: 443,
+        apiKey: 'test-key',
+        useHttps: true,
+        kind: InstanceKind.vps,
+      );
+      final store = ChatDraftStore(prefs);
+      await store.save(
+        connection.id,
+        'archived-id',
+        'text kept aside',
+        const [],
+      );
+      await tester.pumpWidget(
+        _host(
+          SessionListScreen(
+            connection: connection,
+            connManager: manager,
+            clientOverride: client,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Kept conversation'), findsWidgets);
+      expect(find.text('text kept aside'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('session-draft-archived-id')),
+        findsNothing,
+      );
+      // El texto no se pierde: el compositor lo recupera al desarchivar.
+      final kept = await store.load(
+        connection.id,
+        'archived-id',
+        profile: 'default',
+      );
+      expect(kept.text, 'text kept aside');
     },
   );
 
