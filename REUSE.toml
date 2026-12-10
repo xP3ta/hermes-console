@@ -151,6 +151,15 @@ precedence = "override"
 SPDX-FileCopyrightText = "Copyright (c) 2026 XPeta Lab"
 SPDX-License-Identifier = "GPL-3.0-only"
 
+# Byte copy of T3 Code's Antigravity provider mark (apps/mobile/assets/
+# antigravity.png, MIT, Copyright (c) 2026 T3 Tools Inc.). The mark itself is
+# Google's and only names the agent next to it. See ASSET_PROVENANCE.md.
+[[annotations]]
+path = "assets/agent_marks/antigravity.png"
+precedence = "override"
+SPDX-FileCopyrightText = "Copyright (c) 2026 T3 Tools Inc."
+SPDX-License-Identifier = "MIT"
+
 # Test-only verbatim copy of Hermes Agent's generated gateway wire contract
 # (tool/contract/update_contract.sh; upstream commit in SOURCE). Never packaged.
 [[annotations]]
