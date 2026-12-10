@@ -197,6 +197,37 @@ void main() {
     expect((await rooms.load()).text, isEmpty);
   });
 
+  test('a room keeps parked words for at most 64 threads, least recently '
+      'changed first (ccode roomLocal MAX_ROOMS)', () async {
+    final rooms = ChatDraftRoomStore(
+      store: ChatDraftStore(await SharedPreferences.getInstance()),
+      connectionId: 'conn-room',
+      profile: 'default',
+      sessionId: 'mob-room-parked-cap',
+    );
+    const cap = ChatDraftRoomStore.maxParkedThreads;
+    for (var i = 0; i <= cap; i++) {
+      await rooms.saveParked('thread-$i', 'words $i');
+    }
+    // thread-0 was the least recently changed: it went with the 65th.
+    expect(await rooms.loadParked('thread-0'), isEmpty);
+    expect(await rooms.loadParked('thread-1'), 'words 1');
+    expect(await rooms.loadParked('thread-$cap'), 'words $cap');
+
+    // Touching thread-1 again makes thread-2 the oldest.
+    await rooms.saveParked('thread-1', 'again');
+    await rooms.saveParked('thread-new', 'new');
+    expect(await rooms.loadParked('thread-1'), 'again');
+    expect(await rooms.loadParked('thread-2'), isEmpty);
+
+    // Clearing a thread frees its place; the room's own words never count.
+    await rooms.saveParked('thread-new', '');
+    await rooms.saveParked(null, 'room words');
+    await rooms.saveParked('thread-later', 'later');
+    expect(await rooms.loadParked('thread-3'), 'words 3');
+    expect(await rooms.loadParked(null), 'room words');
+  });
+
   test(
     'load waits for a save admitted before its persistence dependency',
     () async {

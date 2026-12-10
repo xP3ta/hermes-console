@@ -14,7 +14,7 @@ set -Eeuo pipefail
 unset GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 unset GIT_DIR GIT_WORK_TREE
 
-readonly LOCK_SHA256="d4ca77fba619727e1b824c604c50ade17000a419eb4513d6a606db6200b6f8da"
+readonly LOCK_SHA256="90de607a3f18a7a360891df7d5c4a910ea47f04caf2074dcd437ee5015f5a816"
 readonly SCRIPT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
 fail() {

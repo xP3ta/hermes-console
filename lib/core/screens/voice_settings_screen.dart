@@ -6,11 +6,14 @@
 //
 // Todo se pinta al abrir con lo último que la app sabe (ajustes locales y la
 // última configuración de voz leída del servidor) y se refresca después.
+import '../services/screen_read_timing.dart';
 import 'package:hermes_android/core/design/hicons.dart';
 import 'dart:async';
 import 'dart:io' show Platform;
 
 import 'package:flutter/material.dart';
+
+import '../widgets/ssh_gateway_unavailable_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../l10n/app_localizations.dart';
@@ -196,6 +199,9 @@ class _VoiceSettingsScreenState extends State<VoiceSettingsScreen>
   @override
   void initState() {
     super.initState();
+    // `[lecturas]`: every way in (menu, Home cards, dock, notifications,
+    // a restored tab) starts this screen's load; the menu's mark is reused.
+    ScreenReadTiming.opened('voice', owner: this);
     WidgetsBinding.instance.addObserver(this);
   }
 
@@ -296,7 +302,7 @@ class _VoiceSettingsScreenState extends State<VoiceSettingsScreen>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_loaded) return;
+    if (_loaded || widget.connection?.sshGateway == true) return;
     final appState = context.findAncestorStateOfType<HermesAppState>();
     _voice = widget.voiceService ?? appState?.voice;
     _s = _voice?.settings ?? const VoiceSettings();
@@ -512,7 +518,7 @@ class _VoiceSettingsScreenState extends State<VoiceSettingsScreen>
         }
       }
     }
-    if (connection == null) return;
+    if (connection == null || connection.sshGateway) return;
 
     final epoch = ++_nativeVoiceLoadEpoch;
     final effectiveProfile = resolveVoiceServerProfile(
@@ -625,19 +631,22 @@ class _VoiceSettingsScreenState extends State<VoiceSettingsScreen>
         _serverVoiceTestError = null;
       });
     }
-    try {
-      Map<String, dynamic>? schema;
-      try {
-        schema = await dashboard.getServerConfigSchema(
-          profile: _effectiveProfile,
+    // Config y schema se piden a la vez (the owner, 8 dic: iban en serie), como
+    // las dos consultas independientes de Desktop
+    // (apps/desktop/src/app/settings/config-settings.tsx:131-136, :144-154).
+    // Config y schema tienen compatibilidad independiente. Un Hermes
+    // antiguo puede servir la voz efectiva sin publicar todavía catálogo.
+    final schemaRead = dashboard
+        .getServerConfigSchema(profile: _effectiveProfile)
+        .then<Map<String, dynamic>?>(
+          (value) => value,
+          onError: (Object _) => null,
         );
-      } catch (_) {
-        // Config y schema tienen compatibilidad independiente. Un Hermes
-        // antiguo puede servir la voz efectiva sin publicar todavía catálogo.
-      }
+    try {
       final response = await dashboard.getServerConfig(
         profile: _effectiveProfile,
       );
+      final schema = await schemaRead;
       final config = sanitizeHermesServerVoiceConfig(
         response,
         schema ?? const {},
@@ -2347,6 +2356,9 @@ class _VoiceSettingsScreenState extends State<VoiceSettingsScreen>
     final voice = _voice;
     final modelConnection = _nativeVoiceConnection;
     final modelSource = _voiceModelSource;
+    if (widget.connection?.sshGateway == true) {
+      return SshGatewayUnavailablePage(title: s.voiceTitle);
+    }
     return Scaffold(
       backgroundColor: colors.background,
       appBar: HermesAppBar(
@@ -2380,6 +2392,8 @@ class _VoiceSettingsScreenState extends State<VoiceSettingsScreen>
                 child: VoiceModelBlock(
                   key: const ValueKey('voice_model_block'),
                   source: modelSource,
+                  connection: modelConnection,
+                  profile: _effectiveProfile,
                   readOnly: modelConnection.readOnly,
                   liveEngine: _liveSelected,
                   onOpenModels: _openModels,

@@ -1,0 +1,97 @@
+{
+  "method": "webhooks.update",
+  "request": {
+    "jsonrpc": "2.0",
+    "id": 90,
+    "method": "webhooks.update",
+    "params": {
+      "profile": "atlas",
+      "name": "github-prs",
+      "changes": {
+        "prompt": "Resume el PR {pull_request.title} y avisa si falla CI.",
+        "events": [
+          "pull_request",
+          "check_suite"
+        ]
+      }
+    }
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 90,
+    "result": {
+      "webhook": {
+        "name": "github-prs",
+        "description": "PRs de la tienda",
+        "events": [
+          "pull_request",
+          "check_suite"
+        ],
+        "deliver": "telegram",
+        "deliver_only": false,
+        "prompt": "Resume el PR {pull_request.title} y avisa si falla CI.",
+        "script": "",
+        "skills": [],
+        "created_at": "2026-11-20T10:00:00Z",
+        "url": "https://casa.example/webhooks/github-prs",
+        "signature": "github",
+        "secret_set": true,
+        "enabled": true
+      }
+    }
+  },
+  "errors": [
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 91,
+        "method": "webhooks.update",
+        "params": {
+          "profile": "atlas",
+          "name": "nope",
+          "changes": {
+            "prompt": "x"
+          }
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 91,
+        "error": {
+          "code": -32000,
+          "message": "no such webhook",
+          "data": {
+            "reason": "not_found"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 92,
+        "method": "webhooks.update",
+        "params": {
+          "profile": "atlas",
+          "name": "github-prs",
+          "changes": {
+            "deliver": "log",
+            "deliver_only": true
+          }
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 92,
+        "error": {
+          "code": -32000,
+          "message": "direct delivery needs a real target (telegram, discord, …), not 'log'",
+          "data": {
+            "reason": "refused"
+          }
+        }
+      }
+    }
+  ],
+  "notes": "§10.19 [owner only, feature `webhooks_update`]: edit a route and KEEP its secret (Hermes' POST /api/webhooks re-creates it with a new secret). `changes` ⊆ {description, events, prompt, skills, deliver, deliver_only, deliver_chat_id, signature}; the rest (secret, profile, script, cron job, created_at, enabled) stays. The answer never has the secret. List/enable/create/delete/enable-toggle: Hermes' own /api/webhooks routes (DELETE needs `?profile=` on a multi-profile dashboard). `changes` empty or with nothing editable → -32602 (\"nothing to change\")."
+}

@@ -11,6 +11,7 @@ import '../../l10n/app_localizations.dart';
 import '../../main.dart';
 import '../services/connection_manager.dart';
 import '../services/ssh_manager.dart';
+import '../services/ssh_gateway_connector.dart';
 import '../services/ssh_session_kind.dart';
 import '../utils/ssh_error.dart';
 import '../theme/app_theme.dart';
@@ -45,6 +46,7 @@ class _SshCredentialsScreenState extends State<SshCredentialsScreen> {
   /// Herdr or tmux (a new key rebuilds it open when the config loads).
   int _advancedLoads = 0;
   bool _hadConfig = false;
+  SshConfig? _loadedConfig;
   bool _obscurePass = true;
   bool _saving = false;
   bool _testing = false;
@@ -66,6 +68,7 @@ class _SshCredentialsScreenState extends State<SshCredentialsScreen> {
     if (!mounted) return;
     setState(() {
       _hadConfig = cfg != null;
+      _loadedConfig = cfg;
       _hostCtrl.text =
           cfg?.host ?? (mgr.derivedHostFor(widget.connection.id) ?? '');
       _portCtrl.text = '${cfg?.port ?? SshManager.defaultPort}';
@@ -145,7 +148,8 @@ class _SshCredentialsScreenState extends State<SshCredentialsScreen> {
     }
     final hasNewKey = _keyCtrl.text.trim().isNotEmpty;
     final hasNewPass = _passwordCtrl.text.isNotEmpty;
-    await _mgr.saveConfig(
+    final manager = _mgr;
+    Future<void> save() => manager.saveConfig(
       widget.connection.id,
       host: _hostCtrl.text.trim(),
       port: int.parse(_portCtrl.text.trim()),
@@ -162,6 +166,20 @@ class _SshCredentialsScreenState extends State<SshCredentialsScreen> {
           ? _passphraseCtrl.text
           : null,
     );
+    final gateway = SshGatewayConnector.current;
+    final changesLogin = hasNewKey || hasNewPass ||
+        _loadedConfig?.username != _userCtrl.text.trim() ||
+        _loadedConfig?.method != _method;
+    if (widget.connection.sshGateway && gateway != null && changesLogin) {
+      try {
+        await gateway.editCredentials(widget.connection.id, save);
+      } catch (error) {
+        if (mounted) _snack(localizedSshError(Strings.of(context), error));
+        return false;
+      }
+    } else {
+      await save();
+    }
     _hadConfig = true;
     return true;
   }
@@ -186,6 +204,32 @@ class _SshCredentialsScreenState extends State<SshCredentialsScreen> {
     final saved = await _persist();
     if (!saved) {
       if (mounted) setState(() => _testing = false);
+      return;
+    }
+    if (!mounted) return;
+    final gateway = SshGatewayConnector.current;
+    if (widget.connection.sshGateway && gateway != null) {
+      try {
+        await gateway.test(
+          widget.connection,
+          (prompt) async =>
+              mounted && await showSshHostKeyDialog(context, prompt),
+        );
+        if (mounted) {
+          setState(() => _testOk = Strings.of(context).statusConnected);
+        }
+      } catch (error) {
+        if (mounted) {
+          setState(
+            () => _testError = localizedSshGatewayError(
+              Strings.of(context),
+              error,
+            ),
+          );
+        }
+      } finally {
+        if (mounted) setState(() => _testing = false);
+      }
       return;
     }
     try {
@@ -244,6 +288,7 @@ class _SshCredentialsScreenState extends State<SshCredentialsScreen> {
                   _hostCtrl,
                   Strings.of(context).i18n131P6Host,
                   hint: Strings.of(context).sshcHostHint,
+                  enabled: !widget.connection.sshGateway,
                 ),
               ),
               const SizedBox(width: 10),
@@ -252,6 +297,7 @@ class _SshCredentialsScreenState extends State<SshCredentialsScreen> {
                   colors,
                   _portCtrl,
                   Strings.of(context).commonPort,
+                  enabled: !widget.connection.sshGateway,
                   keyboardType: TextInputType.number,
                 ),
               ),
@@ -459,10 +505,12 @@ class _SshCredentialsScreenState extends State<SshCredentialsScreen> {
     String? hint,
     bool obscure = false,
     bool optional = false,
+    bool enabled = true,
     TextInputType? keyboardType,
   }) {
     return HermesField(
       controller: ctrl,
+      enabled: enabled,
       obscure: obscure,
       autocorrect: false,
       enableSuggestions: false,

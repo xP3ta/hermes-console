@@ -14,11 +14,13 @@ String roomIslandSays(WidgetTester tester) {
     final text = tester.widget<Text>(line);
     return text.data ?? text.textSpan!.toPlainText();
   }
+  // barra-1463 tramo 12: at rest the room's name is the header's title (no
+  // pill at rest).
   return tester
       .widget<Text>(
         find.descendant(
-          of: island,
-          matching: find.byKey(const ValueKey('island-name')),
+          of: find.byKey(const ValueKey('room-header-bar')),
+          matching: find.byKey(const ValueKey('chat-header-title')),
         ),
       )
       .data!;
@@ -113,6 +115,26 @@ final class EventSeq {
     {'text': text, 'thread_id': thread},
     id: id ?? 'user:$seq',
     atSeconds: atSeconds,
+  );
+
+  /// A scheduled post Hermes delivers to the room (issue #238): a
+  /// `message.user` whose actor is the cron job, not the owner
+  /// (`{kind: user, id: cron:<job_id>, display_name: <job name>}`).
+  Map<String, dynamic> cron(
+    String text, {
+    String job = 'job-1',
+    String name = 'Resumen diario',
+    String thread = 'thread-1',
+    bool notice = false,
+  }) => _event(
+    'message.user',
+    {
+      'kind': 'user',
+      'id': '${notice ? 'cron-notice' : 'cron'}:$job',
+      'display_name': name,
+    },
+    {'text': text, 'thread_id': thread},
+    id: 'user:$seq',
   );
 
   Map<String, dynamic> _coords(

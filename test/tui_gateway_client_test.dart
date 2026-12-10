@@ -3709,15 +3709,30 @@ void main() {
     expect(client.isConnected, isFalse);
   });
 
-  test('reconnect resource overflow fails closed without replay', () async {
+  Future<void> waitUntil(bool Function() done, String what) async {
+    for (var i = 0; i < 500 && !done(); i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    expect(done(), isTrue, reason: what);
+  }
+
+  test('reconnect resource overflow evicts only the least recent runtimes, '
+      'tells them, and replays the rest', () async {
+    // CHAT-02: past the cap, the least recently seen runtimes are forgotten
+    // one by one (each told through replayHistoryGaps so its owner reads its
+    // durable history); the shared socket keeps replaying every other one.
+    const extra = 4;
+    final total = ReplayCoordinator.maxTrackedRuntimes + extra;
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(server.close);
-    final runtimeIds = List<String>.generate(40, (index) => 'runtime-$index');
+    final runtimeIds = List<String>.generate(total, (index) => 'runtime-$index');
+    final evicted = runtimeIds.take(extra).toList();
+    final kept = runtimeIds.skip(extra).toList();
     var connections = 0;
     var initialEventsReceived = 0;
     final initialReceived = Completer<void>();
     final disconnected = Completer<void>();
-    final replayed = <String>[];
+    final replayed = <String, Object?>{};
     WebSocket? replaySocket;
     server.listen((request) async {
       final socket = await WebSocketTransformer.upgrade(request);
@@ -3756,7 +3771,7 @@ void main() {
         final frame = jsonDecode(raw as String) as Map<String, dynamic>;
         if (frame['method'] != 'session.events.since') continue;
         final params = Map<String, dynamic>.from(frame['params'] as Map);
-        replayed.add(params['session_id'] as String);
+        replayed[params['session_id'] as String] = params['last_seen'];
         socket.add(
           jsonEncode({
             'jsonrpc': '2.0',
@@ -3783,19 +3798,22 @@ void main() {
       dashboard: _TicketDashboardClient(),
     );
     addTearDown(client.close);
-    final unsafeTexts = <String>[];
+    final gaps = <String>[];
+    final gapSubscription = client.replayHistoryGaps.listen(gaps.add);
+    addTearDown(gapSubscription.cancel);
+    final texts = <String, List<String>>{};
     final subscription = client.events.listen(
       (event) {
-        if (runtimeIds.contains(event.sessionId)) {
+        if (runtimeIds.contains(event.sessionId) &&
+            event.payload['replay_epoch'] == 'epoch-bounded') {
           initialEventsReceived++;
-          if (event.sessionId ==
-                  'runtime-${ReplayCoordinator.maxTrackedRuntimes - 1}' &&
+          if (event.sessionId == runtimeIds.last &&
               !initialReceived.isCompleted) {
             initialReceived.complete();
           }
         }
         if (event.payload['text'] case final String text) {
-          unsafeTexts.add(text);
+          (texts[event.sessionId] ??= []).add(text);
         }
       },
       onError: (Object _, StackTrace _) {
@@ -3806,34 +3824,67 @@ void main() {
 
     await client.connect();
     await disconnected.future.timeout(const Duration(seconds: 2));
-    await client.connect();
-    for (final runtimeId in const ['runtime-0']) {
-      replaySocket!.add(
-        jsonEncode({
-          'jsonrpc': '2.0',
-          'method': 'event',
-          'params': {
-            'type': 'message.delta',
-            'session_id': runtimeId,
-            'seq': 2,
-            'payload': {'text': 'unsafe-$runtimeId'},
-          },
-        }),
-      );
-    }
-    await Future<void>.delayed(const Duration(milliseconds: 30));
+    // Every live frame went out; exactly the oldest ones were forgotten.
+    expect(initialEventsReceived, total);
+    expect(gaps, evicted);
 
-    expect(initialEventsReceived, ReplayCoordinator.maxTrackedRuntimes);
-    expect(replayed, isEmpty);
-    expect(unsafeTexts, isEmpty);
+    await client.connect();
+    await waitUntil(
+      () => replayed.length >= kept.length,
+      'every tracked runtime is replayed',
+    );
+    // Only the runtimes still tracked replay, each from its own watermark;
+    // no evicted runtime is replayed from a watermark it no longer has.
+    expect(replayed.keys.toSet(), kept.toSet());
+    expect(replayed.values.toSet(), {1});
+    for (final runtimeId in evicted) {
+      expect(replayed.containsKey(runtimeId), isFalse);
+    }
+
+    // Negative: the overflow touches nobody else. A runtime first seen after
+    // the reconnect streams at once, and at the cap it evicts exactly one
+    // least recent runtime (told through a gap); every other one is untouched.
+    const fresh = 'runtime-fresh';
+    replaySocket!.add(
+      jsonEncode({
+        'jsonrpc': '2.0',
+        'method': 'event',
+        'params': {
+          'type': 'message.delta',
+          'session_id': fresh,
+          'seq': 1,
+          'payload': {'text': 'live-$fresh'},
+        },
+      }),
+    );
+    await waitUntil(
+      () => texts[fresh] != null,
+      'a runtime outside the overflow keeps streaming',
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    expect(texts[fresh], ['live-$fresh']);
+    expect(gaps.length, extra + 1);
+    expect(gaps.take(extra), evicted);
+    expect(kept, contains(gaps.last));
+    expect(gaps, isNot(contains(fresh)));
   });
 
-  test('held live replay overflow quarantines instead of releasing', () async {
+  test('held live replay overflow quarantines only that runtime instead of '
+      'releasing', () async {
+    // CHAT-02: a runtime that holds more than maxHeldEvents frames while its
+    // replay is in flight is quarantined (nothing of it is released); the
+    // rest of the socket keeps working.
+    const overflowing = 'runtime-held-overflow';
+    const healthy = 'runtime-held-ok';
+    final lastHeld = ReplayCoordinator.maxHeldEvents + 2;
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(server.close);
     var connections = 0;
-    final initialReceived = Completer<void>();
+    final initialReceived = <String>{};
+    final initialDone = Completer<void>();
     final disconnected = Completer<void>();
+    final replays = <String>[];
+    WebSocket? liveSocket;
     server.listen((request) async {
       final socket = await WebSocketTransformer.upgrade(request);
       socket.add(
@@ -3848,35 +3899,43 @@ void main() {
       );
       connections++;
       if (connections == 1) {
-        socket.add(
-          jsonEncode({
-            'jsonrpc': '2.0',
-            'method': 'event',
-            'params': {
-              'type': 'message.delta',
-              'session_id': 'runtime-held-overflow',
-              'seq': 1,
-              'payload': {'replay_epoch': 'epoch-held-overflow'},
-            },
-          }),
-        );
-        await initialReceived.future.timeout(const Duration(seconds: 2));
-        await socket.close();
-        return;
-      }
-      await for (final raw in socket) {
-        final frame = jsonDecode(raw as String) as Map<String, dynamic>;
-        if (frame['method'] != 'session.events.since') continue;
-        for (var sequence = 2; sequence <= 66; sequence++) {
+        for (final runtime in const [overflowing, healthy]) {
           socket.add(
             jsonEncode({
               'jsonrpc': '2.0',
               'method': 'event',
               'params': {
                 'type': 'message.delta',
-                'session_id': 'runtime-held-overflow',
+                'session_id': runtime,
+                'seq': 1,
+                'payload': {'replay_epoch': 'epoch-held-overflow'},
+              },
+            }),
+          );
+        }
+        await initialDone.future.timeout(const Duration(seconds: 2));
+        await socket.close();
+        return;
+      }
+      liveSocket = socket;
+      await for (final raw in socket) {
+        final frame = jsonDecode(raw as String) as Map<String, dynamic>;
+        if (frame['method'] != 'session.events.since') continue;
+        final params = Map<String, dynamic>.from(frame['params'] as Map);
+        final runtime = params['session_id'] as String;
+        replays.add(runtime);
+        // Live frames that arrive while this runtime's replay is in flight.
+        final last = runtime == overflowing ? lastHeld : 4;
+        for (var sequence = 2; sequence <= last; sequence++) {
+          socket.add(
+            jsonEncode({
+              'jsonrpc': '2.0',
+              'method': 'event',
+              'params': {
+                'type': 'message.delta',
+                'session_id': runtime,
                 'seq': sequence,
-                'payload': {'text': 'held-$sequence'},
+                'payload': {'text': '$runtime-$sequence'},
               },
             }),
           );
@@ -3907,14 +3966,18 @@ void main() {
       dashboard: _TicketDashboardClient(),
     );
     addTearDown(client.close);
-    final texts = <String>[];
+    final texts = <String, List<String>>{};
     final subscription = client.events.listen(
       (event) {
-        if (event.payload['replay_epoch'] == 'epoch-held-overflow' &&
-            !initialReceived.isCompleted) {
-          initialReceived.complete();
+        if (event.payload['replay_epoch'] == 'epoch-held-overflow') {
+          initialReceived.add(event.sessionId);
+          if (initialReceived.length == 2 && !initialDone.isCompleted) {
+            initialDone.complete();
+          }
         }
-        if (event.payload['text'] case final String text) texts.add(text);
+        if (event.payload['text'] case final String text) {
+          (texts[event.sessionId] ??= []).add(text);
+        }
       },
       onError: (Object _, StackTrace _) {
         if (!disconnected.isCompleted) disconnected.complete();
@@ -3925,19 +3988,53 @@ void main() {
     await client.connect();
     await disconnected.future.timeout(const Duration(seconds: 2));
     await client.connect();
+    await waitUntil(
+      () => replays.toSet().containsAll(const [overflowing, healthy]),
+      'both runtimes replay',
+    );
     await Future<void>.delayed(const Duration(milliseconds: 30));
+    expect(texts[overflowing], isNull, reason: 'nothing held is released');
 
-    expect(texts, isEmpty);
+    // Negative: the overflow does not reach another runtime on the socket.
+    const fresh = 'runtime-held-fresh';
+    liveSocket!.add(
+      jsonEncode({
+        'jsonrpc': '2.0',
+        'method': 'event',
+        'params': {
+          'type': 'message.delta',
+          'session_id': fresh,
+          'seq': 1,
+          'payload': {'text': 'live-$fresh'},
+        },
+      }),
+    );
+    await waitUntil(
+      () => texts[fresh] != null,
+      'another runtime keeps streaming',
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    expect(texts[fresh], ['live-$fresh']);
+    expect(texts[overflowing], isNull);
   });
 
   test(
-    'resource overflow remains fail-closed after legacy recovery hint',
+    'held overflow quarantine remains fail-closed after legacy recovery hint',
     () async {
+      // CHAT-02: overflow no longer poisons the socket. Quarantine now comes
+      // from a per-runtime held overflow. A bare runtime string (the legacy
+      // recovery hint) carries no proof, so it must not lift that quarantine.
+      // Another runtime keeps streaming.
+      const quarantined = 'runtime-quarantine-0';
+      const other = 'runtime-quarantine-other';
+      final lastHeld = ReplayCoordinator.maxHeldEvents + 2;
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       addTearDown(server.close);
       var connections = 0;
-      final retainedBoundaryReceived = Completer<void>();
+      final initialReceived = <String>{};
+      final initialDone = Completer<void>();
       final disconnected = Completer<void>();
+      final replays = <String>[];
       WebSocket? recoverySocket;
       server.listen((request) async {
         final socket = await WebSocketTransformer.upgrade(request);
@@ -3953,32 +4050,58 @@ void main() {
         );
         connections++;
         if (connections == 1) {
-          for (var index = 0; index < 100; index++) {
+          for (final runtime in const [quarantined]) {
             socket.add(
               jsonEncode({
                 'jsonrpc': '2.0',
                 'method': 'event',
                 'params': {
                   'type': 'message.delta',
-                  'session_id': 'runtime-quarantine-$index',
+                  'session_id': runtime,
                   'seq': 1,
                   'payload': {'replay_epoch': 'epoch-quarantine-bound'},
                 },
               }),
             );
           }
-          await retainedBoundaryReceived.future.timeout(
-            const Duration(seconds: 2),
-          );
+          await initialDone.future.timeout(const Duration(seconds: 2));
           await socket.close();
           return;
         }
         recoverySocket = socket;
         await for (final raw in socket) {
           final frame = jsonDecode(raw as String) as Map<String, dynamic>;
-          if (frame['method'] == 'session.events.since') {
-            fail('fail-closed quarantine must not replay uncertain runtimes');
+          if (frame['method'] != 'session.events.since') continue;
+          final params = Map<String, dynamic>.from(frame['params'] as Map);
+          final runtime = params['session_id'] as String;
+          replays.add(runtime);
+          if (runtime == quarantined) {
+            for (var sequence = 2; sequence <= lastHeld; sequence++) {
+              socket.add(
+                jsonEncode({
+                  'jsonrpc': '2.0',
+                  'method': 'event',
+                  'params': {
+                    'type': 'message.delta',
+                    'session_id': runtime,
+                    'seq': sequence,
+                    'payload': {'text': 'held-$sequence'},
+                  },
+                }),
+              );
+            }
           }
+          socket.add(
+            jsonEncode({
+              'jsonrpc': '2.0',
+              'id': frame['id'],
+              'result': {
+                'epoch': 'epoch-quarantine-bound',
+                'truncated': false,
+                'events': const [],
+              },
+            }),
+          );
         }
       });
 
@@ -3994,19 +4117,18 @@ void main() {
         dashboard: _TicketDashboardClient(),
       );
       addTearDown(client.close);
-      final initialRuntimeIds = <String>[];
-      final texts = <String>[];
+      final texts = <String, List<String>>{};
       final subscription = client.events.listen(
         (event) {
           if (event.payload['replay_epoch'] == 'epoch-quarantine-bound') {
-            initialRuntimeIds.add(event.sessionId);
-            if (event.sessionId ==
-                    'runtime-quarantine-${ReplayCoordinator.maxTrackedRuntimes - 1}' &&
-                !retainedBoundaryReceived.isCompleted) {
-              retainedBoundaryReceived.complete();
+            initialReceived.add(event.sessionId);
+            if (initialReceived.length == 1 && !initialDone.isCompleted) {
+              initialDone.complete();
             }
           }
-          if (event.payload['text'] case final String text) texts.add(text);
+          if (event.payload['text'] case final String text) {
+            (texts[event.sessionId] ??= []).add(text);
+          }
         },
         onError: (Object _, StackTrace _) {
           if (!disconnected.isCompleted) disconnected.complete();
@@ -4017,36 +4139,38 @@ void main() {
       await client.connect();
       await disconnected.future.timeout(const Duration(seconds: 2));
       await client.connect();
-      recoverySocket!.add(
+      await waitUntil(
+        () => replays.contains(quarantined),
+        'the quarantined runtime replays',
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      void live(String runtime, int seq, String text) => recoverySocket!.add(
         jsonEncode({
           'jsonrpc': '2.0',
           'method': 'event',
           'params': {
             'type': 'message.delta',
-            'session_id': 'runtime-quarantine-0',
-            'seq': 2,
-            'payload': {'text': 'unsafe-before-recovery'},
+            'session_id': runtime,
+            'seq': seq,
+            'payload': {'text': text},
           },
         }),
       );
+      live(quarantined, lastHeld + 1, 'unsafe-before-recovery');
       await Future<void>.delayed(const Duration(milliseconds: 20));
-      client.commitRecoveryRuntime('runtime-quarantine-0');
-      recoverySocket!.add(
-        jsonEncode({
-          'jsonrpc': '2.0',
-          'method': 'event',
-          'params': {
-            'type': 'message.delta',
-            'session_id': 'runtime-quarantine-0',
-            'seq': 3,
-            'payload': {'text': 'safe-after-recovery'},
-          },
-        }),
+      client.commitRecoveryRuntime(quarantined);
+      live(quarantined, lastHeld + 2, 'unsafe-after-legacy-hint');
+      // A runtime first seen now, on the same socket.
+      live(other, 1, 'other-live');
+      await waitUntil(
+        () => texts[other] != null,
+        'the other runtime keeps streaming',
       );
       await Future<void>.delayed(const Duration(milliseconds: 30));
 
-      expect(initialRuntimeIds.length, ReplayCoordinator.maxTrackedRuntimes);
-      expect(texts, isEmpty);
+      expect(texts[quarantined], isNull);
+      // Negative: the other runtime on the socket is unaffected.
+      expect(texts[other], ['other-live']);
     },
   );
 

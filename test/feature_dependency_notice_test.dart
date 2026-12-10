@@ -80,7 +80,12 @@ void main() {
     final surface = tester.widget<Material>(
       find.byKey(const ValueKey('dependency-notice-dashboard-test')),
     );
-    expect(surface.elevation, greaterThanOrEqualTo(3));
+    // Sin sombra de elevación (sólido, L3b): lo recorta su borde de acento.
+    expect(surface.elevation, 0);
+    expect(
+      (surface.shape! as RoundedRectangleBorder).side.style,
+      BorderStyle.solid,
+    );
 
     await tester.tap(
       find.byKey(const ValueKey('dependency-dismiss-dashboard-test')),

@@ -218,4 +218,14 @@ const Map<String, String> notifEn = {
   // Punctuation templates; English stubs for Phase 3b in new languages.
   "joinNamesPair": "{first} {conjunction} {second}",
   "joinNamesHead": "{first}, {second}",
+  "hilNeedApproval": "Asks permission",
+  "hilNeedSignedOut": "Sign-in needed",
+  "hilNeedProposal": "Waiting for your OK",
+  "hilNeedHostKey": "Computer not confirmed",
+  "hilNeedLimit": "Queued: waiting for room",
+  "workNeedSignedOut": "{who} is not signed in",
+  "workNeedHostKey": "Check the key of {host}",
+  "workNeedProposal": "{bot} proposes “{title}”",
+  "workNeedProposalAny": "A thread waits for your confirmation",
+  "workNeedHelper": "Let {by} start {agent} as a helper?",
 };

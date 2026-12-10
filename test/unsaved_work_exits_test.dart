@@ -653,6 +653,15 @@ void main() {
       'lib/core/screens/session_detail_screen.dart': 1,
       'lib/core/settings/settings_list_detail.dart': 1,
     };
+    // Allowed by their exact text, so that nothing else slips into the file
+    // under the same permit.
+    const allowedLines = <String>{
+      // An agent thread's «new chat»: its own next step, with the unsent text.
+      'lib/core/console_agents/ui/server_agents_screen.dart: '
+          'return replace ? navigator.pushReplacement(route) : '
+          'navigator.push(route);',
+    };
+    final seen = <String>{};
     final unguarded = <String, List<int>>{};
     for (final entity in Directory('lib').listSync(recursive: true)) {
       if (entity is! File || !entity.path.endsWith('.dart')) continue;
@@ -665,7 +674,10 @@ void main() {
         final guarded = lines
             .sublist(from, i + 1)
             .any((line) => line.contains('UnsavedWorkGuard.'));
-        if (!guarded) (unguarded[path] ??= []).add(i + 1);
+        if (guarded) continue;
+        final exact = '$path: ${lines[i].trim()}';
+        if (allowedLines.contains(exact) && seen.add(exact)) continue;
+        (unguarded[path] ??= []).add(i + 1);
       }
     }
     final problems = <String>[
@@ -675,6 +687,8 @@ void main() {
               '(allowed: ${allowed[entry.key] ?? 0})',
       for (final entry in allowed.entries)
         if (!unguarded.containsKey(entry.key)) '${entry.key}: stale allowance',
+      for (final line in allowedLines.difference(seen))
+        '$line: stale allowance',
     ];
     expect(
       problems,

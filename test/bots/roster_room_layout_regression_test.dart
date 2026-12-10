@@ -374,7 +374,21 @@ And whether `fix/tap-targets` is still open.''';
       );
       final bar = tester.getRect(find.byKey(const ValueKey('room-header-bar')));
       for (var i = 0; i < faces.length; i++) {
-        expect(faces[i].size, const Size.square(RoomFaceCluster.faceSize));
+        // barra-1463 (v46 A): the cluster sits in the header's row at the
+        // row's face height, every face whole and the same size; negative:
+        // never shrunk to fit a square.
+        expect(faces[i].width, closeTo(faces[0].width, 0.01));
+        expect(faces[i].height, closeTo(faces[0].height, 0.01));
+        // barra-1463 tramo 12: the cluster is the room's logo, in one line
+        // with its name, at the logo's height.
+        final slot = tester.getRect(
+          find.byKey(const ValueKey('chat-header-title-logo')),
+        );
+        expect(slot.height, FloatingChatHeader.titleLogoSize);
+        expect(slot.inflate(0.5).contains(faces[i].topLeft), isTrue);
+        expect(slot.inflate(0.5).contains(faces[i].bottomRight), isTrue);
+        // Negative: never shrunk into a square (the 7,6 dp of a 26 dp box).
+        expect(faces[i].height, greaterThan(slot.height * 0.9));
         expect(bar.contains(faces[i].topLeft), isTrue);
         expect(bar.contains(faces[i].bottomRight), isTrue);
         if (i > 0) {
@@ -411,13 +425,22 @@ And whether `fix/tap-targets` is still open.''';
         // island says the room name in one line; the finished-round line
         // is the header's semantics.
         expect(find.byKey(const ValueKey('room-round-panel')), findsNothing);
+        // barra-1463 tramo 12: the room's name is the header's title, one
+        // line; no pill at rest (negative).
         final line = tester.widget<Text>(
+          find.descendant(
+            of: find.byKey(const ValueKey('room-header-bar')),
+            matching: find.byKey(const ValueKey('chat-header-title')),
+          ),
+        );
+        expect(line.maxLines, 1);
+        expect(
           find.descendant(
             of: find.byKey(const ValueKey('room-header')),
             matching: find.byKey(const ValueKey('island-name')),
           ),
+          findsNothing,
         );
-        expect(line.maxLines, 1);
         expect(
           tester.widget<RoomHeaderBar>(find.byType(RoomHeaderBar)).status,
           startsWith(expected),

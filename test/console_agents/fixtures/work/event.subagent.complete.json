@@ -1,0 +1,31 @@
+{
+  "event": "subagent.complete",
+  "frame": {
+    "jsonrpc": "2.0",
+    "method": "event",
+    "params": {
+      "type": "subagent.complete",
+      "session_id": "cas_C0deAAAAAAAAAAAAAAAAAA",
+      "seq": 63,
+      "payload": {
+        "goal": "Buscar dónde se usa la sesión",
+        "task_count": 2,
+        "task_index": 0,
+        "subagent_id": "toolu_01BuscarSesion00000001",
+        "delegation_id": "claude-msg_01",
+        "depth": 0,
+        "origin": "native",
+        "agent": "claude",
+        "name": "general-purpose",
+        "status": "completed",
+        "summary": "Se usa en sesion.js y ajustes.js.",
+        "duration_seconds": 22.0,
+        "total_tokens": 34059,
+        "tool_count": 3,
+        "accepting_steer": false,
+        "can_stop": false
+      }
+    }
+  },
+  "notes": "§10.17. A native Claude sub-agent: no child session, no token split, no controls."
+}

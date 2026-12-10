@@ -109,16 +109,23 @@ class _FakeSftp implements SftpClient {
 }
 
 class _FakeClient implements SSHClient {
-  _FakeClient(this.sftpClient);
+  _FakeClient(this.sftpClient, {this.gate});
 
   final _FakeSftp sftpClient;
+
+  /// Holds the SFTP channel back until completed (a slow server).
+  final Completer<void>? gate;
   bool closed = false;
 
   @override
   Future<void> get authenticated => Future<void>.value();
 
   @override
-  Future<SftpClient> sftp() async => sftpClient;
+  Future<SftpClient> sftp() async {
+    final wait = gate;
+    if (wait != null) await wait.future;
+    return sftpClient;
+  }
 
   @override
   Future<Uint8List> run(
@@ -184,6 +191,10 @@ class _FakeSsh extends SshManager {
   int connects = 0;
   int failedLoads = 0;
 
+  /// Every client handed out, and the gate the next ones wait on.
+  final opened = <_FakeClient>[];
+  Completer<void>? sftpGate;
+
   @override
   Future<SshConfig?> loadConfig(String connectionId) async {
     if (failedLoads > 0) {
@@ -210,7 +221,9 @@ class _FakeSsh extends SshManager {
     required Future<bool> Function(SshHostKeyPrompt) onHostKey,
   }) async {
     connects++;
-    return _FakeClient(remote);
+    final client = _FakeClient(remote, gate: sftpGate);
+    opened.add(client);
+    return client;
   }
 }
 
@@ -306,6 +319,31 @@ void main() {
     messenger.setMockMethodCallHandler(
       const MethodChannel('flutter_foreground_task/methods'),
       (call) async => call.method == 'isRunningService' ? false : null,
+    );
+  });
+
+  testWidgets('leaving while it connects closes the connection it opened', (
+    tester,
+  ) async {
+    final ssh = await _app(tester);
+    final gate = ssh.sftpGate = Completer<void>();
+    await _push(tester, SftpBrowserScreen(connection: _connection));
+    expect(ssh.opened, hasLength(1));
+
+    Navigator.of(tester.element(find.byType(SftpBrowserScreen))).pop();
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.byType(SftpBrowserScreen), findsNothing);
+
+    gate.complete();
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(
+      ssh.opened.single.closed,
+      isTrue,
+      reason: 'the SSH connection outlived its screen',
     );
   });
 

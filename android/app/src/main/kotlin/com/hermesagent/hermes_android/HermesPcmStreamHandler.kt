@@ -14,7 +14,9 @@ import android.os.Looper
 import android.util.Log
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import java.util.concurrent.Executor
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
@@ -112,7 +114,12 @@ internal class HermesPcmStreamHandler(context: Context) :
         }
     }
 
-    override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
+    // Replies leave from the writer/control workers: Flutter's Result is
+    // @UiThread, so every reply is sent from the main thread.
+    override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) =
+        handle(call, MainThreadResult(result))
+
+    private fun handle(call: MethodCall, result: MethodChannel.Result) {
         val generation = (call.argument<Number>("generation"))?.toLong()
         if (generation == null || generation <= 0) {
             result.error("invalid_generation", "Missing PCM generation", null)
@@ -135,8 +142,8 @@ internal class HermesPcmStreamHandler(context: Context) :
                     result.error("invalid_channels", "Only mono PCM is supported", null)
                     return
                 }
-                writer.execute {
-                    configure(generation, sampleRate, channels, result)
+                if (!writer.enqueue { configure(generation, sampleRate, channels, result) }) {
+                    result.success(null)
                 }
             }
 
@@ -146,14 +153,15 @@ internal class HermesPcmStreamHandler(context: Context) :
                     result.error("invalid_pcm", "PCM chunk is empty, unaligned, or too large", null)
                     return
                 }
-                writer.execute { write(generation, pcm, result) }
+                if (!writer.enqueue { write(generation, pcm, result) }) result.success(null)
             }
 
             "pause" -> pause(generation, result)
 
             "resume" -> resume(generation, result)
 
-            "finish" -> writer.execute { finish(generation, result) }
+            "finish" ->
+                if (!writer.enqueue { finish(generation, result) }) result.success(null)
 
             "stop" -> stop(generation, result)
 
@@ -393,7 +401,7 @@ internal class HermesPcmStreamHandler(context: Context) :
         }
         Log.i(TAG, "pcm pause gen=$generation")
         stream.userPaused.set(true)
-        control.execute {
+        val queued = control.enqueue {
             try {
                 synchronized(stream.trackLock) {
                     if (isCurrent(stream) &&
@@ -417,6 +425,7 @@ internal class HermesPcmStreamHandler(context: Context) :
                 }
             }
         }
+        if (!queued) result.success(null)
     }
 
     /**
@@ -470,7 +479,7 @@ internal class HermesPcmStreamHandler(context: Context) :
         // AudioTrack transition; the helper below is idempotent and lock-safe.
         Log.i(TAG, "pcm resume gen=$generation")
         stream.userPaused.set(false)
-        control.execute {
+        val queued = control.enqueue {
             try {
                 resumeTrackIfAllowed(stream)
                 result.success(null)
@@ -484,6 +493,7 @@ internal class HermesPcmStreamHandler(context: Context) :
                 }
             }
         }
+        if (!queued) result.success(null)
     }
 
     private fun finish(generation: Long, result: MethodChannel.Result) {
@@ -604,11 +614,10 @@ internal class HermesPcmStreamHandler(context: Context) :
             if (current != null && current.generation <= generation) {
                 active = null
                 current.cancelled.set(true)
-                writer.execute {
+                queued = writer.enqueue {
                     release(current, flush = true)
                     result.success(null)
                 }
-                queued = true
             }
         }
         if (!queued) result.success(null)
@@ -690,7 +699,7 @@ internal class HermesPcmStreamHandler(context: Context) :
             AudioManager.AUDIOFOCUS_GAIN -> {
                 stream.focusPaused.set(false)
                 stream.focusPauseDeadlineNanos.set(0)
-                writer.execute { waitForUsableAudioFocus(stream) }
+                writer.enqueue { waitForUsableAudioFocus(stream) }
             }
 
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
@@ -701,12 +710,12 @@ internal class HermesPcmStreamHandler(context: Context) :
                     System.nanoTime() + FOCUS_TRANSIENT_TIMEOUT_MS * 1_000_000L,
                 )
                 stream.focusPaused.set(true)
-                writer.execute { waitForUsableAudioFocus(stream) }
+                writer.enqueue { waitForUsableAudioFocus(stream) }
             }
 
             AudioManager.AUDIOFOCUS_LOSS -> {
                 markFocusLost(stream, "Audio focus lost")
-                writer.execute { releaseAfterFocusLoss(stream) }
+                writer.enqueue { releaseAfterFocusLoss(stream) }
             }
         }
     }
@@ -954,6 +963,15 @@ internal class HermesPcmStreamHandler(context: Context) :
             stream.track.playbackHeadPosition.toLong() and 0xffffffffL
         }
 
+    /** False when the worker was already shut down by [close]. */
+    private fun Executor.enqueue(task: () -> Unit): Boolean =
+        try {
+            execute { task() }
+            true
+        } catch (_: RejectedExecutionException) {
+            false
+        }
+
     private fun safeMessage(error: Throwable): String =
         error::class.java.simpleName.ifEmpty { "PCM playback failed" }
 
@@ -975,7 +993,28 @@ internal class HermesPcmStreamHandler(context: Context) :
         }
     }
 
+    /** Answers on the main thread, at once when already there. */
+    private class MainThreadResult(
+        private val delegate: MethodChannel.Result,
+    ) : MethodChannel.Result {
+        private fun onMain(reply: () -> Unit) {
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                reply()
+            } else {
+                mainHandler.post { reply() }
+            }
+        }
+
+        override fun success(result: Any?) = onMain { delegate.success(result) }
+
+        override fun error(errorCode: String, errorMessage: String?, errorDetails: Any?) =
+            onMain { delegate.error(errorCode, errorMessage, errorDetails) }
+
+        override fun notImplemented() = onMain { delegate.notImplemented() }
+    }
+
     private companion object {
+        val mainHandler = Handler(Looper.getMainLooper())
         const val TAG = "HermesVoiceStab"
         const val MIN_SAMPLE_RATE = 8000
         const val MAX_SAMPLE_RATE = 96000

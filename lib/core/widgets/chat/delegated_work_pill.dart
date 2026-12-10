@@ -14,6 +14,7 @@ import '../activity_pill.dart' show ActivityTicker;
 import '../island.dart' show IslandHeadroom;
 import 'live_motion.dart';
 import 'delegated_icons.dart';
+import 'delegated_work_rules.dart';
 import 'turn_activity_pill.dart' show formatTurnClock;
 
 /// Identity at rest; only delegated work may replace it. Unknown/stale work
@@ -31,8 +32,30 @@ class DelegatedWorkPill extends StatefulWidget {
     this.parentTurnEnded = false,
     this.padding = EdgeInsets.zero,
     this.tasks,
+    this.chip,
+    this.onChipShown,
+    this.alsoShown = false,
     super.key,
   });
+
+  /// The chip shows for something else too (the chat's threads or its
+  /// queue), whatever the delegated work's own rules say.
+  final bool alsoShown;
+
+  /// Whether [chip] is drawn, told after each frame it changes — from this
+  /// widget's own build, so its own timers and taps count too.
+  final ValueChanged<bool>? onChipShown;
+
+  /// The one pill over the input (owner, 29 nov): drawn in the capsule's
+  /// place, by the capsule's rules, in the same frame. The capsule's own
+  /// face is never drawn then.
+  final Widget Function(
+    BuildContext context,
+    String label,
+    VoidCallback open, {
+    required bool failed,
+  })?
+  chip;
 
   /// The agent's task list while the capsule carries it (null: it does not).
   final AgentTaskList? tasks;
@@ -61,80 +84,38 @@ class DelegatedWorkPill extends StatefulWidget {
 }
 
 class _DelegatedWorkPillState extends State<DelegatedWorkPill> {
-  Timer? _hold;
-  bool _done = false;
-  bool _hadWork = false;
-  int _lastTotal = 0;
-  // F1: the exact children (stable keys) this group counted while it worked,
-  // and how many of them the end credits. «terminaron» needs server terminal
-  // evidence for EACH of them; absence, or terminal rows of another batch,
-  // credit nothing.
-  final Set<String> _countedIds = {};
-  // Terminal evidence (and its completion time) of counted children, kept
-  // when seen: a finished child may leave the roster (a new turn retires it)
-  // while its siblings still work.
-  final Map<String, DateTime?> _countedTerminal = {};
-  int _lastBackground = 0;
-  bool _countedSubagentWork = false;
-  int _creditedTotal = 0;
-  DateTime? _started;
-  Duration? _elapsedAtDone;
-  final Set<String> _acknowledged = {};
-  final Set<String> _failures = {};
-  final Set<String> _cancelled = {};
+  /// What [DelegatedWorkPill.onChipShown] was last told.
+  bool? _chipShown;
 
-  /// Every child of the roster has its outcome from the server (completed,
-  /// failed or stopped) and none is known only by its number. A stale roster
-  /// flag (a reconnect, a cold resume) cannot put that outcome in doubt: the
-  /// group is «✓ N subagentes terminados», never «Sin confirmar».
-  bool get _childrenSettled {
-    final snapshot = widget.snapshot;
-    return snapshot.subagents.isNotEmpty &&
-        !snapshot.passiveRemote &&
-        snapshot.subagentGenericCount <= snapshot.subagents.length &&
-        snapshot.subagents.every((a) => a.isTerminal);
-  }
+  late final DelegatedWorkRules _rules = DelegatedWorkRules(
+    onChange: () {
+      if (mounted) setState(() {});
+    },
+  );
+  bool get _done => _rules.done;
+  Set<String> get _failures => _rules.failures;
+  Set<String> get _cancelled => _rules.cancelled;
+  bool get _settledStale => _rules.settledStale;
+  int get _absentCount => _rules.absentCount;
+  bool get _unknown => _rules.unknown;
+  bool get _working => _rules.working;
+  bool get _absentOnly => _rules.absentOnly;
+  DateTime? get _started => _rules.started;
+  Duration? get _elapsedAtDone => _rules.elapsedAtDone;
+  int get _creditedTotal => _rules.creditedTotal;
 
-  /// A stale roster whose children all ended and none failed: it says so for
-  /// as long as «Sin confirmar» would have stayed, instead of the doubt. A
-  /// failure keeps its own «Falló» until it is seen.
-  bool get _settledStale =>
-      widget.snapshot.subagentsStale &&
-      _childrenSettled &&
-      widget.snapshot.backgroundCount == 0 &&
-      !widget.snapshot.subagents.any(
-        (a) => a.phase == SubagentActivityPhase.failed,
-      );
-
-  /// S1: confirmed not active by this binding's fenced roster (the row stays,
-  /// its outcome is unknown); never counted as occupation.
-  bool _absent(SubagentActivity a) =>
-      widget.snapshot.subagentsAbsentConfirmed.contains(a.key);
-  int get _absentCount => widget.snapshot.subagents.where(_absent).length;
-
-  bool get _unknown =>
-      (widget.snapshot.subagentsStale &&
-          widget.snapshot.hasSubagents &&
-          !_childrenSettled) ||
-      (widget.snapshot.processesStale && widget.snapshot.backgroundCount > 0) ||
-      widget.snapshot.subagents.any(
-        (a) => a.phase == SubagentActivityPhase.unknown && !_absent(a),
-      );
-  bool get _working =>
-      !_unknown &&
-      (widget.snapshot.subagentGroupCount.finished <
-              widget.snapshot.subagentCount - _absentCount ||
-          widget.snapshot.backgroundCount > 0);
-
-  /// S1: nothing live, nothing unconfirmed, and some rows confirmed not
-  /// active: «N subagentes · No activos · Resultado final no disponible».
-  /// Not busy, no clock, no outcome.
-  bool get _absentOnly =>
-      !_unknown &&
+  /// Only what rests is left (a goal paused or ended, a loop ended): the
+  /// pill stays to reach its Reanudar or Limpiar, but quiet: no clock, no
+  /// spin, not counted.
+  bool get _resting =>
       !_working &&
-      _absentCount > 0 &&
+      !_unknown &&
       widget.snapshot.backgroundCount == 0 &&
-      widget.snapshot.subagents.every((a) => a.isTerminal || _absent(a));
+      widget.snapshot.hasRestingWork;
+
+  String _restingLabel(Strings s) => widget.snapshot.pausedGoal != null
+      ? '${s.runKindGoal} · ${s.runGoalOnHold.toLowerCase()}'
+      : s.runEnded(widget.snapshot.restingCount);
 
   String _absentLabel(Strings s) => [
     s.chatLiveAgents(_absentCount),
@@ -154,142 +135,78 @@ class _DelegatedWorkPillState extends State<DelegatedWorkPill> {
     _sync();
   }
 
-  void _sync() {
-    final snapshot = widget.snapshot;
-    // Closing the group is a presentation choice, never terminal evidence.
-    if (widget.hidden) {
-      _hold?.cancel();
-      _countedIds.clear();
-      _countedTerminal.clear();
-      _countedSubagentWork = false;
-      _hadWork = _done = false;
-      _started = null;
-      _acknowledged.addAll(_failures);
-      _failures.clear();
-      return;
-    }
-    // Server truth that a child completed retires its latched stop/failure.
-    final completed = snapshot.subagents
-        .where((a) => a.phase == SubagentActivityPhase.completed)
-        .map((a) => a.key.stableId)
-        .toSet();
-    _failures.removeAll(completed);
-    _cancelled.removeAll(completed);
-    _cancelled.addAll(
-      snapshot.subagents
-          .where((a) => a.phase == SubagentActivityPhase.cancelled)
-          .map((a) => a.key.stableId),
-    );
-    _failures.addAll(
-      snapshot.subagents
-          .where(
-            (a) =>
-                a.phase == SubagentActivityPhase.failed ||
-                a.phase == SubagentActivityPhase.cancelled,
-          )
-          .map((a) => a.key.stableId)
-          .where((id) => !_acknowledged.contains(id)),
-    );
-    if (_working) {
-      _lastTotal = snapshot.subagentCount + snapshot.backgroundCount;
-      _lastBackground = snapshot.backgroundCount;
-      // Only live subagent work (or a number-only roster) is subagent work;
-      // terminal rows of an earlier batch are not.
-      _countedSubagentWork =
-          _countedSubagentWork ||
-          snapshot.subagents.any((a) => !a.isTerminal) ||
-          snapshot.subagentGenericCount > snapshot.subagents.length;
-      for (final a in snapshot.subagents) {
-        final id = a.key.stableId;
-        if (!a.isTerminal) {
-          _countedIds.add(id);
-          _countedTerminal.remove(id);
-        } else if (_countedIds.contains(id)) {
-          _countedTerminal[id] = a.details.completedAt ?? _countedTerminal[id];
-        }
-      }
-      _started ??=
-          snapshot.backgroundStartedAt ??
-          snapshot.subagents
-              .map((a) => a.details.startedAt)
-              .whereType<DateTime>()
-              .fold<DateTime?>(
-                null,
-                (first, at) => first == null || at.isBefore(first) ? at : first,
-              ) ??
-          (widget.clock ?? DateTime.now)();
-      _hadWork = true;
-      _done = false;
-      _hold?.cancel();
-    } else if (_hadWork && !_unknown) {
-      _hadWork = false;
-      final began = _started;
-      _started = null;
-      final counted = {..._countedIds};
-      final seenTerminal = {..._countedTerminal};
-      final subagentWork = _countedSubagentWork;
-      _countedIds.clear();
-      _countedTerminal.clear();
-      _countedSubagentWork = false;
-      var credited = true;
-      if (subagentWork) {
-        // Each counted child needs terminal evidence: a terminal row in this
-        // snapshot, or one seen earlier while the group worked.
-        final byId = {for (final a in snapshot.subagents) a.key.stableId: a};
-        final settled = <String, DateTime?>{
-          for (final id in counted)
-            if (byId[id] case final a? when a.isTerminal)
-              id: a.details.completedAt ?? seenTerminal[id]
-            else if (seenTerminal.containsKey(id))
-              id: seenTerminal[id],
-        };
-        credited = counted.isNotEmpty && settled.length == counted.length;
-        final ends = [for (final end in settled.values) ?end];
-        // The clock runs to the latest server completion, never to «now»;
-        // without a completion time for every child there is no clock.
-        if (!credited || began == null || ends.length != settled.length) {
-          _elapsedAtDone = null;
-        } else {
-          final last = ends.reduce((a, b) => a.isAfter(b) ? a : b);
-          final span = last.difference(began);
-          _elapsedAtDone = span.isNegative ? Duration.zero : span;
-        }
-        _creditedTotal = credited ? counted.length + _lastBackground : 0;
-      } else {
-        // Background processes only: unchanged.
-        _elapsedAtDone = began == null
-            ? null
-            : (widget.clock ?? DateTime.now)().difference(began);
-        _creditedTotal = _lastTotal;
-      }
-      if (!credited) {
-        _done = false;
-        _hold?.cancel();
-      }
-      if (_failures.isEmpty && credited) {
-        _done = true;
-        _hold?.cancel();
-        _hold = Timer(Duration(seconds: widget.capsule ? 3 : 2), () {
-          if (mounted) setState(() => _done = false);
-        });
-      }
-    }
-  }
+  void _sync() => _rules.sync(
+    widget.snapshot,
+    hidden: widget.hidden,
+    hold: Duration(seconds: widget.capsule || widget.chip != null ? 3 : 2),
+    clock: widget.clock,
+  );
 
   Future<void> _open() async {
     final seen = {..._failures};
     await widget.onOpen();
     if (!mounted) return;
-    setState(() {
-      _acknowledged.addAll(seen);
-      _failures.removeAll(seen);
-    });
+    setState(() => _rules.acknowledge(seen));
   }
 
   @override
   void dispose() {
-    _hold?.cancel();
+    _rules.dispose();
     super.dispose();
+  }
+
+  /// What the delegated work says (failed, done, running…), the capsule's
+  /// words: its label, and now the one pill's.
+  String _statusLabel(Strings s, DateTime? now) {
+    final snapshot = widget.snapshot;
+    final failed = _failures.isNotEmpty;
+    if (_unknown) return s.subagentUiStatusUnconfirmed;
+    if (failed) {
+      return [
+        if (_failures.any((id) => !_cancelled.contains(id)))
+          s.subagentUiStatusFailed,
+        if (_failures.any(_cancelled.contains)) s.subagentUiStatusStopped,
+        if (snapshot.subagentCount > 0)
+          s.chatLiveAgents(snapshot.subagentCount),
+        if (snapshot.backgroundCount > 0)
+          s.activityProcessCount(snapshot.backgroundCount),
+      ].join(' · ');
+    }
+    if (_done) {
+      final elapsed = _elapsedAtDone;
+      return elapsed == null
+          ? s.delegatedCapsuleFinished(_creditedTotal)
+          : s.delegatedCapsuleDone(formatTurnClock(elapsed), _creditedTotal);
+    }
+    if (_settledStale) {
+      return s.delegatedCapsuleFinished(snapshot.subagentCount);
+    }
+    if (_absentOnly) return _absentLabel(s);
+    if (_resting && snapshot.subagentCount - _absentCount <= 0) {
+      return _restingLabel(s);
+    }
+    final since = _started;
+    final clock = since == null || now == null
+        ? '0:00'
+        : formatTurnClock(now.difference(since));
+    final agents = snapshot.subagentCount - _absentCount;
+    final processes = snapshot.backgroundCount;
+    final running = agents - snapshot.subagentGroupCount.finished;
+    if (widget.parentTurnEnded && running > 0) {
+      return [
+        s.delegatedCapsuleRunningIdle(running),
+        if (processes > 0) s.activityProcessCount(processes),
+      ].join(' · ');
+    }
+    return [
+      if (agents > 0)
+        s.delegatedCapsuleRunning(
+          clock,
+          agents,
+          snapshot.subagentGroupCount.finished,
+        ),
+      if (processes > 0) s.activityProcessCount(processes),
+    ].join(' · ');
   }
 
   /// «⛓ Delegado a 2 subagentes · 0:04 · 1/2 ›», «✓ 2 subagentes terminaron ·
@@ -315,52 +232,7 @@ class _DelegatedWorkPillState extends State<DelegatedWorkPill> {
       DelegatedIconState.unknown => colors.textTertiary,
       _ => colors.accent,
     };
-    String label(DateTime? now) {
-      if (_unknown) return s.subagentUiStatusUnconfirmed;
-      if (failed) {
-        return [
-          if (_failures.any((id) => !_cancelled.contains(id)))
-            s.subagentUiStatusFailed,
-          if (_failures.any(_cancelled.contains)) s.subagentUiStatusStopped,
-          if (snapshot.subagentCount > 0)
-            s.chatLiveAgents(snapshot.subagentCount),
-          if (snapshot.backgroundCount > 0)
-            s.activityProcessCount(snapshot.backgroundCount),
-        ].join(' · ');
-      }
-      if (_done) {
-        final elapsed = _elapsedAtDone;
-        return elapsed == null
-            ? s.delegatedCapsuleFinished(_creditedTotal)
-            : s.delegatedCapsuleDone(formatTurnClock(elapsed), _creditedTotal);
-      }
-      if (_settledStale) {
-        return s.delegatedCapsuleFinished(snapshot.subagentCount);
-      }
-      if (_absentOnly) return _absentLabel(s);
-      final since = _started;
-      final clock = since == null || now == null
-          ? '0:00'
-          : formatTurnClock(now.difference(since));
-      final agents = snapshot.subagentCount - _absentCount;
-      final processes = snapshot.backgroundCount;
-      final running = agents - snapshot.subagentGroupCount.finished;
-      if (widget.parentTurnEnded && running > 0) {
-        return [
-          s.delegatedCapsuleRunningIdle(running),
-          if (processes > 0) s.activityProcessCount(processes),
-        ].join(' · ');
-      }
-      return [
-        if (agents > 0)
-          s.delegatedCapsuleRunning(
-            clock,
-            agents,
-            snapshot.subagentGroupCount.finished,
-          ),
-        if (processes > 0) s.activityProcessCount(processes),
-      ].join(' · ');
-    }
+    String label(DateTime? now) => _statusLabel(s, now);
 
     final text = TextStyle(
       fontSize: 13,
@@ -601,11 +473,41 @@ class _DelegatedWorkPillState extends State<DelegatedWorkPill> {
         _failures.isNotEmpty ||
         _settledStale ||
         _absentOnly ||
+        _resting ||
         (_unknown && snapshot.hasNonTurnActivity);
-    if (widget.capsule) {
+    final chip = widget.chip;
+    // Without a chip or a listener nothing was told: the next one hears it.
+    if (chip == null || widget.onChipShown == null) _chipShown = null;
+    if (widget.capsule || chip != null) {
       final tasks = widget.tasks;
-      if (widget.hidden || (!visible && (tasks == null || tasks.isEmpty))) {
-        return const SizedBox.shrink();
+      final shown =
+          !widget.hidden &&
+          (visible ||
+              (tasks != null && tasks.isNotEmpty) ||
+              (chip != null && widget.alsoShown));
+      final told = widget.onChipShown;
+      if (chip != null && told != null && shown != _chipShown) {
+        _chipShown = shown;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) told(shown);
+        });
+      }
+      if (!shown) return const SizedBox.shrink();
+      if (chip != null) {
+        // The capsule's own words, for the pill's label (its tasks, a
+        // failure, what runs).
+        return chip(
+          context,
+          [
+            if (tasks != null && tasks.isNotEmpty)
+              s.agentTasksSummary(tasks.done, tasks.total),
+            if (visible) _statusLabel(s, (widget.clock ?? DateTime.now)()),
+          ].join(', '),
+          // Opening it acknowledges what it shows (a failure seen), as the
+          // capsule's tap did.
+          _open,
+          failed: _failures.isNotEmpty,
+        );
       }
       return _capsule(context, s, colors, delegated: visible);
     }

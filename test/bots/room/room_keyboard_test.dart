@@ -234,7 +234,15 @@ void main() {
       ]);
       // Threads are no longer folded into a summary: the thread page is
       // reached from the overflow menu.
-      await tester.longPress(find.byKey(const ValueKey('room-header')));
+      // The island at rest is hidden (no size); a long press on the title
+      // does what one on it did (tramo 12). Ronda 150 (9b3e93c0) moved the
+      // island's lane under the row, off the title.
+      await tester.longPress(
+        find.descendant(
+          of: find.byKey(const ValueKey('room-header-bar')),
+          matching: find.byKey(const ValueKey('chat-header-title-tap')),
+        ),
+      );
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('room-menu-threads')));
       await tester.pumpAndSettle();

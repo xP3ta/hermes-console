@@ -15,7 +15,10 @@ import 'package:hermes_android/core/models/turn_error_surface.dart'
 import 'package:hermes_android/core/services/active_chat_service.dart';
 import 'package:hermes_android/core/services/connection_manager.dart';
 import 'package:hermes_android/core/services/session_reconciler.dart'
-    show assistantActivityTraceKey;
+    show
+        assistantActivityProgressKey,
+        assistantActivityTraceKey,
+        toolProgressText;
 import 'package:hermes_android/core/services/tui_gateway_client.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -123,6 +126,10 @@ final class _Effect {
   /// Waits for deferred effects (the 30 Hz token flush).
   final Duration settle;
 
+  /// With [enrich]: what every raw (non-enriched) sample must leave as it
+  /// is, e.g. an event addressed to another runtime.
+  final void Function(ActiveChat chat, String label)? rawCheck;
+
   /// Asserts the effect; returns false when this sample carries nothing the
   /// handler should render (it must then still not throw).
   final bool Function(
@@ -138,6 +145,7 @@ final class _Effect {
     this.enrich,
     this.prepare,
     this.settle = Duration.zero,
+    this.rawCheck,
   });
 }
 
@@ -239,6 +247,94 @@ final _connectionUpdateEffect = _Effect(
   },
 );
 
+const _wireTool = 'tool-wire';
+
+/// Hermes 0.23.4 `tool.progress` (agent/tool_progress_relay.py): the progress
+/// lands on the running step it names, as Desktop says it beside the timer.
+/// The step is opened by `prepare`; the enriched sample names it.
+final _toolProgressEffect = _Effect(
+  prepare: (chat) {
+    _sampleGateway!.emit('tool.start', {
+      'tool_id': _wireTool,
+      'name': 'terminal',
+      'args': {'command': 'make mesh'},
+    });
+    expect(_runningStep(chat, _wireTool), isNotNull, reason: 'tool.start');
+  },
+  enrich: (sample) => {
+    ...sample,
+    'tool_id': _wireTool,
+    'name': 'terminal',
+    'percent': 42,
+    'message': 'refining mesh',
+  },
+  (chat, payload, emitted, label) {
+    final step = _runningStep(chat, _wireTool);
+    expect(step, isNotNull, reason: label);
+    expect(toolProgressText(payload), '42% · refining mesh', reason: label);
+    expect(
+      step![assistantActivityProgressKey],
+      '42% · refining mesh',
+      reason: label,
+    );
+    expect(chat.state, ChatPipelineState.executing, reason: label);
+    return _emits(emitted, ActiveChatEvent.toolProgress, label);
+  },
+);
+
+Map<String, dynamic>? _runningStep(ActiveChat chat, String id) {
+  for (final row in chat.messages.reversed) {
+    final trace = row[assistantActivityTraceKey];
+    if (trace is! List) continue;
+    for (final step in trace) {
+      if (step is Map &&
+          step['status'] == 'running' &&
+          (step['id'] == id || '${step['id']}'.startsWith('$id:'))) {
+        return Map<String, dynamic>.from(step);
+      }
+    }
+  }
+  return null;
+}
+
+const _wireApproval = 'approval-wire';
+
+/// Hermes 0.23.4 `approval.cancelled` (session_lifecycle, broadcast): the
+/// approval card it names comes down. It names the runtime in its payload, so
+/// a raw sample (another runtime) must leave the card alone; the enriched one
+/// names this chat's runtime and the card `prepare` opened.
+final _approvalCancelledEffect = _Effect(
+  prepare: (chat) {
+    _sampleGateway!.emit('approval.request', {
+      'request_id': _wireApproval,
+      'command': 'echo wire',
+      'choices': const ['once', 'deny'],
+    });
+    expect(
+      chat.pendingApproval?['request_id'],
+      _wireApproval,
+      reason: 'approval.request',
+    );
+  },
+  enrich: (sample) => {
+    ...sample,
+    'session_id': 'runtime-contract',
+    'stored_session_id': 'stored-contract',
+    'cancelled_count': 1,
+    'request_ids': [_wireApproval],
+  },
+  // A raw sample names some other runtime (or none): the card stays up.
+  rawCheck: (chat, label) => expect(
+    chat.pendingApproval?['request_id'],
+    _wireApproval,
+    reason: '$label: approval.cancelled of another runtime',
+  ),
+  (chat, _, emitted, label) {
+    expect(chat.pendingApproval, isNull, reason: label);
+    return _emits(emitted, ActiveChatEvent.toolProgress, label);
+  },
+);
+
 /// Events the live chat renders or acts on, with the effect each must show.
 final Map<String, _Effect> _handled = {
   'connection.request': _connectionRequestEffect,
@@ -273,7 +369,9 @@ final Map<String, _Effect> _handled = {
   ),
   'tool.start': _toolRunningEffect,
   'tool.generating': _toolRunningEffect,
+  'tool.progress': _toolProgressEffect,
   'tool.complete': _emitsAlways(ActiveChatEvent.toolProgress),
+  'approval.cancelled': _approvalCancelledEffect,
   // Every completion settles the open turn; an empty one may settle through
   // transcript recovery without a `done` emission, a failed one reports it.
   'message.complete': _Effect((chat, payload, emitted, label) {
@@ -448,16 +546,32 @@ const Map<String, String> _ignored = {
   'pairing.changed': 'no pairing view in the chat',
   'bot_relay.outbox.pending': 'bot relay is a gateway-side queue',
   'reaction': 'legacy spelling of message.reaction; Console reads the new one',
+  // Hermes 0.23.4 additions.
+  'agent.print':
+      'a status line for a local viewer (classic CLI/TUI); Desktop 0.23.4 has '
+      'no handler for it and the chat renders what Desktop renders',
+  'groups.changed':
+      'consumed by the room screen (room_screen.dart), not the chat',
+  'skills.changed':
+      'the TUI refetches its slash palette on it; the chat reads '
+      'commands.catalog on demand (loadDesktopCommandCatalog) and Desktop '
+      'has no handler',
+  'free_tier.challenge':
+      'Desktop loads the challenge in a hidden window (free-tier.ts); no '
+      'such surface in the chat',
+  'onboarding.ended':
+      'Desktop first-run onboarding (onboarding.ts); no onboarding run in '
+      'the chat',
+  'voice.partial':
+      'live STT text for the TUI voice capture (voicePartialStore.ts); '
+      'Desktop 0.23.4 has no handler and the chat dictates on the phone',
   'tool.output_risk': 'risk banner is Desktop-only',
   'notice': _desktopOnly,
   'tip.show': _desktopOnly,
   'skin.changed': _desktopOnly,
   'setup.ready': _desktopOnly,
-  'layout.apply': _desktopOnly,
   'pane.reveal': _desktopOnly,
   'billing.step_up.verification': _desktopOnly,
-  'browser.controller.cancel': _desktopOnly,
-  'browser.controller.command': _desktopOnly,
   'browser.progress': _desktopOnly,
   'display.install.done': _desktopOnly,
   'display.install.log': _desktopOnly,
@@ -532,6 +646,8 @@ void main() {
         if (effect == null) {
           expect(emitted, isEmpty, reason: '$label: ${_ignored[event]}');
           expect(chat.state, stateBefore, reason: label);
+        } else if (enrich != null && !enriched && effect.rawCheck != null) {
+          effect.rawCheck!(chat, label);
         } else if ((enrich == null || enriched) &&
             effect.check(chat, payload, emitted, label)) {
           asserted++;

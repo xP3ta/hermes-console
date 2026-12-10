@@ -18,6 +18,7 @@ import 'package:hermes_android/core/services/tui_gateway_client.dart';
 import 'package:hermes_android/core/utils/chat_turn.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/in_memory_compression_restore_storage.dart';
 import 'support/lc1215_long_session_fixture.dart';
@@ -313,6 +314,66 @@ class _CompactedTranscriptServer {
   });
 }
 
+/// Serves the `order=latest` pages a recovery transcript walk reads, with two
+/// knobs the production read has to survive: a page that stops announcing
+/// pagination after the first one, and a row that lands at the head while the
+/// walk is already reading older pages.
+class _RecoveryVerdictServer {
+  _RecoveryVerdictServer({required this.rows, this.dropPaginationFromOffset});
+
+  final List<Map<String, dynamic>> rows;
+  final int? dropPaginationFromOffset;
+
+  /// Added at the head (the end of the chronological list) right after the
+  /// next newest page is answered.
+  Map<String, dynamic>? insertAfterNextNewestPage;
+
+  /// Like [insertAfterNextNewestPage], but right after the next page at
+  /// [insertAfterOffset] is answered (a row stored mid-walk, past page one).
+  Map<String, dynamic>? insertAfterOffsetRow;
+  int? insertAfterOffset;
+  final requests = <Uri>[];
+
+  http.Client client() => MockClient((request) async {
+    requests.add(request.url);
+    final limit = int.parse(request.url.queryParameters['limit'] ?? '120');
+    final offset = int.parse(request.url.queryParameters['offset'] ?? '0');
+    final end = math.max(0, rows.length - offset);
+    final start = math.max(0, end - limit);
+    final page = rows.sublist(start, end);
+    final drop =
+        dropPaginationFromOffset != null &&
+        offset >= dropPaginationFromOffset!;
+    final body = <String, Object?>{
+      'object': 'list',
+      'session_id': 'stored-chat',
+      'data': page,
+      if (!drop)
+        'pagination': {
+          'limit': limit,
+          'offset': offset,
+          'order': 'latest',
+          'returned': page.length,
+        },
+    };
+    final pending = insertAfterNextNewestPage;
+    if (pending != null && offset == 0) {
+      insertAfterNextNewestPage = null;
+      rows.add(pending);
+    }
+    final pendingAtOffset = insertAfterOffsetRow;
+    if (pendingAtOffset != null && offset == insertAfterOffset) {
+      insertAfterOffsetRow = null;
+      rows.add(pendingAtOffset);
+    }
+    return http.Response(
+      jsonEncode(body),
+      200,
+      headers: {'content-type': 'application/json'},
+    );
+  });
+}
+
 class _OutOfOrderTranscriptServer {
   final requests = <({Uri url, Completer<http.Response> response})>[];
 
@@ -513,9 +574,379 @@ List<Map<String, dynamic>> _generatedImageRefs(Map<String, dynamic> message) {
       .toList(growable: false);
 }
 
+/// Regression cover for the send-confirmation verdict (REVISION-4 E): only a
+/// read that proved it covered the whole stored history may turn an absent
+/// prompt into the «no se confirmó» card. A truncated or shifted read must
+/// answer unknown and settle the turn without that card.
+void durableSendConfirmationTests() {
+  group('durable send confirmation', () {
+    Future<ActiveChat> open(
+      String id,
+      _RecoveryVerdictServer server, {
+      required int messageCount,
+    }) async {
+      final gateway = _HistoryGateway()
+        ..snapshot = DesktopSessionSnapshot(
+          runtimeSessionId: 'runtime-$id',
+          storedSessionId: 'stored-chat',
+          created: false,
+          messagesProvided: false,
+          messageCount: messageCount,
+        )
+        ..loader = () async => SessionMessagesPage.fromRaw(
+          rawMessages: const [],
+          pagination: null,
+          paginationProvided: false,
+        );
+      final chat = _chat(
+        id,
+        server.client(),
+        gateway: gateway,
+        transcriptPageSizeForTesting: 500,
+      );
+      addTearDown(chat.dispose);
+      await chat.loadMessages(expectedMessageCount: messageCount);
+      return chat;
+    }
+
+    test('a complete transcript without the prompt is false (the card may '
+        'show)', () async {
+      final server = _RecoveryVerdictServer(rows: _rows(3));
+      final chat = await open(
+        'verdict-complete-absent',
+        server,
+        messageCount: 3,
+      );
+
+      expect(
+        await chat.durableTranscriptHasNewestPromptForTesting(
+          'mensaje no guardado',
+        ),
+        isFalse,
+      );
+    });
+
+    test('a complete transcript with the prompt is true', () async {
+      final server = _RecoveryVerdictServer(
+        rows: [
+          ..._rows(2),
+          {
+            'id': 3,
+            'message_id': 'msg-3',
+            'role': 'user',
+            'content': 'mensaje guardado',
+          },
+        ],
+      );
+      final chat = await open(
+        'verdict-complete-present',
+        server,
+        messageCount: 3,
+      );
+
+      expect(
+        await chat.durableTranscriptHasNewestPromptForTesting(
+          'mensaje guardado',
+        ),
+        isTrue,
+      );
+    });
+
+    test('a truncated pagination with the prompt absent is unknown, not '
+        'false', () async {
+      final server = _RecoveryVerdictServer(
+        rows: _rows(600),
+        dropPaginationFromOffset: 500,
+      );
+      final chat = await open(
+        'verdict-truncated',
+        server,
+        messageCount: 600,
+      );
+
+      expect(
+        await chat.durableTranscriptHasNewestPromptForTesting(
+          'mensaje no guardado',
+        ),
+        isNull,
+      );
+    });
+
+    test(
+      'a prompt that lands at the head mid-walk is unknown, not false',
+      () async {
+        final server = _RecoveryVerdictServer(rows: _rows(600));
+        final chat = await open(
+          'verdict-shifted',
+          server,
+          messageCount: 600,
+        );
+        // The next offset-0 page is answered first, then this row is stored,
+        // so the newest edge moved while the walk reads the older pages.
+        server.insertAfterNextNewestPage = {
+          'id': 601,
+          'message_id': 'msg-601',
+          'role': 'user',
+          'content': 'mensaje recién guardado',
+        };
+
+        expect(
+          await chat.durableTranscriptHasNewestPromptForTesting(
+            'mensaje no guardado',
+          ),
+          isNull,
+        );
+      },
+    );
+  });
+
+  // Revisión independiente del PR #240 (hallazgo 1): la relectura de la
+  // cabecera es la prueba del veredicto de envío. Las demás lecturas de
+  // recuperación (lectura compartida, recuperación de turno) no la hacen: una
+  // sola página ya es una respuesta coherente, y releerla añadía una petición
+  // y un fallo nuevo mientras el agente sigue escribiendo.
+  group('shared recovery read', () {
+    test('a single-page read asks once and survives a row stored right '
+        'after it', () async {
+      final server = _RecoveryVerdictServer(rows: _rows(3));
+      final gateway = _HistoryGateway()
+        ..snapshot = DesktopSessionSnapshot(
+          runtimeSessionId: 'runtime-shared-single',
+          storedSessionId: 'stored-chat',
+          created: false,
+          messagesProvided: false,
+          messageCount: 3,
+        )
+        ..loader = () async => SessionMessagesPage.fromRaw(
+          rawMessages: const [],
+          pagination: null,
+          paginationProvided: false,
+        );
+      final chat = _chat(
+        'shared-single',
+        server.client(),
+        gateway: gateway,
+        transcriptPageSizeForTesting: 500,
+      );
+      addTearDown(chat.dispose);
+      await chat.loadMessages(expectedMessageCount: 3);
+      final before = server.requests.length;
+      server.insertAfterNextNewestPage = {
+        'id': 4,
+        'message_id': 'msg-4',
+        'role': 'assistant',
+        'content': 'respuesta en curso',
+      };
+
+      final read = await chat.loadRecoveryTranscriptSharedForTesting(
+        'stored-chat',
+        '',
+      );
+
+      expect(read.map((row) => row['id']), [1, 2, 3]);
+      expect(server.requests.length - before, 1);
+    });
+
+    // Hallazgo 2: la continuidad se comprobaba siempre contra la página más
+    // nueva. Un desplazamiento entre la 2.ª y la 3.ª página pasaba, y la
+    // unión leía una fila dos veces sin ver la nueva.
+    test('a row stored after the second page fails the walk instead of '
+        'returning a shifted union', () async {
+      final server = _RecoveryVerdictServer(rows: _rows(1200));
+      final gateway = _HistoryGateway()
+        ..snapshot = DesktopSessionSnapshot(
+          runtimeSessionId: 'runtime-shared-shifted',
+          storedSessionId: 'stored-chat',
+          created: false,
+          messagesProvided: false,
+          messageCount: 1200,
+        )
+        ..loader = () async => SessionMessagesPage.fromRaw(
+          rawMessages: const [],
+          pagination: null,
+          paginationProvided: false,
+        );
+      final chat = _chat(
+        'shared-shifted',
+        server.client(),
+        gateway: gateway,
+        transcriptPageSizeForTesting: 500,
+      );
+      addTearDown(chat.dispose);
+      await chat.loadMessages(expectedMessageCount: 1200);
+      server
+        ..insertAfterOffset = 500
+        ..insertAfterOffsetRow = {
+          'id': 1201,
+          'message_id': 'msg-1201',
+          'role': 'user',
+          'content': 'guardado a mitad de recorrido',
+        };
+
+      await expectLater(
+        chat.loadRecoveryTranscriptSharedForTesting('stored-chat', ''),
+        throwsA(isA<StateError>()),
+      );
+    });
+  });
+
+  // PR #240, revisión externa (defecto 3): sin gateway Desktop conectado (el
+  // caso móvil tras un corte de socket) la lectura iba por
+  // ApiClient.getMessages y se declaraba completa sin pruebas. Sin conteo
+  // anunciado (sin expectedMessageCount ni snapshot), como en producción
+  // tras una carga normal: ninguna otra red de seguridad tapa el defecto.
+  group('durable send confirmation without a Desktop gateway', () {
+    Future<ActiveChat> openRestOnly(
+      String id,
+      _RecoveryVerdictServer server,
+    ) async {
+      final chat = _chat(
+        id,
+        server.client(),
+        transcriptPageSizeForTesting: 500,
+      );
+      addTearDown(chat.dispose);
+      await chat.loadMessages();
+      return chat;
+    }
+
+    Map<String, dynamic> userRow(int id, String content) => {
+      'id': id,
+      'message_id': 'msg-$id',
+      'role': 'user',
+      'content': content,
+    };
+
+    test('a short complete transcript without the prompt is still false '
+        '(the card must show)', () async {
+      final server = _RecoveryVerdictServer(rows: _rows(3));
+      final chat = await openRestOnly('rest-short-absent', server);
+
+      expect(
+        await chat.durableTranscriptHasNewestPromptForTesting(
+          'mensaje no guardado',
+        ),
+        isFalse,
+      );
+    });
+
+    test('a long, fully paginated transcript without the prompt is still '
+        'false', () async {
+      final server = _RecoveryVerdictServer(rows: _rows(1200));
+      final chat = await openRestOnly('rest-long-absent', server);
+
+      expect(
+        await chat.durableTranscriptHasNewestPromptForTesting(
+          'mensaje no guardado',
+        ),
+        isFalse,
+      );
+    });
+
+    test(
+      'a long transcript with the prompt in its oldest page is true',
+      () async {
+        final server = _RecoveryVerdictServer(
+          rows: [userRow(1, 'mensaje antiguo'), ..._rows(1199, from: 2)],
+        );
+        final chat = await openRestOnly('rest-long-present', server);
+
+        expect(
+          await chat.durableTranscriptHasNewestPromptForTesting(
+            'mensaje antiguo',
+          ),
+          isTrue,
+        );
+      },
+    );
+
+    test('pagination that disappears after the newest page is unknown, not '
+        'false', () async {
+      final server = _RecoveryVerdictServer(
+        rows: _rows(1200),
+        dropPaginationFromOffset: 500,
+      );
+      final chat = await openRestOnly('rest-truncated', server);
+
+      expect(
+        await chat.durableTranscriptHasNewestPromptForTesting(
+          'mensaje no guardado',
+        ),
+        isNull,
+      );
+    });
+
+    // Hallazgo 3 de la revisión independiente: el recorrido del veredicto
+    // pasaba por el lookahead de compactación y fijaba su ancla en la página
+    // terminal, con la vista aún en la primera. El siguiente «cargar
+    // anteriores» iba al Dashboard desde esa ancla, fallaba y apagaba para
+    // siempre el historial archivado.
+    test('the verdict walk leaves the compacted-history scroll '
+        'untouched', () async {
+      final server = _RecoveryVerdictServer(
+        rows: [
+          userRow(1, '[CONTEXT COMPACTION] resumen anterior'),
+          ..._rows(1199, from: 2),
+        ],
+      );
+      final chat = await openRestOnly('rest-compacted-scroll', server);
+
+      expect(
+        await chat.durableTranscriptHasNewestPromptForTesting(
+          'mensaje no guardado',
+        ),
+        isFalse,
+      );
+      expect(await chat.loadEarlierMessages(), isTrue);
+      expect(await chat.loadEarlierMessages(), isTrue);
+
+      // The oldest gateway page starts at a compaction carrier: archived
+      // display rows still precede it.
+      expect(chat.hasEarlierMessages, isTrue);
+    });
+
+    // Solo la relectura de cabecera lo ve: el prompt se guarda después de
+    // servirse la última página, así que ninguna página se solapa con otra.
+    test('the prompt stored after the last page is read is not reported as '
+        'missing (#239)', () async {
+      final server = _RecoveryVerdictServer(rows: _rows(1200));
+      final chat = await openRestOnly('rest-after-last-page', server);
+      server
+        ..insertAfterOffset = 1000
+        ..insertAfterOffsetRow = userRow(1201, 'mensaje enviado');
+
+      expect(
+        await chat.durableTranscriptHasNewestPromptForTesting(
+          'mensaje enviado',
+        ),
+        isNot(isFalse),
+      );
+    });
+
+    test('the prompt stored at the head while older pages are read is not '
+        'reported as missing (#239)', () async {
+      final server = _RecoveryVerdictServer(rows: _rows(1200));
+      final chat = await openRestOnly('rest-shifted', server);
+      // The newest page is answered without it; the server stores the prompt
+      // right after, so every older offset shifts by one and the walk never
+      // sees the row it is looking for.
+      server.insertAfterNextNewestPage = userRow(1201, 'mensaje enviado');
+
+      expect(
+        await chat.durableTranscriptHasNewestPromptForTesting(
+          'mensaje enviado',
+        ),
+        isNot(isFalse),
+      );
+    });
+  });
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   lc1215NativeLongSessionTests();
+  p1LongChatLiveTailTests();
+  durableSendConfirmationTests();
 
   test(
     'native history keeps a REST-401 profile visible with recovery open',
@@ -10306,4 +10737,726 @@ void lc1215NativeLongSessionTests() {
     expect(chat.hasEarlierMessages, isFalse);
     expect(rendered(chat.messages), lc1215DesktopVisibleMarkers(shape));
   });
+}
+
+// P1 (2026-11-23): a chat longer than one page is reopened, then
+// refreshed, while a turn another surface started is still running. Its prompt
+// and two finished tool rounds are already stored, its reply still streams and
+// a second prompt waits in the queue. Producer facts the fixtures follow
+// (Hermes Agent v0.23.3, caafe5389a):
+// - the user row a canonical admission persists carries
+//   `display_metadata.submission_id` (gateway/run_turn_persistence.py:557,
+//   gateway/run_turn.py:230, bound by gateway/session_finite.py:79 and
+//   gateway/session_display.py:65-82); a standalone tui_gateway turn and an
+//   owner older than 4c333e0d49 (v0.22.6) store none;
+// - the Dashboard page `/api/sessions/{id}/messages` serves every stored key
+//   (hermes_cli/web_routers/sessions.py:803-848, persistence/conversation/
+//   messages.py:827-833), the API server's `_message_response` drops
+//   `display_metadata` (gateway/platforms/api_server.py:2479-2485);
+// - the canonical `session.resume` answers rows (`row_id`, `text`,
+//   `display_metadata`), `running`, and `pending` admissions (`input_id` is
+//   the submission id, `status` started/queued), never `inflight`/`queued`
+//   (tui_gateway/contracts/canonical_sessions.py:97-107,152-176;
+//   gateway/session_authority.py:476; gateway/session_controls.py:138-152);
+// - a standalone resume answers `inflight` {user, assistant, streaming} and
+//   `queued` {user} without any submission identity
+//   (tui_gateway/session_registry.py:792-829,
+//   tui_gateway/session_auto_continue.py:529-606).
+/// `canonicalDashboard`: owner >= v0.22.6, transcript read from the Dashboard
+/// page (keeps `display_metadata`). `canonicalApiServer`: same owner, read
+/// from the API server page (drops it; only the resume rows keep it).
+/// `canonicalPreStamp`: an owner older than 4c333e0d49 (no stamp anywhere).
+/// `legacy`: a standalone tui_gateway resume (`inflight`/`queued`).
+enum _P1Owner {
+  canonicalDashboard,
+  canonicalApiServer,
+  canonicalPreStamp,
+  legacy,
+}
+
+enum _P1Words { identical, edited }
+
+/// Who queued the second prompt: the other surface (an admission Console
+/// only sees in `pending` / `queued`) or Console itself (its local queue,
+/// sent once the running turn ends, as B2.5 in
+/// canonical_session_authority_chat_test.dart).
+enum _P1Follower { otherSurface, console }
+
+void p1LongChatLiveTailTests() {
+  const pageSize = 8;
+  int at(int id) => 1700000000 + id;
+
+  Map<String, dynamic> user(int id, String text, {String? submission}) => {
+    'id': id,
+    'role': 'user',
+    'content': text,
+    'timestamp': at(id),
+    if (submission != null) 'display_metadata': {'submission_id': submission},
+  };
+  Map<String, dynamic> narration(int id, String text, String call) => {
+    'id': id,
+    'role': 'assistant',
+    'content': text,
+    'timestamp': at(id),
+    'tool_calls': [
+      {
+        'id': call,
+        'type': 'function',
+        'function': {'name': 'terminal', 'arguments': '{"command":"echo"}'},
+      },
+    ],
+  };
+  Map<String, dynamic> tool(int id, String call) => {
+    'id': id,
+    'role': 'tool',
+    'content': 'ok',
+    'tool_call_id': call,
+    'tool_name': 'terminal',
+    'timestamp': at(id),
+  };
+  Map<String, dynamic> answer(int id, String text) => {
+    'id': id,
+    'role': 'assistant',
+    'content': text,
+    'timestamp': at(id),
+  };
+  List<Map<String, dynamic>> olderTurn(int first, String tag) => [
+    user(first, '$tag prompt'),
+    narration(first + 1, '$tag look one', '$tag-1'),
+    tool(first + 2, '$tag-1'),
+    narration(first + 3, '$tag look two', '$tag-2'),
+    tool(first + 4, '$tag-2'),
+    answer(first + 5, '$tag answer'),
+  ];
+
+  // The canonical resume projects stored rows as `session_history` does:
+  // `row_id`, `text`, display fields; tool rows carry no row id.
+  Map<String, dynamic> resumeRow(Map<String, dynamic> row) => {
+    'role': row['role'],
+    'text': row['content'],
+    'content': row['content'],
+    'timestamp': row['timestamp'],
+    if (row['role'] != 'tool') 'row_id': row['id'],
+    'display_metadata': ?row['display_metadata'],
+    'tool_calls': ?row['tool_calls'],
+    'tool_call_id': ?row['tool_call_id'],
+    if (row['role'] == 'tool') 'name': row['tool_name'],
+  };
+
+  String dump(List<Map<String, dynamic>> newestFirst) => newestFirst.reversed
+      .map((m) {
+        final id =
+            m['id'] ?? m['row_id'] ?? m['_desktopRowId'] ?? m['message_id'];
+        final flags = [
+          for (final key in const [
+            '_pipeline',
+            '_optimistic',
+            '_desktopSnapshotKind',
+            '_desktopAcceptedQueued',
+            '_steer',
+            '_interim',
+          ])
+            if (m[key] != null && m[key] != false) '$key=${m[key]}',
+        ].join(',');
+        var content = '${m['content'] ?? ''}'.replaceAll('\n', ' ');
+        if (content.length > 36) content = content.substring(0, 36);
+        return '${m['role']}#${id ?? '-'}[$flags] "$content"';
+      })
+      .join(' | ');
+
+  int rowsContaining(List<Map<String, dynamic>> messages, String needle) =>
+      messages.where((m) => '${m['content'] ?? ''}'.contains(needle)).length;
+  int newestIndexContaining(
+    List<Map<String, dynamic>> newestFirst,
+    String needle, {
+    String? role,
+  }) => newestFirst.indexWhere(
+    (m) =>
+        (role == null || m['role'] == role) &&
+        '${m['content'] ?? ''}'.contains(needle),
+  );
+
+  Future<void> settle() async {
+    for (var i = 0; i < 6; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+  }
+
+  group('P1 long chat reopened mid-turn of another surface', () {
+    setUp(() => SharedPreferences.setMockInitialValues(<String, Object>{}));
+    for (final owner in _P1Owner.values) {
+      for (final words in _P1Words.values) {
+        for (final follower in _P1Follower.values) {
+          if (owner == _P1Owner.legacy && follower == _P1Follower.console) {
+            continue;
+          }
+          // A standalone owner's queued row is stored one row behind the live
+          // reply (the stream addresses the reply as the newest row). Its
+          // visual order after the reply is the screen's and is covered by the
+          // mounted test in chat_screen_test.dart ('legacy reopen: ...').
+          for (final strictQueueOrder
+              in owner == _P1Owner.legacy
+                  ? const [false, true]
+                  : const [false]) {
+            test(
+              '${owner.name} / ${words.name} / ${follower.name}'
+              '${strictQueueOrder ? ' / queued row order' : ''}: prompt once, '
+              'stream kept, queued once and in order',
+              skip: strictQueueOrder
+                  ? 'service order is not the visual order; see the mounted '
+                        'test in chat_screen_test.dart'
+                  : false,
+              () async {
+                // The words the other surface sent, the words its turn stored and
+                // the words of the queued follow-up. `identical`: the queued prompt
+                // repeats the running one. `edited`: the stored prompt is not what
+                // the live projection says (a skill expansion) and the queued
+                // prompt repeats the stored words.
+                final livePrompt = words == _P1Words.identical
+                    ? 'tidy the release notes'
+                    : '/tidy notes';
+                final storedPrompt = words == _P1Words.identical
+                    ? 'tidy the release notes'
+                    : 'Expanded skill instructions for notes';
+                final queuedPrompt = storedPrompt;
+                final canonical = owner != _P1Owner.legacy;
+                final stamps =
+                    owner == _P1Owner.canonicalDashboard ||
+                    owner == _P1Owner.canonicalApiServer;
+                final apiServerRoute =
+                    owner == _P1Owner.canonicalApiServer ||
+                    owner == _P1Owner.legacy;
+
+                final history = [
+                  for (var turn = 0; turn < 4; turn++)
+                    ...olderTurn(1 + turn * 6, 'old-$turn'),
+                ];
+                final storedTurn = [
+                  user(
+                    25,
+                    storedPrompt,
+                    submission: stamps ? 'sub-live' : null,
+                  ),
+                  narration(26, 'reading the notes', 'live-1'),
+                  tool(27, 'live-1'),
+                  narration(28, 'checking the links', 'live-2'),
+                  tool(29, 'live-2'),
+                ];
+                final server = _P1TranscriptRoute(apiServer: apiServerRoute)
+                  ..rows.addAll([...history, ...storedTurn]);
+
+                var running = true;
+                var streamed = '';
+                Map<String, dynamic>? legacyInflight = {
+                  'user': livePrompt,
+                  'assistant': '',
+                  'streaming': true,
+                };
+                String? legacyQueued = queuedPrompt;
+                final consoleQueues = follower == _P1Follower.console;
+                if (consoleQueues) legacyQueued = null;
+                var pending = <Map<String, dynamic>>[
+                  {
+                    'admission_id': 'adm-live',
+                    'input_id': 'sub-live',
+                    'status': 'started',
+                    'execution_generation': 4,
+                    'text': livePrompt,
+                  },
+                  if (!consoleQueues)
+                    {
+                      'admission_id': 'adm-next',
+                      'input_id': 'sub-next',
+                      'status': 'queued',
+                      'execution_generation': null,
+                      'text': queuedPrompt,
+                    },
+                ];
+                DesktopSessionSnapshot snapshotNow() {
+                  final rows = server.rows;
+                  return DesktopSessionSnapshot.fromJson(
+                    canonical
+                        ? {
+                            'session_id': 'stored-chat',
+                            'stored_session_id': 'stored-chat',
+                            'messages': [
+                              for (final row in rows) resumeRow(row),
+                            ],
+                            'message_count': rows.length,
+                            'running': running,
+                            'pending': pending,
+                            'prompts': const [],
+                            // CanonicalSnapshot.toBindingJson
+                            'status': running ? 'running' : 'idle',
+                            'pending_approval': null,
+                            'pending_clarify': null,
+                          }
+                        : {
+                            'session_id': 'runtime-p1',
+                            'session_key': 'stored-chat',
+                            'messages': [
+                              for (final row in rows) resumeRow(row),
+                            ],
+                            'message_count': rows.length,
+                            'running': running,
+                            'inflight': ?legacyInflight,
+                            if (legacyQueued != null)
+                              'queued': {'user': legacyQueued},
+                          },
+                    requestedStoredSessionId: 'stored-chat',
+                    created: false,
+                    method: 'session.resume',
+                  );
+                }
+
+                final gateway = _P1Gateway(snapshotNow)
+                  // The owner stores the prompt it admits when that turn starts
+                  // (Console sends its queued prompt only after the running turn
+                  // ended, so it starts at once). A text-queue send carries no id
+                  // Console keeps: the stamped submission id is the client's own.
+                  ..onSubmit = (text) {
+                    server.rows.add(
+                      user(
+                        31,
+                        text == livePrompt ? storedPrompt : text,
+                        submission: stamps ? 'sub-console' : null,
+                      ),
+                    );
+                  };
+                final chat = _chat(
+                  'p1-${owner.name}-${words.name}',
+                  server.client(),
+                  gateway: gateway,
+                  transcriptPageSizeForTesting: pageSize,
+                );
+                addTearDown(chat.dispose);
+
+                // Every acceptance check is recorded, so one run shows them all.
+                final failures = <String>[];
+                var heldReads = -1;
+                void check(bool ok, String what) {
+                  if (!ok) {
+                    failures.add('$what\n    view: ${dump(chat.messages)}');
+                  }
+                }
+
+                Future<void> stream(String text) async {
+                  streamed += text;
+                  legacyInflight = {...?legacyInflight, 'assistant': streamed};
+                  gateway.emit('message.delta', payload: {'text': text});
+                  await settle();
+                }
+
+                int queuedRowIndex(List<Map<String, dynamic>> messages) =>
+                    messages.indexWhere(
+                      (m) =>
+                          m['role'] == 'user' &&
+                          (m['_desktopSnapshotKind'] == 'queued' ||
+                              m['_desktopAcceptedQueued'] == true),
+                    );
+
+                void checkRunningTurn(String phase) {
+                  final messages = chat.messages;
+                  // The queued row may repeat the words: it is counted apart.
+                  final runningPromptRows = messages.where(
+                    (m) =>
+                        m['role'] == 'user' &&
+                        m['_desktopSnapshotKind'] != 'queued' &&
+                        m['_desktopAcceptedQueued'] != true &&
+                        {
+                          storedPrompt,
+                          livePrompt,
+                        }.contains('${m['content']}'.trim()),
+                  );
+                  check(
+                    runningPromptRows.length == 1,
+                    '$phase: running prompt drawn ${runningPromptRows.length}x',
+                  );
+                  check(
+                    rowsContaining(messages, 'reading the notes') == 1,
+                    '$phase: first stored round not drawn once',
+                  );
+                  check(
+                    rowsContaining(messages, 'checking the links') == 1,
+                    '$phase: second stored round not drawn once',
+                  );
+                  final streamIndex = newestIndexContaining(
+                    messages,
+                    streamed,
+                    role: 'assistant',
+                  );
+                  check(
+                    streamIndex >= 0,
+                    '$phase: live stream "$streamed" lost',
+                  );
+                  check(
+                    rowsContaining(messages, streamed) <= 1,
+                    '$phase: live stream drawn twice',
+                  );
+                  // Desktop extends the stored row of the followed turn
+                  // (resume-reconcile.ts resumedStreamTarget): same row or newer.
+                  check(
+                    streamIndex <=
+                        newestIndexContaining(messages, 'checking the links'),
+                    '$phase: stream drawn before the stored rounds',
+                  );
+                  if (runningPromptRows.isNotEmpty) {
+                    check(
+                      messages.indexOf(runningPromptRows.first) >
+                          newestIndexContaining(messages, 'reading the notes'),
+                      '$phase: stored rounds drawn before the running prompt',
+                    );
+                  }
+                  final queuedIndex = queuedRowIndex(messages);
+                  check(
+                    messages
+                            .where(
+                              (m) =>
+                                  m['role'] == 'user' &&
+                                  (m['_desktopSnapshotKind'] == 'queued' ||
+                                      m['_desktopAcceptedQueued'] == true),
+                            )
+                            .length <=
+                        1,
+                    '$phase: queued prompt drawn twice',
+                  );
+                  if (queuedIndex >= 0 && (canonical || strictQueueOrder)) {
+                    check(
+                      streamIndex >= 0 && queuedIndex < streamIndex,
+                      '$phase: queued prompt drawn before the running reply',
+                    );
+                  }
+                  if (!canonical) {
+                    // The standalone owner reports the queued prompt (`queued`);
+                    // the canonical one lists it only as a pending admission.
+                    check(queuedIndex >= 0, '$phase: queued prompt not drawn');
+                  }
+                }
+
+                // 1. Reopen while the turn runs.
+                await chat.loadMessages(
+                  expectedMessageCount: server.rows.length,
+                );
+                await settle();
+                check(
+                  chat.hasEarlierMessages,
+                  'the chat must span several pages',
+                );
+                await stream('final-answer-one');
+                checkRunningTurn('after reopen');
+
+                // 2. The reply keeps streaming. No production reader grafts a page
+                // onto a streaming chat: chat_screen.dart `_fetchMessages` (active
+                // and passive), `_reconcileAfterResume`, the compaction reloads
+                // and `refreshPassiveRemoteActivity` all return while `isStreaming`,
+                // and the recovery grafts run on a terminal snapshot only.
+                if (consoleQueues) {
+                  // The user types the follow-up while the reply streams.
+                  check(chat.enqueue(livePrompt), 'Console could not queue');
+                  await settle();
+                }
+                await stream('+part-two');
+                checkRunningTurn('stream continues');
+
+                // 3. The running turn ends; the queued prompt starts (its row is
+                // stored when it starts) and streams.
+                server.rows.add(answer(30, streamed));
+                running = true;
+                legacyInflight = {
+                  'user': queuedPrompt,
+                  'assistant': '',
+                  'streaming': true,
+                };
+                legacyQueued = null;
+                pending = [
+                  {
+                    'admission_id': 'adm-next',
+                    'input_id': 'sub-next',
+                    'status': 'started',
+                    'execution_generation': 5,
+                    'text': queuedPrompt,
+                  },
+                ];
+                // Reads Console issues at A's terminal are held until B, the
+                // follow-up Console drains right after it, already streams.
+                // A held read answers with the rows stored when it is
+                // released (B's prompt included): the case where only the
+                // send identity could pair B's live and stored copies.
+                if (consoleQueues) server.hold();
+                gateway.emit('message.complete', payload: {'text': streamed});
+                await settle();
+                if (consoleQueues) {
+                  for (var i = 0; i < 100 && gateway.submitCalls == 0; i++) {
+                    await settle();
+                  }
+                  check(
+                    gateway.submitCalls == 1,
+                    'Console sent its queued prompt '
+                    '${gateway.submitCalls}x after the running turn',
+                  );
+                } else {
+                  server.rows.add(
+                    user(
+                      31,
+                      queuedPrompt,
+                      submission: stamps ? 'sub-next' : null,
+                    ),
+                  );
+                }
+                gateway.emit('message.start');
+                await settle();
+                gateway.emit(
+                  'message.delta',
+                  payload: {'text': 'queued-reply'},
+                );
+                await settle();
+                if (consoleQueues) {
+                  heldReads = server.release();
+                  await settle();
+                  await settle();
+                  final live = chat.messages;
+                  final prompts = live
+                      .where(
+                        (m) =>
+                            m['role'] == 'user' &&
+                            {
+                              storedPrompt,
+                              livePrompt,
+                            }.contains('${m['content']}'.trim()),
+                      )
+                      .length;
+                  check(
+                    prompts == 2,
+                    'B streaming after $heldReads held read(s): A and B '
+                    'prompts drawn $prompts times (want 2)',
+                  );
+                  check(
+                    rowsContaining(live, streamed) == 1,
+                    'B streaming: A reply drawn '
+                    '${rowsContaining(live, streamed)}x',
+                  );
+                  final replyIndex = newestIndexContaining(
+                    live,
+                    'queued-reply',
+                    role: 'assistant',
+                  );
+                  check(
+                    replyIndex >= 0 &&
+                        rowsContaining(live, 'queued-reply') == 1,
+                    'B streaming: B reply lost or drawn twice',
+                  );
+                  check(
+                    replyIndex <
+                        live.indexWhere(
+                          (m) =>
+                              m['role'] == 'user' &&
+                              {
+                                storedPrompt,
+                                livePrompt,
+                              }.contains('${m['content']}'.trim()),
+                        ),
+                    'B streaming: B reply not after the newest prompt',
+                  );
+                }
+
+                server.rows.add(answer(32, 'queued-reply'));
+                running = false;
+                legacyInflight = null;
+                pending = [];
+                gateway.emit(
+                  'message.complete',
+                  payload: {'text': 'queued-reply'},
+                );
+                await settle();
+                await chat.loadMessages(
+                  expectedMessageCount: server.rows.length,
+                );
+                await settle();
+
+                final messages = chat.messages;
+                final prompts = messages
+                    .where(isRealUserTurn)
+                    .map((m) => '${m['content']}'.trim())
+                    .toList(growable: false)
+                    .reversed
+                    .toList(growable: false);
+                check(
+                  prompts.length >= 2 &&
+                      prompts[prompts.length - 2] == storedPrompt &&
+                      prompts.last == queuedPrompt &&
+                      prompts
+                              .where(
+                                (p) => p == storedPrompt || p == queuedPrompt,
+                              )
+                              .length ==
+                          2,
+                  'settled: the two prompts once each and in order, got '
+                  '${prompts.sublist(math.max(0, prompts.length - 4))}',
+                );
+                check(
+                  rowsContaining(messages, streamed) == 1,
+                  'settled: first reply drawn '
+                  '${rowsContaining(messages, streamed)}x',
+                );
+                check(
+                  rowsContaining(messages, 'queued-reply') == 1,
+                  'settled: queued reply drawn '
+                  '${rowsContaining(messages, 'queued-reply')}x',
+                );
+                final queuedPromptIndex = messages.indexWhere(
+                  (m) =>
+                      isRealUserTurn(m) &&
+                      '${m['content']}'.trim() == queuedPrompt,
+                );
+                check(
+                  newestIndexContaining(messages, 'queued-reply') <
+                      queuedPromptIndex,
+                  'settled: queued reply before its prompt',
+                );
+                check(
+                  queuedPromptIndex < newestIndexContaining(messages, streamed),
+                  'settled: queued prompt before the first reply',
+                );
+                if (livePrompt != storedPrompt) {
+                  check(
+                    !messages.any(
+                      (m) =>
+                          m['role'] == 'user' &&
+                          '${m['content']}'.trim() == livePrompt,
+                    ),
+                    'settled: the live words "$livePrompt" stayed beside the stored '
+                    'prompt',
+                  );
+                }
+                check(
+                  gateway.submitCalls == (consoleQueues ? 1 : 0),
+                  'Console submitted ${gateway.submitCalls} prompt(s)',
+                );
+                if (consoleQueues) {
+                  // Evidence for REPORT-P1: how many reads raced B's start.
+                  // ignore: avoid_print
+                  print(
+                    'P1 ${owner.name}/${words.name}: held reads $heldReads',
+                  );
+                }
+                expect(failures, isEmpty, reason: failures.join('\n'));
+              },
+            );
+          }
+        }
+      }
+    }
+  });
+}
+
+/// `/api/sessions/{id}/messages?order=latest` as each real route answers it:
+/// the Dashboard (`messages`, every stored key) or the API server (`data`,
+/// `_message_response` keys only: no `display_metadata`).
+class _P1TranscriptRoute {
+  _P1TranscriptRoute({required this.apiServer});
+
+  final bool apiServer;
+  final List<Map<String, dynamic>> rows = [];
+  Completer<void>? _gate;
+  int _held = 0;
+
+  /// Holds every later read until [release]; answers with the rows stored
+  /// at release time.
+  void hold() {
+    _gate = Completer<void>();
+    _held = 0;
+  }
+
+  /// Releases the held reads and returns how many there were.
+  int release() {
+    final gate = _gate;
+    _gate = null;
+    gate?.complete();
+    return _held;
+  }
+
+  static const _apiServerKeys = {
+    'id',
+    'session_id',
+    'role',
+    'content',
+    'tool_call_id',
+    'tool_calls',
+    'tool_name',
+    'timestamp',
+    'token_count',
+    'finish_reason',
+    'reasoning',
+    'reasoning_content',
+    'display_kind',
+  };
+
+  http.Client client() => MockClient((request) async {
+    final gate = _gate;
+    if (gate != null) {
+      _held++;
+      await gate.future;
+    }
+    final limit = int.parse(request.url.queryParameters['limit'] ?? '120');
+    final offset = int.parse(request.url.queryParameters['offset'] ?? '0');
+    final end = math.max(0, rows.length - offset);
+    final start = math.max(0, end - limit);
+    final page = [
+      for (final row in rows.sublist(start, end))
+        apiServer
+            ? {
+                for (final entry in row.entries)
+                  if (_apiServerKeys.contains(entry.key))
+                    entry.key: entry.value,
+              }
+            : row,
+    ];
+    final pagination = {
+      'limit': limit,
+      'offset': offset,
+      'order': 'latest',
+      'returned': page.length,
+    };
+    return http.Response(
+      jsonEncode(
+        apiServer
+            ? {'object': 'list', 'data': page, 'pagination': pagination}
+            : {
+                'session_id': 'stored-chat',
+                'profile': 'default',
+                'messages': page,
+                'pagination': pagination,
+              },
+      ),
+      200,
+      headers: {'content-type': 'application/json'},
+    );
+  });
+}
+
+class _P1Gateway extends _DeferrableGateway {
+  _P1Gateway(this.snapshotNow);
+
+  final DesktopSessionSnapshot Function() snapshotNow;
+  void Function(String text)? onSubmit;
+  int submitCalls = 0;
+
+  @override
+  Future<DesktopSessionSnapshot> resumeExisting(
+    String storedSessionId, {
+    String profile = '',
+    bool omitMessages = false,
+    bool deferHistory = false,
+  }) async {
+    resumeExistingCalls++;
+    lastDeferHistory = deferHistory;
+    lastOmitMessages = omitMessages;
+    return snapshot = snapshotNow();
+  }
+
+  @override
+  Future<void> submitPrompt(String runtimeSessionId, String text) async {
+    submitCalls++;
+    onSubmit?.call(text);
+  }
 }

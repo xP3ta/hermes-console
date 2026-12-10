@@ -49,6 +49,39 @@ abstract final class HermesSpace {
   static const double inset = 12;
 }
 
+/// One scale for the screens that open from Hilos and Conectores (owner,
+/// 29 nov: «zonas grandes y pequeñas»): one header, ONE segmented control
+/// per screen (a second choice is compact chips or a menu), one-line rows,
+/// one card padding. Every pane and second-level screen reads these.
+abstract final class HermesPaneScale {
+  /// The height of each segment of a screen's one segmented control: the
+  /// touch minimum, never less (the Android tap-target guideline). What
+  /// keeps a pane light is having ONE such control, not a thinner one.
+  static const double segment = HermesSpace.tap;
+
+  /// Secondary filters: compact chips in a row that scrolls sideways,
+  /// never wider than the screen.
+  static const double chip = 32;
+
+  /// A one-line row: title in [HermesType.body] (14.5) at most, value at
+  /// the right in [HermesType.value].
+  static const double row = HermesSpace.rowMin;
+
+  /// Padding inside a card or a row group.
+  static const double cardPadding = HermesSpace.rowH;
+
+  /// Between blocks of a screen.
+  static const double gap = HermesSpace.x3;
+
+  /// Page padding: the same as every other page.
+  static const EdgeInsets page = EdgeInsets.fromLTRB(
+    HermesSpace.pageH,
+    HermesSpace.pageTop,
+    HermesSpace.pageH,
+    HermesSpace.pageBottom,
+  );
+}
+
 /// The one radius scale (audit 1.4.0, §3.1), from mock 136 v2-A.
 ///
 /// From the largest: [sheet], [pane], [card], [row], [control], [chip] and
@@ -229,7 +262,9 @@ final class HermesChrome {
   /// Whether the page behind is dark.
   final bool dark;
 
-  /// Translucent fill of a floating piece.
+  /// Fill of a floating piece. Solid (solido-1459, the owner: like the official
+  /// app, the same on every phone): it equals [opaque], so nothing sharp
+  /// shows through whatever the device can blur.
   final Color fill;
 
   /// [fill] as it looks over the empty page. Modal surfaces use it, and so
@@ -261,6 +296,15 @@ final class HermesChrome {
   /// Soft static shadow. Never animate it.
   final List<BoxShadow> shadow;
 
+  /// Shadow of the solid pieces that float over a chat: the header's
+  /// buttons and name pill, the composer and the pills over it. None, like
+  /// the official app (solido-1459, the owner): the hairline cuts them out.
+  static const List<BoxShadow> floatingShadow = <BoxShadow>[];
+
+  /// How far a header's solid band fades into the content below it
+  /// (solido-1459; the official app's 32 dp top fade).
+  static const double headerFade = 32;
+
   /// How far a dark `surfaceVariant` is lifted towards white.
   static const double lift = 0.08;
   static const double darkOpacity = 0.86;
@@ -278,6 +322,14 @@ final class HermesChrome {
   /// How opaque [opaque] is laid over a frosted strip (the header's pills,
   /// the composer on the glass): the glass veil of `FrostedBackdrop`.
   static const double veilOpacity = 0.80;
+
+  /// The whole app is solid (solido-1464, the owner: «sólido como T3 y como la
+  /// app oficial»). `FrostedBackdrop` and `HermesGlassStrip` (and the smoked
+  /// glass it carries) paint an opaque fill, with their hairline: no
+  /// BackdropFilter, no veil, no gradient, no large shadow, whatever the
+  /// device policy says. The glass tokens are kept, unreachable, until el propietario
+  /// decides.
+  static const bool solid = true;
 
   /// Scrim under a menu or popover: what is behind stays readable.
   static const double scrimMenu = 0.22;
@@ -308,8 +360,11 @@ final class HermesChrome {
     final raised = ThemeContrast.composite(colors.surfaceVariant, page);
     final base = dark ? HermesPageTint.lift(raised, lift, page: page) : white;
     final fill = base.withValues(alpha: dark ? darkOpacity : lightOpacity);
-    final opaque = ThemeContrast.composite(fill, page);
     final opaquePage = ThemeContrast.composite(page, black);
+    // solido-1464: over the page made opaque, so a custom profile's
+    // translucent page never leaves the chrome (sheets, pieces) see-through.
+    // A catalogue page is opaque: the same colour as over the page itself.
+    final opaque = ThemeContrast.composite(fill, opaquePage);
     // The hairline of a floating piece: raised from its floor until the
     // edge (the line over the piece's own fill) reads against the page at
     // the edge ratio, so a pill or a menu is cut out of any page.
@@ -334,7 +389,8 @@ final class HermesChrome {
     final line = veiled.a > solid.a ? veiled : solid;
     return HermesChrome._(
       dark: dark,
-      fill: fill,
+      // Solid: the veil as it reads over the empty page (solido-1459).
+      fill: opaque,
       opaque: opaque,
       raised: dark
           ? HermesPageTint.lift(opaque, raisedLift, page: page)
@@ -347,7 +403,11 @@ final class HermesChrome {
       toneMutedInk: ThemeContrast.adjustForContrast(colors.toneInkSecondary, [
         opaque,
       ], minimum: 4.5),
-      shadow: dark
+      // Solid (L3): no large shadow; the hairline cuts the piece out. The
+      // recipe stays below, unreachable, until el propietario decides.
+      shadow: HermesChrome.solid
+          ? const []
+          : dark
           ? [
               BoxShadow(
                 color: black.withValues(alpha: 0.55),
@@ -418,6 +478,12 @@ final class HermesGel {
 
   /// Inner shade of the bottom edge.
   final Color rimBottom;
+
+  /// The gel is a flat piece (solido-1459, the owner, v39 móvil 3): its fill
+  /// and hairline only, the same on every phone. No sheen, no rims of
+  /// light, no accent gradient and no glow; their tokens below are kept,
+  /// unreachable, until el propietario decides after trying it.
+  static const bool solid = true;
 
   /// The sheen over the top-left of the piece: white at [sheenAlpha]
   /// fading to nothing at [sheenStop] of a 160 degree gradient.
@@ -503,19 +569,29 @@ final class HermesGel {
 
   /// The active dock item's glow: [accent] radiating from the bottom edge
   /// and fading out, with no solid background.
-  static BoxDecoration glow(Color accent, BorderRadius radius) => BoxDecoration(
-    borderRadius: radius,
-    gradient: RadialGradient(
-      center: Alignment.bottomCenter,
-      radius: dockGlowRadius,
-      stops: const [0, 0.5, 1],
-      colors: [
-        accent.withValues(alpha: dockGlowAlpha),
-        accent.withValues(alpha: dockGlowMidAlpha),
-        accent.withValues(alpha: 0),
-      ],
-    ),
-  );
+  ///
+  /// Solid (L3, the orange halo of the rail): a flat pill of [accent] at
+  /// [dockGlowMidAlpha], what the glow already was under the icon, so the
+  /// ink certified against [dockGlowCertified] keeps reading on both pages.
+  static BoxDecoration glow(Color accent, BorderRadius radius) =>
+      HermesChrome.solid
+      ? BoxDecoration(
+          borderRadius: radius,
+          color: accent.withValues(alpha: dockGlowMidAlpha),
+        )
+      : BoxDecoration(
+          borderRadius: radius,
+          gradient: RadialGradient(
+            center: Alignment.bottomCenter,
+            radius: dockGlowRadius,
+            stops: const [0, 0.5, 1],
+            colors: [
+              accent.withValues(alpha: dockGlowAlpha),
+              accent.withValues(alpha: dockGlowMidAlpha),
+              accent.withValues(alpha: 0),
+            ],
+          ),
+        );
 
   static final Expando<HermesGel> _derived = Expando<HermesGel>('HermesGel');
 

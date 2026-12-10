@@ -34,7 +34,18 @@ String toolStepTitle(
 }) {
   final given = gatewayTitle?.trim() ?? '';
   if (given.isNotEmpty) return given;
-  final name = canonicalToolName(tool);
+  // v61 (the owner): Antigravity names some calls «Run <id>»; the id reads in
+  // words, and three of them by what they did.
+  final raw = withoutRunPrefix(tool);
+  switch (raw) {
+    case 'update_steps':
+      return s.toolAliasUpdateSteps;
+    case 'invoke_subagent':
+      return s.toolAliasInvokeSubagent;
+    case 'send_message':
+      return s.toolAliasSendMessage;
+  }
+  final name = canonicalToolName(raw);
   final appAction = toolAppActionLabel(name);
   if (appAction != null) return appAction;
   final key = _titleKey(name);
@@ -61,6 +72,28 @@ final _toolId = RegExp(r'^[a-z][a-z0-9_]*$');
 
 /// The name of a step of a turn on screen: a tool or a skill load in
 /// Desktop's words, a skill by its own name, reasoning by its section name.
+/// [tool] without the «Run » some agents put before an id (v61).
+String withoutRunPrefix(String tool) {
+  final trimmed = tool.trim();
+  return trimmed.startsWith('Run ') ? trimmed.substring(4).trim() : trimmed;
+}
+
+/// The detail worth showing after [step]'s title (v61): none when it only
+/// repeats the name («Run update_steps · Run update_steps»), and a file's
+/// path without its «File » word.
+String? activityStepShownDetail(Strings s, ActivityStep step) {
+  var detail = step.detail?.trim() ?? '';
+  if (detail.startsWith('File ')) detail = detail.substring(5).trim();
+  if (detail.isEmpty) return null;
+  final raw = step.label.trim();
+  if (detail == raw ||
+      withoutRunPrefix(detail) == withoutRunPrefix(raw) ||
+      detail == activityStepTitle(s, step)) {
+    return null;
+  }
+  return detail;
+}
+
 String activityStepTitle(Strings s, ActivityStep step) => switch (step.kind) {
   ActivityStepKind.reasoning => s.chatActivityReasoning,
   ActivityStepKind.skill => step.label,

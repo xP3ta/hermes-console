@@ -330,6 +330,35 @@ class _SnapshotGateway
   }
 }
 
+/// Models Hermes `_handle_busy_submit` with server busy mode steer: a plain
+/// submit that lands on a running turn becomes a correction of that turn;
+/// a `queued` one waits for the next turn.
+class _BusyServerGateway extends _SnapshotGateway
+    implements HermesDesktopQueuedPromptGateway {
+  final submits = <({String text, bool queued})>[];
+  final corrections = <String>[];
+  bool serverRunning = true;
+
+  @override
+  Future<void> submitPrompt(String runtimeSessionId, String text) async {
+    submitPromptCalls += 1;
+    submits.add((text: text, queued: false));
+    if (serverRunning) corrections.add(text);
+  }
+
+  @override
+  Future<void> submitQueuedPrompt(String runtimeSessionId, String text) async {
+    submits.add((text: text, queued: true));
+  }
+
+  @override
+  Future<DesktopTurnAck> submitQueuedPromptIdempotent(
+    String runtimeSessionId,
+    String text,
+    String clientTurnId,
+  ) => throw UnimplementedError();
+}
+
 class _NativeCompressionGateway extends _SnapshotGateway
     implements HermesDesktopCompressionGateway {
   int compressSessionCalls = 0;
@@ -1390,6 +1419,770 @@ void main() {
     // `snapshot.started_at` pertenece al runtime y no debe falsear el reloj
     // del turno si el inflight no trae un inicio propio.
     expect(chat.desktopTurnStartedAt, isNull);
+  });
+
+  // QA 14038 (Pixel): the legacy producer stores a queued prompt as a row
+  // marked `display_metadata: {"_queued_prompt": true}` BEFORE the live reply
+  // (state.db: user, user(queued, active=0), assistant, user, assistant) and
+  // also reports it in `queued`. Wire shape captured from a real v0.23.4
+  // `session.resume` of a live chat (hermes serve, FakeLLM).
+  Map<String, dynamic> legacyQueueResume({
+    Object? queuedRowMetadata = const {'_queued_prompt': true},
+    String queuedRowText = 'PXQ-SECOND LEGACY',
+    String? queuedUser = 'PXQ-SECOND LEGACY',
+  }) => {
+    'session_id': 'runtime-live',
+    'session_key': 'stored-chat',
+    'messages': [
+      {
+        'role': 'user',
+        'text': 'PXQ-FIRST LEGACY',
+        'row_id': 1,
+        'timestamp': 1795563130.2295258,
+      },
+      {
+        'role': 'user',
+        'text': queuedRowText,
+        'row_id': 2,
+        'timestamp': 1795563134.5550513,
+        'display_metadata': ?queuedRowMetadata,
+      },
+    ],
+    'inflight': {
+      'user': 'PXQ-FIRST LEGACY',
+      'assistant': 'respuesta viva',
+      'streaming': true,
+    },
+    'queued': queuedUser == null ? null : {'user': queuedUser},
+    'running': true,
+    // Real v0.23.4: the opener row is stamped ~49 ms AFTER the turn start.
+    'turn_started_at': 1795563130.18,
+    'status': 'working',
+  };
+
+  int userRows(ActiveChat chat, String text) => chat.messages
+      .where((row) => row['role'] == 'user' && row['content'] == text)
+      .length;
+
+  test('legacy reopen: the producer queue placeholder row and `queued` '
+      'draw the prompt once', () async {
+    final gateway = _SnapshotGateway()
+      ..snapshot = _snapshot(legacyQueueResume());
+    final chat = _chat('legacy-queue-once', gateway);
+    addTearDown(chat.dispose);
+
+    await chat.loadMessages();
+
+    expect(userRows(chat, 'PXQ-SECOND LEGACY'), 1);
+    expect(
+      chat.messages.where(
+        (row) =>
+            row['content'] == 'PXQ-SECOND LEGACY' &&
+            row['_desktopAcceptedQueued'] == true,
+      ),
+      hasLength(1),
+      reason: 'the one row left is the server-queued one',
+    );
+    expect(userRows(chat, 'PXQ-FIRST LEGACY'), 1, reason: 'opener not repeated');
+    expect(chat.messages.first['content'], 'respuesta viva');
+  });
+
+  test('legacy reopen through the REST prefetch (rows carry the placeholder '
+      'marker) draws the prompt once', () async {
+    final gateway = _SnapshotGateway()
+      ..snapshot = _snapshot(legacyQueueResume())
+      ..omittedSnapshot = _snapshot({
+        ...legacyQueueResume(),
+        'message_count': 2,
+        'messages': <Object>[],
+        'messages_omitted': true,
+      });
+    final chat = _chat(
+      'legacy-queue-rest',
+      gateway,
+      // Rows exactly as GET /api/sessions/{id}/messages answered mid-queue.
+      storedMessageLoader: (_, _) async => [
+        {
+          'id': 1,
+          'session_id': '20261125_000649_5a6554',
+          'role': 'user',
+          'content': 'PXQ-FIRST LEGACY',
+          'timestamp': 1795563130.2295258,
+          'observed': 0,
+          'active': 1,
+          'compacted': 0,
+          'message_uid': '99f3f470216d4292989f078ce5c855aa',
+        },
+        {
+          'id': 2,
+          'session_id': '20261125_000649_5a6554',
+          'role': 'user',
+          'content': 'PXQ-SECOND LEGACY',
+          'timestamp': 1795563134.5550513,
+          'observed': 0,
+          'active': 1,
+          'compacted': 0,
+          'display_metadata': {'_queued_prompt': true},
+          'message_uid': '9627f31547ae4991836cb5add30223bb',
+        },
+      ],
+    );
+    addTearDown(chat.dispose);
+
+    await chat.loadMessages(expectedMessageCount: 2);
+
+    expect(userRows(chat, 'PXQ-SECOND LEGACY'), 1);
+    expect(userRows(chat, 'PXQ-FIRST LEGACY'), 1);
+  });
+
+  Map<String, dynamic> restRow(int id, String role, String content) => {
+    'id': id,
+    'session_id': '20261125_000649_5a6554',
+    'role': role,
+    'content': content,
+    'timestamp': 1795563130.0 + id, // turn began at ...130.0
+    'observed': 0,
+    'active': 1,
+    'compacted': 0,
+    'message_uid': 'uid-$id',
+  };
+
+  Future<ActiveChat> reopenWithRest(
+    String id,
+    List<Map<String, dynamic>> rest, {
+    required String inflightUser,
+    double turnStartedAt = 1795563130.0,
+  }) async {
+    final gateway = _SnapshotGateway()
+      ..snapshot = _snapshot({
+        'session_id': 'runtime-live',
+        'session_key': 'stored-chat',
+        'messages': [
+          for (final row in rest)
+            {
+              'role': row['role'],
+              'text': row['content'],
+              'row_id': row['id'],
+              'timestamp': row['timestamp'],
+            },
+        ],
+        'inflight': {
+          'user': inflightUser,
+          'assistant': 'viva',
+          'streaming': true,
+        },
+        'running': true,
+        'turn_started_at': turnStartedAt,
+        'status': 'working',
+      });
+    final chat = _chat(id, gateway, storedMessageLoader: (_, _) async => rest);
+    addTearDown(chat.dispose);
+    await chat.loadMessages(expectedMessageCount: rest.length);
+    return chat;
+  }
+
+  test('live reopen over REST rows: the stored opener of a text-only first '
+      'turn is not painted again for `inflight.user`', () async {
+    final chat = await reopenWithRest('rest-opener-once', [
+      restRow(1, 'user', 'PXQ-FIRST LEGACY'),
+    ], inflightUser: 'PXQ-FIRST LEGACY');
+    expect(userRows(chat, 'PXQ-FIRST LEGACY'), 1);
+    expect(chat.messages.first['content'], 'viva');
+  });
+
+  test('live reopen over REST rows controls: a different live prompt, an '
+      'earlier identical completed turn '
+      'keep their rows', () async {
+    final different = await reopenWithRest('rest-opener-diff', [
+      restRow(1, 'user', 'PXQ-FIRST LEGACY'),
+    ], inflightUser: 'otro');
+    expect(userRows(different, 'PXQ-FIRST LEGACY'), 1);
+    expect(userRows(different, 'otro'), 1, reason: 'not stored yet: painted');
+
+    final repeated = await reopenWithRest('rest-opener-repeat', [
+      restRow(1, 'user', 'ok'),
+      restRow(2, 'assistant', 'hecho'),
+      restRow(3, 'user', 'ok'),
+    ], inflightUser: 'ok');
+    expect(userRows(repeated, 'ok'), 2, reason: 'earlier turn + current one');
+
+    // Stored BEFORE the turn began: equal text proves nothing, fail closed.
+    final older = await reopenWithRest('rest-opener-older', [
+      restRow(1, 'user', 'PXQ-FIRST LEGACY'),
+    ], inflightUser: 'PXQ-FIRST LEGACY', turnStartedAt: 1795563200.0);
+    expect(userRows(older, 'PXQ-FIRST LEGACY'), 2);
+  });
+
+  test('legacy reopen: the placeholder metadata also arrives as a JSON string '
+      '(REST/db shape)', () async {
+    final gateway = _SnapshotGateway()
+      ..snapshot = _snapshot(
+        legacyQueueResume(queuedRowMetadata: '{"_queued_prompt": true}'),
+      );
+    final chat = _chat('legacy-queue-json', gateway);
+    addTearDown(chat.dispose);
+
+    await chat.loadMessages();
+
+    expect(userRows(chat, 'PXQ-SECOND LEGACY'), 1);
+  });
+
+  test('legacy reopen controls: unmarked identical history and marker/queue '
+      'text mismatches are never dropped', () async {
+    // 1) A real earlier prompt with the same text as the queued one.
+    final same = _SnapshotGateway()
+      ..snapshot = _snapshot({
+        'session_id': 'runtime-live',
+        'session_key': 'stored-chat',
+        'messages': [
+          {'role': 'user', 'text': 'ok', 'row_id': '1'},
+          {'role': 'assistant', 'text': 'hecho', 'row_id': '2'},
+          {'role': 'user', 'text': 'seguir', 'row_id': '3'},
+        ],
+        'inflight': {'user': 'seguir', 'assistant': 'parcial', 'streaming': true},
+        'queued': {'user': 'ok'},
+        'running': true,
+        'status': 'working',
+      });
+    final a = _chat('legacy-queue-ctl-history', same);
+    addTearDown(a.dispose);
+    await a.loadMessages();
+    expect(userRows(a, 'ok'), 2, reason: 'history row + server-queued row');
+
+    // 2) Marked row whose text is not what `queued` reports.
+    final other = _SnapshotGateway()
+      ..snapshot = _snapshot(legacyQueueResume(queuedUser: 'otro texto'));
+    final b = _chat('legacy-queue-ctl-mismatch', other);
+    addTearDown(b.dispose);
+    await b.loadMessages();
+    expect(userRows(b, 'PXQ-SECOND LEGACY'), 1, reason: 'kept: not what queued says');
+    expect(userRows(b, 'otro texto'), 1);
+
+    // 3) Marker row but no `queued` snapshot: nothing proves it is pending.
+    final none = _SnapshotGateway()
+      ..snapshot = _snapshot(legacyQueueResume(queuedUser: null));
+    final c = _chat('legacy-queue-ctl-noqueued', none);
+    addTearDown(c.dispose);
+    await c.loadMessages();
+    expect(userRows(c, 'PXQ-SECOND LEGACY'), 1);
+
+    // 4) Same marked text queued twice: one placeholder is the queued row,
+    //    the other stays a historical prompt.
+    final twice = _SnapshotGateway()
+      ..snapshot = _snapshot({
+        ...legacyQueueResume(),
+        'messages': [
+          {'role': 'user', 'text': 'PXQ-FIRST LEGACY', 'row_id': 1},
+          for (final id in [2, 3])
+            {
+              'role': 'user',
+              'text': 'PXQ-SECOND LEGACY',
+              'row_id': id,
+              'display_metadata': {'_queued_prompt': true},
+            },
+        ],
+      });
+    final d = _chat('legacy-queue-ctl-twice', twice);
+    addTearDown(d.dispose);
+    await d.loadMessages();
+    expect(userRows(d, 'PXQ-SECOND LEGACY'), 2);
+  });
+
+  // 1.5.0 pending (inherited from 1.4.5): MIXED queue and reopen DURING the
+  // queue drain. Wire captured from a real hermes serve v0.23.4 (FakeLLM,
+  // `busy_input_mode: queue`, isolated temp home). The capture receipt and
+  // its fixture script are kept outside the repository:
+  // - an external client queues EXT-SECOND, then a second client attached to
+  //   the same live runtime queues CONSOLE-THIRD: the producer merges
+  //   text-only envelopes (tui_gateway/session_auto_continue.py:166-172) and
+  //   rewrites the marked row in place (:310-340), so `queued.user` and the
+  //   marked row both carry "EXT-SECOND queued\n\nCONSOLE-THIRD queued";
+  // - on drain the accept-time row is deactivated and an UNMARKED copy is
+  //   appended BEFORE the turn starts (`_replace_queued_user_row_for_turn`
+  //   :355-395, then `_run_prompt_submit` -> `_start_inflight_turn`): row 4 at
+  //   ...024.103095, `turn_started_at` ...024.1285875 (25 ms later). REST
+  //   (view ACTIVE) no longer returns the deactivated row;
+  // - final state: U/A/U/A, two provider requests (one per turn).
+  group('queue pending 1.5.0: mixed queue and reopen during the drain', () {
+    const first = 'LONGRUN first';
+    const ext = 'EXT-SECOND queued';
+    const own = 'CONSOLE-THIRD queued';
+    const merged = '$ext\n\n$own';
+    const reply1 = 'LIVE-REPLY END';
+    const turn1Start = 1795654008.3885891;
+    const firstAt = 1795654008.430588;
+    const queuedAt = 1795654010.9839163;
+    const reply1At = 1795654023.9841824;
+    const drainedAt = 1795654024.103095;
+    const turn2Start = 1795654024.1285875;
+
+    // Visible user rows whose text holds [text] (a merged row holds both).
+    int shown(ActiveChat chat, String text) => chat.messages
+        .where(
+          (row) =>
+              row['role'] == 'user' &&
+              (row['content']?.toString() ?? '').contains(text),
+        )
+        .length;
+
+    Map<String, dynamic> queuedRow(String text) => {
+      'role': 'user',
+      'text': text,
+      'timestamp': queuedAt,
+      'row_id': 2,
+      'display_metadata': {'_queued_prompt': true},
+    };
+
+    Map<String, dynamic> liveWithQueue(String queuedText) => {
+      'session_id': 'runtime-live',
+      'session_key': 'stored-chat',
+      'messages': [
+        {'role': 'user', 'text': first, 'timestamp': firstAt, 'row_id': 1},
+        queuedRow(queuedText),
+      ],
+      'inflight': {'user': first, 'assistant': 'LIVE-REPLY', 'streaming': true},
+      'queued': {'user': queuedText},
+      'running': true,
+      'turn_started_at': turn1Start,
+      'status': 'working',
+    };
+
+    // `resume_during_drain` of the receipt.
+    final duringDrainRows = <Map<String, dynamic>>[
+      {'role': 'user', 'text': first, 'timestamp': firstAt, 'row_id': 1},
+      {'role': 'assistant', 'text': reply1, 'timestamp': reply1At, 'row_id': 3},
+      {'role': 'user', 'text': merged, 'timestamp': drainedAt, 'row_id': 4},
+    ];
+    Map<String, dynamic> duringDrain() => {
+      'session_id': 'runtime-live',
+      'session_key': 'stored-chat',
+      'messages': duringDrainRows,
+      'inflight': {'user': merged, 'assistant': '', 'streaming': true},
+      'queued': null,
+      'running': true,
+      'turn_started_at': turn2Start,
+      'status': 'working',
+    };
+    // `rest_during_drain` of the receipt (GET /api/sessions/{id}/messages).
+    final duringDrainRest = <Map<String, dynamic>>[
+      for (final row in duringDrainRows)
+        {
+          'id': row['row_id'],
+          'session_id': '20261126_000000_abcdef',
+          'role': row['role'],
+          'content': row['text'],
+          'timestamp': row['timestamp'],
+          'active': 1,
+          'display_kind': null,
+          'display_metadata': null,
+          'message_uid': 'uid-${row['row_id']}',
+        },
+    ];
+
+    test('mixed queue: Console queues behind an external queued prompt; '
+        'both texts stay visible once, and once more after a re-projection '
+        'of the merged producer queue', () async {
+      final gateway = _SnapshotGateway()
+        ..snapshot = _snapshot(liveWithQueue(ext))
+        ..redirectDisposition = DesktopRedirectDisposition.queued;
+      final chat = _chat('queue-pending-mixed', gateway);
+      addTearDown(chat.dispose);
+      await chat.loadMessages();
+      expect(shown(chat, ext), 1, reason: 'external queued prompt, once');
+
+      expect(
+        await chat.steer(own, clientTurnId: 'console-third'),
+        DesktopRedirectDisposition.queued,
+      );
+      expect(shown(chat, ext), 1, reason: 'external text not lost by own send');
+      expect(shown(chat, own), 1, reason: 'own queued prompt, once');
+
+      // The producer merged both into one envelope; the open screen
+      // re-projects it with the same ActiveChat (chat_screen.dart
+      // `_chat.loadMessages`, message refresh).
+      final resumesBefore = gateway.resumeExistingCalls;
+      gateway.snapshot = _snapshot(liveWithQueue(merged));
+      await chat.loadMessages();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(
+        gateway.resumeExistingCalls,
+        greaterThan(resumesBefore),
+        reason: 'the merged snapshot was really projected',
+      );
+
+      expect(shown(chat, ext), 1, reason: 'external text never hidden');
+      expect(shown(chat, own), 1, reason: 'own text never duplicated');
+      expect(shown(chat, first), 1);
+      expect(gateway.submitPromptCalls, 0, reason: 'never resubmitted');
+      expect(gateway.steerCalls, 1);
+    });
+
+    test('mixed queue through the live drain: turn 1 ends, the server runs '
+        'the merged prompt, turn 2 ends; every text once, in order, nothing '
+        'resubmitted', () async {
+      SharedPreferences.setMockInitialValues({});
+      final producer = Object();
+      var seq = 100;
+      var durable = <Map<String, dynamic>>[];
+      final gateway = _SnapshotGateway()
+        ..snapshot = _snapshot(liveWithQueue(ext))
+        ..redirectDisposition = DesktopRedirectDisposition.queued;
+      final chat = _chat(
+        'queue-pending-mixed-live',
+        gateway,
+        storedMessageLoader: (_, _) async => durable,
+      );
+      addTearDown(chat.dispose);
+      await chat.loadMessages();
+      expect(
+        await chat.steer(own, clientTurnId: 'console-third'),
+        DesktopRedirectDisposition.queued,
+      );
+
+      // Turn 1 ends; by the time Console reads back, the producer already
+      // dispatched the merged prompt (receipt `rest_during_drain`).
+      durable = duringDrainRest;
+      gateway.snapshot = _snapshot(duringDrain());
+      gateway.emit('message.complete', const {'text': reply1}, seq++, 1, producer);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(shown(chat, ext), 1, reason: 'after turn 1: external text kept');
+      expect(shown(chat, own), 1, reason: 'after turn 1: own text once');
+
+      gateway.emit('message.start', const {}, seq++, 1, producer);
+      gateway.emit('message.delta', const {'text': 'DRAIN-REPLY'}, seq++, 1, producer);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(shown(chat, ext), 1, reason: 'drained turn live: once');
+      expect(shown(chat, own), 1, reason: 'drained turn live: once');
+
+      durable = [
+        ...duringDrainRest,
+        {
+          ...duringDrainRest[1],
+          'id': 5,
+          'content': 'DRAIN-REPLY END',
+          'timestamp': turn2Start + 5,
+          'message_uid': 'uid-5',
+        },
+      ];
+      gateway.snapshot = _snapshot({
+        'session_id': 'runtime-live',
+        'session_key': 'stored-chat',
+        'messages': [
+          ...duringDrainRows,
+          {
+            'role': 'assistant',
+            'text': 'DRAIN-REPLY END',
+            'timestamp': turn2Start + 5,
+            'row_id': 5,
+          },
+        ],
+        'running': false,
+      });
+      gateway.emit(
+        'message.complete',
+        const {'text': 'DRAIN-REPLY END'},
+        seq++,
+        1,
+        producer,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      expect(shown(chat, ext), 1);
+      expect(shown(chat, own), 1);
+      expect(shown(chat, first), 1);
+      // Chronological order: opener, its reply, the queued texts, the reply
+      // of the drained turn. (The producer stores the two queued texts as ONE
+      // row; the open chat keeps them as the two bubbles it already drew, see
+      // console-150-queue-pending.md. A cold reopen shows the merged row.)
+      final chronological = chat.messages.reversed.toList();
+      int at(String text) => chronological.indexWhere(
+        (row) => (row['content']?.toString() ?? '').contains(text),
+      );
+      expect(at(first), lessThan(at(reply1)));
+      expect(at(reply1), lessThan(at(ext)));
+      expect(at(ext), lessThanOrEqualTo(at(own)));
+      expect(at(own), lessThan(at('DRAIN-REPLY END')));
+      expect(
+        chat.messages.where((row) => row['content'] == 'DRAIN-REPLY END'),
+        hasLength(1),
+      );
+      expect(gateway.submitPromptCalls, 0, reason: 'server owns the drain');
+      expect(gateway.steerCalls, 1);
+    });
+
+    test('mixed queue, cold reopen: the merged marked row and `queued` draw '
+        'each text once', () async {
+      final gateway = _SnapshotGateway()
+        ..snapshot = _snapshot(liveWithQueue(merged));
+      final chat = _chat('queue-pending-mixed-cold', gateway);
+      addTearDown(chat.dispose);
+      await chat.loadMessages();
+      expect(shown(chat, ext), 1);
+      expect(shown(chat, own), 1);
+      expect(shown(chat, first), 1);
+    });
+
+    test('reopen during the drain (session.resume with messages): the '
+        'drained prompt is drawn once', () async {
+      final gateway = _SnapshotGateway()..snapshot = _snapshot(duringDrain());
+      final chat = _chat('queue-pending-drain-resume', gateway);
+      addTearDown(chat.dispose);
+      await chat.loadMessages();
+      expect(chat.isStreaming, isTrue, reason: 'the drained turn is live');
+      expect(shown(chat, ext), 1);
+      expect(shown(chat, own), 1);
+      expect(shown(chat, first), 1);
+      expect(chat.messages.where((row) => row['content'] == reply1), hasLength(1));
+      expect(gateway.submitPromptCalls, 0);
+    });
+
+    // Console's cold open calls `session.resume` with `defer_history: true`;
+    // for a LIVE session v0.23.4 answers `messages: []`, `hydrating: false`,
+    // `message_count: 3` (tui_gateway/methods_session.py:783-786, receipt3
+    // `resume_defer_during_drain`), so the rows come from the REST prefetch.
+    // `session.activate` (advertised runtime) answers the rows as well.
+    // `activate`: the production open (ActiveChatService.attach,
+    // attachDesktopRuntimeOnLoad) of a runtime advertised by active_list.
+    for (final shape in ['defer_history', 'rows+rest', 'activate']) {
+      test('reopen during the drain through the REST prefetch ($shape): the '
+          'drained prompt is drawn once', () async {
+        final gateway = _SnapshotGateway()
+          ..snapshot = _snapshot(duringDrain())
+          ..deferredSnapshot = shape == 'defer_history'
+              ? _snapshot({
+                  ...duringDrain(),
+                  'messages': <Object>[],
+                  'messages_omitted': false,
+                  'hydrating': false,
+                  'message_count': 3,
+                })
+              : null;
+        late final ActiveChat chat;
+        if (shape == 'activate') {
+          gateway.activeSessionList = const DesktopActiveSessionList(
+            sessions: [
+              DesktopActiveSession(
+                runtimeSessionId: 'runtime-live',
+                storedSessionId: 'stored-chat',
+              ),
+            ],
+          );
+          final service = ActiveChatService(
+            compressionRestoreStore: CompressionRestoreStore(
+              storage: _MemoryCompressionFenceStorage(),
+            ),
+          );
+          addTearDown(service.dispose);
+          chat = service.attach(
+            connection: _connection('queue-pending-drain-activate'),
+            sessionId: 'stored-chat',
+            sessionTitle: 'Snapshot',
+            desktopGateway: gateway,
+            storedMessageLoader: (_, _) async => duringDrainRest,
+            disableForegroundKeepAlive: true,
+          );
+        } else {
+          chat = _chat(
+            'queue-pending-drain-rest-$shape',
+            gateway,
+            storedMessageLoader: (_, _) async => duringDrainRest,
+          );
+          addTearDown(chat.dispose);
+        }
+        await chat.loadMessages(expectedMessageCount: 3);
+        if (shape == 'activate') {
+          expect(gateway.activateCalls, 1);
+          expect(gateway.resumeExistingCalls, 0);
+        }
+        expect(chat.isStreaming, isTrue, reason: 'the drained turn is live');
+        expect(shown(chat, first), 1);
+        expect(
+          chat.messages.where((row) => row['content'] == reply1),
+          hasLength(1),
+        );
+        expect(shown(chat, ext), 1);
+        expect(shown(chat, own), 1);
+        expect(gateway.submitPromptCalls, 0);
+      },
+      // RED on d9f7cb8 (9c87e9a): drawn twice until the next refresh or the
+      // end of the drained turn. Only a product decision can close it: the
+      // rows path already follows Desktop (newest stored row holds the live
+      // prompt), the REST path fails closed by contract
+      // (live_tail_authority_matrix) and the producer gives no other proof
+      // than a row stamped ~25 ms BEFORE turn_started_at.
+      // Option A (the rows-path rule on the REST rows) turns these green but
+      // hides a resent unanswered prompt until the live turn ends (guard
+      // test below), so it was not applied. v0.23.4 gives no identity that
+      // tells the drained row from that resend: `inflight` carries neither
+      // the row id nor the message uid, and the only other difference is
+      // time (console-150-known-issues.md).
+      skip:
+          'Needs Hermes to name the running turn\'s stored row; option A '
+          'hides a resend. See Known issues in CHANGELOG.md.',
+      );
+    }
+
+    test('chat open with the queued row, refreshed during the drain: the '
+        'queued row becomes the drained prompt, once', () async {
+      // REST before the drain (`rest_mixed`): opener + marked merged row.
+      var rest = <Map<String, dynamic>>[
+        {...duringDrainRest.first},
+        {
+          ...duringDrainRest.last,
+          'id': 2,
+          'timestamp': queuedAt,
+          'display_metadata': {'_queued_prompt': true},
+          'message_uid': 'uid-2',
+        },
+      ];
+      final gateway = _SnapshotGateway()
+        ..snapshot = _snapshot(liveWithQueue(merged));
+      final chat = _chat(
+        'queue-pending-drain-warm',
+        gateway,
+        storedMessageLoader: (_, _) async => rest,
+      );
+      addTearDown(chat.dispose);
+      await chat.loadMessages();
+      expect(shown(chat, ext), 1);
+
+      rest = duringDrainRest;
+      final resumesBefore = gateway.resumeExistingCalls;
+      gateway.snapshot = _snapshot(duringDrain());
+      await chat.loadMessages();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(gateway.resumeExistingCalls, greaterThan(resumesBefore));
+
+      expect(
+        chat.messages.where((row) => row['content'] == reply1),
+        hasLength(1),
+        reason: 'the drain snapshot was applied (turn 1 reply stored)',
+      );
+      expect(chat.isStreaming, isTrue, reason: 'the drained turn is live');
+      final holder = chat.internalMessagesForTesting.singleWhere(
+        (row) => (row['content']?.toString() ?? '').contains(ext),
+      );
+      expect(
+        holder['_desktopSnapshotKind'],
+        isNot('queued'),
+        reason: 'no longer drawn as queued: $holder',
+      );
+      expect(holder['_desktopAcceptedQueued'], isNot(true), reason: '$holder');
+      expect(shown(chat, ext), 1);
+      expect(shown(chat, own), 1);
+      expect(shown(chat, first), 1);
+      expect(gateway.submitPromptCalls, 0);
+    });
+
+    // Guard of case 2, option A (console-150-queue-fix.md): the reopen that
+    // case 2 wants to fix is indistinguishable, without a time window, from
+    // this one. A prompt that never got a reply is stored; another surface
+    // sends the same text again. Console opens: the REST tail goes on the
+    // wire at t0 (co1215), before resume, and reads the stored rows before
+    // the new turn's own row exists (prompt.submit stores it ~49 ms after
+    // `turn_started_at`). The resume then reports that turn live. Both sends
+    // must be drawn. With a live turn the screen does not read the
+    // transcript again (chat_screen.dart, `_canPassivelyRefreshTranscript`
+    // / 'live-turn'), so a bubble hidden here stays hidden until the turn
+    // ends, not ~49 ms.
+    for (final shape in ['defer_history', 'rows+rest']) {
+      test('resend of an unanswered prompt, REST read before the new turn '
+          'stored its row ($shape): both sends stay drawn', () async {
+        const unanswered = 'RETRY same text';
+        const olderAt = 1795654000.0;
+        const unansweredAt = 1795654001.0;
+        const resendStart = 1795654031.0;
+        final producer = Object();
+        var seq = 200;
+        final storedBefore = <Map<String, dynamic>>[
+          for (final (id, role, text, at) in [
+            (1, 'user', 'older question', olderAt),
+            (2, 'assistant', 'older answer', olderAt + 1),
+            (3, 'user', unanswered, unansweredAt),
+          ])
+            {
+              'id': id,
+              'session_id': '20261126_000000_abcdef',
+              'role': role,
+              'content': text,
+              'timestamp': at,
+              'active': 1,
+              'display_kind': null,
+              'display_metadata': null,
+              'message_uid': 'uid-$id',
+            },
+        ];
+        var rest = storedBefore;
+        Map<String, dynamic> live() => {
+          'session_id': 'runtime-live',
+          'session_key': 'stored-chat',
+          'messages': [
+            for (final row in storedBefore)
+              {
+                'role': row['role'],
+                'text': row['content'],
+                'timestamp': row['timestamp'],
+                'row_id': row['id'],
+              },
+          ],
+          'inflight': {
+            'user': unanswered,
+            'assistant': '',
+            'streaming': true,
+          },
+          'queued': null,
+          'running': true,
+          'turn_started_at': resendStart,
+          'status': 'working',
+        };
+        final gateway = _SnapshotGateway()
+          ..snapshot = _snapshot(live())
+          ..deferredSnapshot = shape == 'defer_history'
+              ? _snapshot({
+                  ...live(),
+                  'messages': <Object>[],
+                  'messages_omitted': false,
+                  'hydrating': false,
+                  'message_count': 3,
+                })
+              : null;
+        final chat = _chat(
+          'queue-guard-resend-$shape',
+          gateway,
+          storedMessageLoader: (_, _) async => rest,
+        );
+        addTearDown(chat.dispose);
+        await chat.loadMessages(expectedMessageCount: 3);
+        expect(chat.isStreaming, isTrue, reason: 'the resent turn is live');
+
+        // The producer stores the resent row; the live turn streams on.
+        rest = [
+          ...storedBefore,
+          {
+            ...storedBefore.last,
+            'id': 4,
+            'timestamp': resendStart + 0.049,
+            'message_uid': 'uid-4',
+          },
+        ];
+        gateway.emit(
+          'message.delta',
+          const {'text': 'RESEND-REPLY'},
+          seq++,
+          1,
+          producer,
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+
+        expect(chat.isStreaming, isTrue);
+        expect(
+          shown(chat, unanswered),
+          2,
+          reason: 'the unanswered row and the live resend are two sends',
+        );
+        expect(gateway.submitPromptCalls, 0);
+      });
+    }
   });
 
   test(
@@ -8533,5 +9326,546 @@ void main() {
         expect(chat.steerProjections, isEmpty);
       },
     );
+  });
+
+  // scrub150 (APK 14053): two inputs sent while the agent worked showed up
+  // repeated under «Añadido mientras … trabajaba». The live snapshot moved
+  // `inflight.user` past the stored prompt the corrections were sent under;
+  // each reload then painted them from the snapshot AND reinserted the local
+  // projection under the stored prompt.
+  group('scrub150 una corrección viva aparece una sola vez', () {
+    const first = 'Como hace los steer y todo eso el.mismo funcionamiento';
+    const second = 'Navegador y eso se quedaría como esta ya';
+    const toolCall = {
+      'id': 'call-scrub150',
+      'type': 'function',
+      'function': {'name': 'terminal', 'arguments': '{}'},
+    };
+    final stored = <Map<String, dynamic>>[
+      {'role': 'user', 'content': 'turno cerrado', 'row_id': 1},
+      {'role': 'assistant', 'content': 'cerrado', 'row_id': 2},
+      {'role': 'user', 'content': 'prompt vivo', 'row_id': 3},
+      {
+        'role': 'assistant',
+        'content': '',
+        'row_id': 4,
+        'tool_calls': [toolCall],
+      },
+      {'role': 'tool', 'name': 'terminal', 'tool_call_id': 'call-scrub150'},
+    ];
+    DesktopSessionSnapshot live(
+      String id,
+      int reload, {
+      String inflightUser = 'prompt vivo',
+      List<String> corrections = const [],
+    }) => _snapshot({
+      // A reconnection may land on another runtime id.
+      'session_id': 'runtime-$id-$reload',
+      'session_key': 'stored-chat',
+      'message_count': stored.length,
+      'messages': stored,
+      'inflight': {
+        'user': inflightUser,
+        'corrections': corrections,
+        'assistant': 'Sigo',
+        'streaming': true,
+      },
+      'running': true,
+    });
+
+    int steers(ActiveChat chat, String text) => chat.messages
+        .where((row) => row['_steer'] == true && row['content'] == text)
+        .length;
+    int rows(ActiveChat chat, String text) =>
+        chat.messages.where((row) => row['content'] == text).length;
+
+    for (final interrupt in [false, true]) {
+      test('enviadas con ${interrupt ? 'redirect' : 'steer'} y recargadas '
+          'tras mover inflight.user', () async {
+        final id = 'scrub150-${interrupt ? 'redirect' : 'steer'}';
+        final gateway = _SnapshotGateway()..snapshot = live(id, 0);
+        final chat = _chat(id, gateway);
+        addTearDown(chat.dispose);
+        await chat.loadMessages();
+        expect(chat.isStreaming, isTrue);
+        await chat.steer(first, interrupt: interrupt, clientTurnId: 'c-1');
+        await chat.steer(second, interrupt: interrupt, clientTurnId: 'c-2');
+        expect(steers(chat, first), 1);
+        expect(steers(chat, second), 1);
+
+        for (var reload = 1; reload <= 4; reload++) {
+          gateway.snapshot = live(
+            id,
+            reload,
+            inflightUser: second,
+            corrections: const [first, second],
+          );
+          await chat.loadMessages();
+          expect(steers(chat, first), 1, reason: 'reload $reload');
+          expect(steers(chat, second), 1, reason: 'reload $reload');
+          expect(rows(chat, first), 1, reason: 'reload $reload');
+          // Once as the live prompt the snapshot reports, once as its
+          // correction: never a third copy under the stored prompt.
+          expect(rows(chat, second), 2, reason: 'reload $reload');
+          expect(
+            chat.messages.where((row) => row['_optimistic'] == true),
+            isEmpty,
+            reason: 'reload $reload',
+          );
+        }
+      });
+    }
+
+    test(
+      'proyecciones restauradas de disco tras mover inflight.user',
+      () async {
+        const id = 'scrub150-restored';
+        final gateway = _SnapshotGateway()
+          ..snapshot = live(
+            id,
+            0,
+            inflightUser: second,
+            corrections: const [first, second],
+          );
+        final chat = _chat(
+          id,
+          gateway,
+          initialSteerProjections: const [
+            (
+              anchorUserOrdinal: 1,
+              content: first,
+              anchorUserContent: 'prompt vivo',
+            ),
+            (
+              anchorUserOrdinal: 1,
+              content: second,
+              anchorUserContent: 'prompt vivo',
+            ),
+          ],
+        );
+        addTearDown(chat.dispose);
+        for (var reload = 0; reload <= 4; reload++) {
+          gateway.snapshot = live(
+            id,
+            reload,
+            inflightUser: second,
+            corrections: const [first, second],
+          );
+          await chat.loadMessages();
+          expect(steers(chat, first), 1, reason: 'reload $reload');
+          expect(steers(chat, second), 1, reason: 'reload $reload');
+          expect(rows(chat, first), 1, reason: 'reload $reload');
+          expect(
+            chat.messages.where((row) => row['_optimistic'] == true),
+            isEmpty,
+            reason: 'reload $reload',
+          );
+        }
+      },
+    );
+  });
+
+  // scrub150 (APK 14053), busy mode `queue`: the two inputs were queued,
+  // not steered. Reconnections reload a live snapshot whose
+  // `inflight.corrections` holds those texts; each must stay one row and
+  // nothing may be sent again while the turn runs.
+  group('scrub150 cola: recargas con correcciones vivas', () {
+    const first = 'Como hace los steer y todo eso el.mismo funcionamiento';
+    const second = 'Navegador y eso se quedaría como esta ya';
+    final stored = <Map<String, dynamic>>[
+      {'role': 'user', 'content': 'turno cerrado', 'row_id': 1},
+      {'role': 'assistant', 'content': 'cerrado', 'row_id': 2},
+      {'role': 'user', 'content': 'prompt vivo', 'row_id': 3},
+    ];
+    DesktopSessionSnapshot live(
+      String runtime, {
+      String inflightUser = 'prompt vivo',
+      List<String> corrections = const [first, second],
+      Map<String, dynamic>? queued,
+    }) => _snapshot({
+      'session_id': runtime,
+      'session_key': 'stored-chat',
+      'message_count': stored.length,
+      'messages': stored,
+      'inflight': {
+        'user': inflightUser,
+        'corrections': corrections,
+        'assistant': 'Sigo',
+        'streaming': true,
+      },
+      'queued': ?queued,
+      'running': true,
+    });
+    int steers(ActiveChat chat, String text) => chat.messages
+        .where((row) => row['_steer'] == true && row['content'] == text)
+        .length;
+
+    for (final movedUser in [false, true]) {
+      for (final newRuntime in [false, true]) {
+        test('inflight.user ${movedUser ? 'movido' : 'fijo'}, runtime '
+            '${newRuntime ? 'nuevo' : 'igual'} en cada recarga', () async {
+          final id = 'scrub150q-$movedUser-$newRuntime';
+          final gateway = _SnapshotGateway()..snapshot = live('rt-0');
+          final chat = _chat(id, gateway);
+          addTearDown(chat.dispose);
+          await chat.loadMessages();
+          expect(chat.isStreaming, isTrue);
+          expect(chat.enqueue(first), isTrue);
+          expect(chat.enqueue(second), isTrue);
+          for (var reload = 1; reload <= 8; reload++) {
+            gateway.snapshot = live(
+              newRuntime ? 'rt-$reload' : 'rt-0',
+              inflightUser: movedUser ? second : 'prompt vivo',
+            );
+            await chat.loadMessages();
+            await Future<void>.delayed(Duration.zero);
+            expect(steers(chat, first), 1, reason: 'reload $reload');
+            expect(steers(chat, second), 1, reason: 'reload $reload');
+          }
+          expect(gateway.submitPromptCalls, 0, reason: 'nothing resent');
+          expect(gateway.steerCalls, 0);
+        });
+      }
+    }
+
+    test('la cola aceptada por el gateway no se repite al recargar', () async {
+      const id = 'scrub150q-accepted';
+      final gateway = _SnapshotGateway()
+        ..snapshot = live('rt-0', corrections: const [])
+        ..redirectDisposition = DesktopRedirectDisposition.queued;
+      final chat = _chat(id, gateway);
+      addTearDown(chat.dispose);
+      await chat.loadMessages();
+      expect(
+        await chat.steer(first, interrupt: true, clientTurnId: 'q-1'),
+        DesktopRedirectDisposition.queued,
+      );
+      for (var reload = 1; reload <= 6; reload++) {
+        gateway.snapshot = live(
+          'rt-$reload',
+          corrections: const [],
+          queued: const {'user': first},
+        );
+        await chat.loadMessages();
+        await Future<void>.delayed(Duration.zero);
+        final shown = chat.messages
+            .where((row) => row['role'] == 'user' && row['content'] == first)
+            .length;
+        expect(shown, 1, reason: 'reload $reload');
+      }
+      expect(gateway.submitPromptCalls, 0, reason: 'nothing resent');
+      expect(gateway.steerCalls, 1);
+    });
+
+    test('el drenaje tras una reconexión que ve el turno cerrado no reenvía '
+        'ni convierte la cola en correcciones', () async {
+      const id = 'scrub150q-drain';
+      final gateway = _BusyServerGateway();
+      DesktopSessionSnapshot serverView(int cycle) => gateway.serverRunning
+          ? live(
+              'rt-$cycle',
+              inflightUser: 'prompt vivo',
+              corrections: List.of(gateway.corrections),
+            )
+          : _snapshot({
+              'session_id': 'rt-$cycle',
+              'session_key': 'stored-chat',
+              'message_count': stored.length,
+              'messages': stored,
+              'running': false,
+            });
+      gateway.snapshot = serverView(0);
+      final chat = _chat(id, gateway);
+      addTearDown(chat.dispose);
+      await chat.loadMessages();
+      expect(chat.isStreaming, isTrue);
+      expect(chat.enqueue(first), isTrue);
+      expect(chat.enqueue(second), isTrue);
+      for (var cycle = 1; cycle <= 6; cycle++) {
+        // A reconnection reads a stale idle view: the drain may start.
+        gateway
+          ..serverRunning = false
+          ..snapshot = serverView(cycle);
+        await chat.loadMessages();
+        await Future<void>.delayed(const Duration(milliseconds: 60));
+        // The server turn is still running.
+        gateway
+          ..serverRunning = true
+          ..snapshot = serverView(cycle);
+        await chat.loadMessages();
+        await Future<void>.delayed(const Duration(milliseconds: 60));
+        for (final text in [first, second]) {
+          expect(
+            gateway.submits.where((s) => s.text == text).length,
+            lessThanOrEqualTo(1),
+            reason: 'cycle $cycle: $text resent',
+          );
+          expect(steers(chat, text), lessThanOrEqualTo(1));
+        }
+      }
+      expect(
+        gateway.submits.where((s) => !s.queued),
+        isEmpty,
+        reason: 'a queue drain always submits with queued:true',
+      );
+      expect(gateway.corrections, isEmpty);
+    });
+  });
+
+  // scrub150 review: the second claim of `_mergeSteerRecords` matched by
+  // text alone. A projection of a closed turn (no durable echo) must not
+  // take the live correction of another turn that has the same text.
+  group('scrub150 una proyección vieja no roba la corrección viva', () {
+    const text = 'Repite el último paso';
+    final stored = <Map<String, dynamic>>[
+      {'role': 'user', 'content': 'turno viejo', 'row_id': 1},
+      {'role': 'assistant', 'content': 'hecho', 'row_id': 2},
+    ];
+    DesktopSessionSnapshot live(int reload) => _snapshot({
+      'session_id': 'runtime-stolen-$reload',
+      'session_key': 'stored-chat',
+      'message_count': stored.length,
+      'messages': stored,
+      'inflight': {
+        'user': 'prompt nuevo',
+        'corrections': const [text],
+        'assistant': 'Sigo',
+        'streaming': true,
+      },
+      'running': true,
+    });
+
+    test('cada turno conserva su corrección', () async {
+      final gateway = _SnapshotGateway()..snapshot = live(0);
+      final chat = _chat(
+        'scrub150-stolen',
+        gateway,
+        initialSteerProjections: const [
+          (
+            anchorUserOrdinal: 0,
+            content: text,
+            anchorUserContent: 'turno viejo',
+          ),
+        ],
+      );
+      addTearDown(chat.dispose);
+      for (var reload = 0; reload <= 3; reload++) {
+        gateway.snapshot = live(reload);
+        await chat.loadMessages();
+        final owners = <String>[];
+        String? owner;
+        for (final row in chat.messages.reversed) {
+          if (row['role'] != 'user') continue;
+          if (row['_steer'] == true) {
+            if (row['content'] == text) owners.add(owner ?? '');
+          } else {
+            owner = row['content']?.toString();
+          }
+        }
+        expect(
+          owners,
+          ['turno viejo', 'prompt nuevo'],
+          reason: 'reload $reload',
+        );
+      }
+    });
+  });
+
+
+  // Tanda 1 · L1 (el propietario): «Añadido mientras xPeta trabajaba» salía ~10 veces;
+  // en `state.db` el mensaje está dos veces, la segunda una copia de la
+  // compactación con el mismo `message_uid` y otro `row_id`. Forma real del
+  // servidor (`session_history.py`): la identidad es solo `row_id`, el steer se
+  // guarda como fila de usuario normal tras un assistant oculto, y después
+  // llegan los turnos que despiertan al agente (procesos en segundo plano,
+  // hilos de trabajo). Rescatado de la exploración r150x de
+  // `hermes/ronda-150-steer-repetido`, que solo imprimía conteos.
+  group('steer repetido (tanda 1 · L1)', () {
+    const x = 'Codex no lo uses que no tengo sub...';
+    const wake = '[console-work] wrk_K6IOKEsbVuhQH6lN37Kfhg: failed';
+    const toolCall = {
+      'id': 'call-l1',
+      'type': 'function',
+      'function': {'name': 'terminal', 'arguments': '{}'},
+    };
+
+    /// El transcript que sirve el servidor en el ciclo [cycle]: el turno del
+    /// steer y [cycle] despertares posteriores; con [compacted] cada fila
+    /// tiene el `row_id` de su copia compactada; con [window] solo las
+    /// últimas filas.
+    List<Map<String, dynamic>> served(
+      int cycle, {
+      required bool compacted,
+      int? window,
+    }) {
+      var next = compacted ? 100 : 1;
+      Map<String, dynamic> row(Map<String, dynamic> fields) => {
+        ...fields,
+        'row_id': next++,
+      };
+      final rows = <Map<String, dynamic>>[
+        row({'role': 'user', 'text': 'turno cerrado'}),
+        row({'role': 'assistant', 'text': 'cerrado'}),
+        row({'role': 'user', 'text': wake}),
+        row({'role': 'assistant', 'text': '', 'tool_calls': [toolCall]}),
+        row({
+          'role': 'tool',
+          'name': 'terminal',
+          'tool_call_id': 'call-l1',
+        }),
+        row({'role': 'assistant', 'text': '', 'display_kind': 'hidden'}),
+        row({'role': 'user', 'text': x}),
+        row({'role': 'assistant', 'text': 'vale, sin codex'}),
+        for (var wakeUp = 1; wakeUp < cycle; wakeUp++) ...[
+          row({'role': 'user', 'text': '[IMPORTANT: proceso $wakeUp acabó]'}),
+          row({'role': 'assistant', 'text': 'visto $wakeUp'}),
+        ],
+      ];
+      return window == null || rows.length <= window
+          ? rows
+          : rows.sublist(rows.length - window);
+    }
+
+    int copies(ActiveChat chat) => chat.messages
+        .where((row) => row['role'] == 'user' && row['content'] == x)
+        .length;
+
+    String users(ActiveChat chat) => chat.messages.reversed
+        .where((row) => row['role'] == 'user')
+        .map(
+          (row) =>
+              '${row['_steer'] == true ? '*' : ''}'
+              '${row['_desktopSnapshotKind'] == 'inflight' ? 'i' : ''}'
+              '[${row['row_id'] ?? ''}|${row['_clientTurnId'] ?? ''}]'
+              '${row['content'].toString().padRight(8).substring(0, 8)}',
+        )
+        .join(' ');
+
+    // r150x midió ×2 cuando el snapshot vivo pinta el propio steer como
+    // `inflight.user` sin él en `inflight.corrections`. Hermes nunca escribe
+    // una corrección sobre `user` (`session_history.py:425`): esa forma es la
+    // de un steer que no pudo entrar en vivo (compactación en curso,
+    // `_queue_correction`) y que Hermes corre como el prompt siguiente. Fue
+    // el caso de the owner: el turno se compactó a la vez (fila 578888).
+    test('un steer que Hermes corre como el prompt siguiente se ve una vez, '
+        'no también como «Añadido mientras…»', () async {
+      final gateway = _SnapshotGateway();
+      DesktopSessionSnapshot live(int cycle) {
+        final rows = served(0, compacted: false).sublist(0, 5);
+        return _snapshot({
+          'session_id': 'rt-$cycle',
+          'session_key': 'stored-chat',
+          'message_count': rows.length,
+          'messages': rows,
+          'inflight': {
+            'user': cycle == 0 ? wake : x,
+            'corrections': const <String>[],
+            'assistant': 'Sigo',
+            'streaming': true,
+          },
+          'running': true,
+        });
+      }
+
+      gateway.snapshot = live(0);
+      final chat = _chat('l1-steer-run-as-prompt', gateway);
+      addTearDown(chat.dispose);
+      await chat.loadMessages();
+      await chat.steer(x, interrupt: true, clientTurnId: 'c-1');
+      final seen = <int>[copies(chat)];
+      final trace = <String>['0: ${users(chat)}'];
+      for (var cycle = 1; cycle <= 10; cycle++) {
+        gateway.snapshot = live(cycle);
+        await chat.loadMessages();
+        await Future<void>.delayed(Duration.zero);
+        seen.add(copies(chat));
+        trace.add('$cycle: ${users(chat)}');
+      }
+      expect(
+        seen,
+        everyElement(1),
+        reason:
+            'copias del steer por lectura: $seen; proyecciones vivas: '
+            '${chat.steerProjections.length}\n${trace.join('\n')}',
+      );
+    });
+
+    for (final reopen in [false, true]) {
+      for (final compactAt in [null, 4]) {
+        for (final window in [null, 12]) {
+          test('reopen=$reopen compactación=${compactAt ?? 'no'} '
+              'ventana=${window ?? 'entera'}: el steer se ve una vez en '
+              'diez lecturas (o ninguna fuera de la ventana)', () async {
+            final id = 'l1-steer-$reopen-$compactAt-$window';
+            final gateway = _SnapshotGateway()
+              ..snapshot = _snapshot({
+                'session_id': 'rt-0',
+                'session_key': 'stored-chat',
+                'message_count': 5,
+                'messages': served(0, compacted: false).sublist(0, 5),
+                'inflight': {
+                  'user': wake,
+                  'corrections': const <String>[],
+                  'assistant': 'Sigo',
+                  'streaming': true,
+                },
+                'running': true,
+              });
+            var chat = _chat(id, gateway);
+            addTearDown(() => chat.dispose());
+            await chat.loadMessages();
+            await chat.steer(x, interrupt: true, clientTurnId: 'c-1');
+            final seen = <int>[copies(chat)];
+            // Una copia mientras el servidor sirve la fila del steer; ninguna
+            // cuando la ventana ya la dejó atrás.
+            final expected = <int>[1];
+            final trace = <String>['0: ${users(chat)}'];
+            for (var cycle = 1; cycle <= 10; cycle++) {
+              final rows = served(
+                cycle,
+                compacted: compactAt != null && cycle >= compactAt,
+                window: window,
+              );
+              final running = cycle.isOdd;
+              gateway.snapshot = _snapshot({
+                'session_id': 'rt-$cycle',
+                'session_key': 'stored-chat',
+                'message_count': rows.length,
+                'messages': rows,
+                if (running)
+                  'inflight': {
+                    'user': '[IMPORTANT: proceso $cycle acabó]',
+                    'corrections': const <String>[],
+                    'assistant': 'Sigo',
+                    'streaming': true,
+                  },
+                'running': running,
+              });
+              if (reopen) {
+                final projections = chat.steerProjections;
+                chat.dispose();
+                chat = _chat(
+                  '$id-$cycle',
+                  gateway,
+                  initialSteerProjections: projections,
+                );
+              }
+              await chat.loadMessages();
+              await Future<void>.delayed(Duration.zero);
+              seen.add(copies(chat));
+              expected.add(rows.any((row) => row['text'] == x) ? 1 : 0);
+              trace.add('$cycle: ${users(chat)}');
+            }
+            expect(
+              seen,
+              expected,
+              reason:
+                  'copias del steer por lectura: $seen; proyecciones vivas: '
+                  '${chat.steerProjections.length}\n${trace.join('\n')}',
+            );
+          });
+        }
+      }
+    }
   });
 }

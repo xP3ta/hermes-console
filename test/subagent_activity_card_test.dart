@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hermes_android/core/widgets/hermes_stop_circle.dart';
 import 'package:hermes_android/core/design/list.dart' show HermesListRow;
+import 'package:hermes_android/core/design/tokens.dart' show HermesType;
 import 'package:hermes_android/core/models/activity_snapshot.dart';
 import 'package:hermes_android/core/models/session_activity.dart';
 import 'package:hermes_android/core/models/subagent_activity.dart';
@@ -11,6 +13,7 @@ import 'package:hermes_android/core/screens/subagent_detail_screen.dart';
 import 'package:hermes_android/core/services/active_chat_service.dart'
     show ProfileTranscriptAccessRequired;
 import 'package:hermes_android/core/theme/app_theme.dart';
+import 'package:hermes_android/core/widgets/chat/chat_live_work.dart';
 import 'package:hermes_android/core/widgets/subagent_activity_card.dart';
 import 'package:hermes_android/core/widgets/subagent_work_pill.dart';
 import 'package:hermes_android/core/widgets/running_work.dart';
@@ -629,9 +632,13 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('subagent-stop-a')));
       await tester.pump();
       expect(stopped, ['a']);
+      // Hoja v58: the sheet's one stop (HermesStopCircle), disabled while
+      // the stop is under way.
       expect(
         tester
-            .widget<IconButton>(find.byKey(const ValueKey('subagent-stop-a')))
+            .widget<HermesStopCircle>(
+              find.byKey(const ValueKey('subagent-stop-a')),
+            )
             .onPressed,
         isNull,
       );
@@ -1358,4 +1365,297 @@ void main() {
     await _settle(tester);
     expect(loads, 2);
   });
+
+  // A goal that only rests (paused, or ended) is no «1» (owner, Fold, APK
+  // 14051: «1/16» with 0 active), but it keeps the one pill, quiet, and the
+  // pill opens the sheet where its Reanudar or Limpiar is.
+  Future<_RestingRig> pumpResting(
+    WidgetTester tester, {
+    required String status,
+    int queued = 0,
+    List<SubagentActivity> activities = const [],
+    Set<String> closedIds = const {},
+  }) async {
+    final rig = _RestingRig(
+      ActivitySnapshot(
+        goal: SessionActivityGoal(title: 'vale te dejo', status: status),
+      ),
+    );
+    addTearDown(rig.dispose);
+    await tester.pumpWidget(
+      _host(
+        SubagentActivityCard(
+          activities: activities,
+          closedIds: closedIds,
+          turnWorking: false,
+          capsule: true,
+          live: rig.live,
+          queuedCount: queued,
+          onOpenQueue: () => rig.queueOpened++,
+          turnSnapshot: rig.snapshot.value,
+          backgroundSectionBuilder: (context, close) => RunningWork(
+            snapshot: rig.snapshot,
+            showSubagents: false,
+            actions: RunningWorkActions(
+              resumeGoal: () => rig.resumed++,
+              clearGoal: () => rig.cleared++,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    return rig;
+  }
+
+  // Quiet: in the total, never active, no clock nor spin.
+  void expectQuiet(WidgetTester tester, _RestingRig rig) {
+    expect(rig.live.state.active, 0);
+    expect(rig.live.state.total, 1);
+    expect(rig.live.state.working, isFalse);
+    final pill = find.byKey(const ValueKey('work-pill'));
+    expect(pill.hitTestable(), findsOneWidget);
+    expect(find.byKey(const ValueKey('work-agents-pill')), findsNothing);
+    expect(find.byKey(const ValueKey('work-pill-status')), findsNothing);
+    expect(
+      find.descendant(
+        of: pill,
+        matching: find.byType(CircularProgressIndicator),
+      ),
+      findsNothing,
+    );
+  }
+
+  /// Taps where the goal is said ('work-pill-detail'): never the queue's.
+  Future<void> openFromRest(WidgetTester tester, String words) async {
+    final rest = find.byKey(const ValueKey('work-pill-detail'));
+    expect(rest.hitTestable(), findsOneWidget);
+    expect(
+      find.descendant(of: rest, matching: find.text(words)),
+      findsOneWidget,
+    );
+    await tester.tap(rest);
+    await _settle(tester);
+    expect(find.byKey(const ValueKey('subagent-panel')), findsOneWidget);
+  }
+
+  testWidgets('a goal paused alone keeps a quiet pill that opens its '
+      '«Reanudar»', (tester) async {
+    final rig = await pumpResting(tester, status: 'paused');
+    expectQuiet(tester, rig);
+    await openFromRest(tester, 'Objetivo · en espera');
+    final resume = find.byKey(const ValueKey('running-goal-action'));
+    expect(
+      find.descendant(of: resume, matching: find.text('Reanudar')),
+      findsOneWidget,
+    );
+    await tester.tap(resume);
+    await tester.pump();
+    expect(rig.resumed, 1);
+    expect(rig.queueOpened, 0);
+  });
+
+  testWidgets('the one pill counts only what is active: a goal that ended '
+      'is no «1» (owner, Fold, APK 14051: «1/16» with 0 active), yet its '
+      'quiet pill opens its «Limpiar»', (tester) async {
+    final rig = await pumpResting(tester, status: 'done');
+    expectQuiet(tester, rig);
+    await openFromRest(tester, '1 terminado');
+    final clear = find.byKey(const ValueKey('running-goal-clear'));
+    expect(
+      find.descendant(of: clear, matching: find.text('Limpiar')),
+      findsOneWidget,
+    );
+    await tester.tap(clear);
+    await tester.pump();
+    expect(rig.cleared, 1);
+  });
+
+  testWidgets('a goal paused with a queue: one pill says both, the queue '
+      'opens the queue and the goal its «Reanudar»', (tester) async {
+    final rig = await pumpResting(tester, status: 'paused', queued: 1);
+    expectQuiet(tester, rig);
+    // One pill, the queue inside it (never a chip of its own).
+    expect(find.byKey(const ValueKey('chat-work-chip')), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('work-pill')),
+        matching: find.byKey(const ValueKey('work-pill-queue')),
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('work-pill-queue-tap')));
+    await tester.pump();
+    expect(rig.queueOpened, 1);
+    expect(find.byKey(const ValueKey('subagent-panel')), findsNothing);
+    await openFromRest(tester, 'Objetivo · en espera');
+    await tester.tap(find.byKey(const ValueKey('running-goal-action')));
+    await tester.pump();
+    expect(rig.resumed, 1);
+    expect(rig.queueOpened, 1);
+  });
+
+  testWidgets('a goal that ended beside a group the person closed keeps '
+      'its quiet pill, without the closed agents, and its «Limpiar»', (
+    tester,
+  ) async {
+    final child = _nativeActivity(phase: SubagentActivityPhase.completed);
+    final rig = await pumpResting(
+      tester,
+      status: 'done',
+      activities: [child],
+      closedIds: {child.key.stableId},
+    );
+    // Past any «done» hold of the capsule.
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pump();
+    expectQuiet(tester, rig);
+    expect(find.byKey(const ValueKey('work-pill-agents')), findsNothing);
+    await openFromRest(tester, '1 terminado');
+    // The sheet opens on its agents; the goal is one tab away, counted.
+    final tabs = find.byKey(const ValueKey('delegates-tabs'));
+    expect(tabs, findsOneWidget);
+    expect(find.byKey(const ValueKey('running-goal-clear')), findsNothing);
+    await tester.tap(
+      find.descendant(of: tabs, matching: find.textContaining('1 proceso')),
+    );
+    await _settle(tester);
+    await tester.tap(find.byKey(const ValueKey('running-goal-clear')));
+    await tester.pump();
+    expect(rig.cleared, 1);
+  });
+
+  // Hoja A (the owner, v41): the one pill's sheet («Trabajando · N activos»)
+  // shows the chat's part as the agents' cards, then ONE small label
+  // «EN SEGUNDO PLANO» with «Parar todo» as a red pill beside it, instead
+  // of the agent's name and the title «Procesos en segundo plano».
+  testWidgets('hoja A: «EN SEGUNDO PLANO» after the agents, «Parar todo» a '
+      'red pill beside it', (tester) async {
+    final live = ChatLiveWork();
+    addTearDown(live.dispose);
+    final processes = ValueNotifier(
+      ActivitySnapshot(
+        processes: [
+          SessionActivityProcess(
+            id: 'p1',
+            command: 'python3 supervise_work.py',
+            notifyOnComplete: true,
+            startedAt: DateTime(2026, 10, 12, 9),
+          ),
+        ],
+      ),
+    );
+    addTearDown(processes.dispose);
+    var stops = 0;
+    final showSection = ValueNotifier(false);
+    addTearDown(showSection.dispose);
+    await tester.pumpWidget(
+      _host(
+        SingleChildScrollView(
+          child: Column(
+            children: [
+              SubagentActivityCard(
+                activities: [_nativeActivity(subagentId: 'a')],
+                turnWorking: true,
+                capsule: true,
+                live: live,
+                liveName: 'xPeta',
+                onStop: () => stops++,
+                turnSnapshot: processes.value,
+                backgroundSectionBuilder: (context, close) => RunningWork(
+                  snapshot: processes,
+                  showSubagents: false,
+                  title: false,
+                  actions: RunningWorkActions(stopProcess: (_) {}),
+                ),
+              ),
+              ValueListenableBuilder<bool>(
+                valueListenable: showSection,
+                builder: (context, show, _) {
+                  final section = live.section;
+                  if (!show || section == null) return const SizedBox();
+                  return section(context, () {});
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(live.section, isNotNull);
+    showSection.value = true;
+    await _settle(tester);
+
+    final label = find.byKey(const ValueKey('activity-background-label'));
+    expect(label, findsOneWidget);
+    // One small label in capitals: no agent name nor a second title.
+    // Hoja v58: with its count, «EN SEGUNDO PLANO · N».
+    final words = find.descendant(
+      of: label,
+      matching: find.textContaining(RegExp(r'^EN SEGUNDO PLANO( · \d+)?$')),
+    );
+    expect(words, findsOneWidget);
+    expect(find.text('xPeta'), findsNothing);
+    expect(find.text('Procesos en segundo plano'), findsNothing);
+    final colors = AppTheme.fromId('dark').hermes;
+    final style = tester.widget<Text>(words).style;
+    expect(style?.fontSize, HermesType.caption.fontSize);
+    expect(style?.color, colors.textSecondary);
+    // After the agents' cards, before the processes.
+    expect(
+      tester.getTopLeft(label).dy,
+      greaterThan(
+        tester.getTopLeft(find.byKey(const ValueKey('subagent-row-a'))).dy,
+      ),
+    );
+    expect(
+      tester.getTopLeft(label).dy,
+      lessThan(
+        tester.getTopLeft(find.byKey(const ValueKey('running-process-p1'))).dy,
+      ),
+    );
+    // «Parar todo»: a red pill at the end of the label's row.
+    final stop = find.byKey(const ValueKey('delegates-stop'));
+    expect(find.descendant(of: label, matching: stop), findsOneWidget);
+    expect(
+      find.descendant(of: stop, matching: find.text('Parar todo')),
+      findsOneWidget,
+    );
+    final button = tester.widget<TextButton>(
+      find.descendant(of: stop, matching: find.byType(TextButton)),
+    );
+    const none = <WidgetState>{};
+    expect(button.style?.foregroundColor?.resolve(none), colors.error);
+    final fill = button.style!.backgroundColor!.resolve(none)!;
+    expect(fill.withValues(alpha: 1), colors.error);
+    expect(fill.a, inExclusiveRange(0, 1));
+    expect(button.style?.shape?.resolve(none), isA<StadiumBorder>());
+    expect(
+      tester.getTopRight(stop).dx,
+      greaterThan(tester.getCenter(label).dx),
+    );
+    await tester.tap(stop);
+    await tester.pump();
+    expect(stops, 1);
+    await tester.pumpWidget(const SizedBox());
+  });
+}
+
+/// The pill's host for a goal that rests: what its sheet's buttons did.
+class _RestingRig {
+  _RestingRig(ActivitySnapshot snapshot) : snapshot = ValueNotifier(snapshot);
+
+  final ChatLiveWork live = ChatLiveWork();
+  final ValueNotifier<ActivitySnapshot> snapshot;
+  int resumed = 0;
+  int cleared = 0;
+  int queueOpened = 0;
+
+  void dispose() {
+    live.dispose();
+    snapshot.dispose();
+  }
 }

@@ -1,5 +1,6 @@
 package com.hermesagent.hermes_android
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -9,6 +10,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 
@@ -24,28 +26,68 @@ class HermesExternalDataSyncService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action != ACTION_START) {
+        // Nothing here may take the app down. startForeground goes first,
+        // whatever the action: a service started with startForegroundService
+        // that returns without it crashes the app. A refused promotion
+        // (ForegroundServiceStartNotAllowedException, the Android 15 dataSync
+        // budget spent, SecurityException) only ends this lease.
+        val promoted = promote()
+        startPending = false
+        if (!promoted || intent?.action != ACTION_START || stopRequested) {
+            stopRequested = false
             stopNow()
-            return START_NOT_STICKY
         }
-        createChannel()
-        val notification =
-            NotificationCompat.Builder(this, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_stat_hermes)
-                .setContentTitle("Console")
-                .setContentText(getString(R.string.external_data_sync_active))
-                .setContentIntent(openAppIntent())
-                .addAction(
-                    0,
-                    getString(R.string.external_data_sync_stop),
-                    stopOwnersIntent(),
-                )
-                .setCategory(NotificationCompat.CATEGORY_SERVICE)
-                .setPriority(NotificationCompat.PRIORITY_LOW)
-                .setOnlyAlertOnce(true)
-                .setOngoing(true)
-                .setSilent(true)
-                .build()
+        return START_NOT_STICKY
+    }
+
+    private fun promote(): Boolean =
+        try {
+            createChannel()
+            val notification =
+                NotificationCompat.Builder(this, CHANNEL_ID)
+                    .setSmallIcon(R.drawable.ic_stat_hermes)
+                    .setContentTitle("Console")
+                    .setContentText(getString(R.string.external_data_sync_active))
+                    .setContentIntent(openAppIntent())
+                    .addAction(
+                        0,
+                        getString(R.string.external_data_sync_stop),
+                        stopOwnersIntent(),
+                    )
+                    .setCategory(NotificationCompat.CATEGORY_SERVICE)
+                    .setPriority(NotificationCompat.PRIORITY_LOW)
+                    .setOnlyAlertOnce(true)
+                    .setOngoing(true)
+                    .setSilent(true)
+                    .build()
+            startForegroundCompat(notification)
+            true
+        } catch (_: Exception) {
+            // Same limit as HermesTurnKeepAliveService: the fallback keeps the
+            // only type the manifest declares (dataSync), so a refusal of the
+            // type itself fails again; it still answers a failure to build
+            // the card. The owners are not told to stop: the transfer goes on
+            // without the lease, as it would have without this service.
+            Log.w(TAG, "External dataSync refused")
+            try {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
+                    getSystemService(NotificationManager::class.java)
+                        ?.getNotificationChannel(CHANNEL_ID) != null
+                ) {
+                    startForegroundCompat(
+                        NotificationCompat.Builder(this, CHANNEL_ID)
+                            .setSmallIcon(R.drawable.ic_stat_hermes)
+                            .setSilent(true)
+                            .build(),
+                    )
+                }
+            } catch (_: Exception) {
+                Log.w(TAG, "External dataSync refused: fallback promotion failed too")
+            }
+            false
+        }
+
+    private fun startForegroundCompat(notification: Notification) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(
                 NOTIFICATION_ID,
@@ -55,11 +97,13 @@ class HermesExternalDataSyncService : Service() {
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
-        return START_NOT_STICKY
     }
 
     override fun onDestroy() {
-        stopForegroundCompat()
+        try {
+            stopForegroundCompat()
+        } catch (_: Exception) {
+        }
         super.onDestroy()
     }
 
@@ -120,8 +164,14 @@ class HermesExternalDataSyncService : Service() {
     }
 
     private fun stopNow() {
-        stopForegroundCompat()
-        stopSelf()
+        try {
+            stopForegroundCompat()
+        } catch (_: Exception) {
+        }
+        try {
+            stopSelf()
+        } catch (_: Exception) {
+        }
     }
 
     private fun stopForegroundCompat() {
@@ -144,16 +194,37 @@ class HermesExternalDataSyncService : Service() {
         private const val NOTIFICATION_ID = 257
         private const val CONTROL_PREFS = "hermes_external_data_sync_control"
         private const val PENDING_OWNER_STOP = "pending_owner_stop"
+        private const val TAG = "ExternalDataSync"
 
+        // Main thread only (the MethodChannel handler and the service
+        // callbacks). Not cleared in onDestroy: an old instance going away
+        // must not drop the guard of a start sent after it.
+        private var startPending = false
+        private var stopRequested = false
+
+        /** Throws as before when Android refuses the start (caller: false). */
         fun start(context: Context) {
-            ContextCompat.startForegroundService(
-                context,
-                Intent(context, HermesExternalDataSyncService::class.java)
-                    .setAction(ACTION_START),
-            )
+            stopRequested = false
+            startPending = true
+            try {
+                ContextCompat.startForegroundService(
+                    context,
+                    Intent(context, HermesExternalDataSyncService::class.java)
+                        .setAction(ACTION_START),
+                )
+            } catch (error: Exception) {
+                startPending = false
+                throw error
+            }
         }
 
         fun stop(context: Context) {
+            if (startPending) {
+                // onStartCommand still has to call startForeground; it stops
+                // right after (a stopService now would crash the app).
+                stopRequested = true
+                return
+            }
             context.stopService(
                 Intent(context, HermesExternalDataSyncService::class.java),
             )

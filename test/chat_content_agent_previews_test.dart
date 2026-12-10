@@ -4,9 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/screens/chat_content_screen.dart';
 import 'package:hermes_android/core/services/chat_content_extractor.dart';
+import 'package:hermes_android/core/services/link_opening_prefs.dart';
 import 'package:hermes_android/core/services/session_reconciler.dart';
 import 'package:hermes_android/core/theme/app_theme.dart';
 import 'package:hermes_android/l10n/app_localizations.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 Map<String, dynamic> _call(String id, Object arguments) => {
   'role': 'assistant',
@@ -104,6 +106,29 @@ void main() {
     expect(harness.inApp, [Uri.parse('https://www.example.com/docs')]);
     expect(harness.launched, isEmpty);
     expect(harness.opened, isEmpty);
+  });
+
+  // PR #243 sobre 1.5.0: «Abrir los enlaces fuera» es para los enlaces de la
+  // conversación; la vista previa del agente sigue en el navegador de la app.
+  testWidgets('with «open links outside» on, a preview still opens in the '
+      'in-app browser', (tester) async {
+    SharedPreferences.setMockInitialValues({LinkOpeningPrefs.key: true});
+    await LinkOpeningPrefs.load();
+    addTearDown(() => LinkOpeningPrefs.debugUse(null));
+    expect(LinkOpeningPrefs.openOutside, isTrue);
+    final harness = _Harness(
+      _transcript([
+        {'action': 'open', 'url': 'www.example.com/docs', 'label': 'Docs'},
+      ]),
+    );
+    await tester.pumpWidget(harness.app());
+    await tester.pumpAndSettle();
+
+    await tester.tap(_tile('Docs'));
+    await tester.pumpAndSettle();
+
+    expect(harness.inApp, [Uri.parse('https://www.example.com/docs')]);
+    expect(harness.launched, isEmpty);
   });
 
   testWidgets('localhost and private targets are listed but never opened', (

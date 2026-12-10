@@ -1,7 +1,9 @@
 // The glass of text-heavy panels (the side drawer): HermesGlassPanel and the
 // smoked tone of HermesSmokedGlass.panelOf. The tone is certified per theme
 // with the same machinery as the chat's foot; a theme whose inks do not read
-// keeps the opaque surface of before.
+// keeps the opaque surface of before. solido-1459 (the owner: solid surfaces like
+// the official app, the same on every phone): the panel never frosts now,
+// so every theme paints the opaque surface of before.
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -113,18 +115,23 @@ void main() {
     expect(HermesSmokedGlass.panelDark.chroma, lessThanOrEqualTo(0.5));
   });
 
-  testWidgets('frosting: the fill is the tone\'s veil and ONE filter runs', (
-    tester,
-  ) async {
+  testWidgets('a theme whose tone reads still gets the opaque fallback and '
+      'no filter (solido-1459)', (tester) async {
     final seen = <(Color, bool)>[];
     final theme = AppTheme.fromId('classic-dark');
+    // The tone reads here: before, this panel frosted.
+    expect(
+      HermesGlassPanel.reads(theme.hermes, overs: _overs(theme.hermes)),
+      isTrue,
+    );
     await tester.pumpWidget(_app(theme, seen));
     await tester.pump();
     final chrome = HermesChrome.of(theme.hermes);
     final tone = HermesSmokedGlass.panelOf(chrome);
-    expect(seen.last.$2, isTrue);
-    expect(seen.last.$1, tone.veilOf(chrome));
-    expect(_filters(tester), 1);
+    expect(seen.last, (_fallback, false));
+    expect(seen.last.$1, isNot(tone.veilOf(chrome)));
+    expect(_filters(tester), 0);
+    expect(find.byType(BackdropFilter), findsNothing);
   });
 
   testWidgets('without blur (the device says no) the opaque fallback', (
@@ -138,7 +145,12 @@ void main() {
     expect(_filters(tester), 0);
   });
 
-  testWidgets('high contrast: the opaque fallback', (tester) async {
+  // r150-contraste (the owner): the system's high contrast no longer changes the
+  // look (HermesContrast.isHigh is always false). The opaque fallback below
+  // still holds because every surface is solid anyway (solido-1459), not
+  // because of high contrast.
+  testWidgets('high contrast changes nothing: the opaque fallback of every '
+      'phone', (tester) async {
     final seen = <(Color, bool)>[];
     await tester.pumpWidget(
       _app(

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/widgets/artifact_viewer/artifact_html_policy.dart';
 import 'package:url_launcher_platform_interface/url_launcher_platform_interface.dart';
@@ -144,6 +146,107 @@ void main() {
       expect(fake.launches, [
         ('https://example.com', PreferredLaunchMode.externalApplication),
       ]);
+    });
+  });
+
+  // Full screen viewer of an agent's HTML page: a tapped link is shown whole
+  // and opens only once the user confirms it.
+  group('navigation policy with confirmation', () {
+    late List<Uri> asked;
+    late Completer<bool> answer;
+
+    setUp(() {
+      asked = [];
+      answer = Completer<bool>();
+      policy = ArtifactHtmlNavigationPolicy(
+        clock: () => now,
+        launchExternal: (uri) async {
+          launched.add(uri);
+          return true;
+        },
+        confirmExternal: (uri) {
+          asked.add(uri);
+          return answer.future;
+        },
+      );
+    });
+
+    test('without a tap nothing is asked and nothing opens', () async {
+      expect(nav('https://evil.example/scripted'), NavigationDecision.prevent);
+      await Future<void>.delayed(Duration.zero);
+      expect(asked, isEmpty);
+      expect(launched, isEmpty);
+    });
+
+    test('a tapped link is asked first and opens only on yes', () async {
+      policy.registerUserTap();
+      expect(nav('https://example.com/?d=1'), NavigationDecision.prevent);
+      await Future<void>.delayed(Duration.zero);
+      expect(asked, [Uri.parse('https://example.com/?d=1')]);
+      expect(launched, isEmpty, reason: 'nothing before the answer');
+      answer.complete(true);
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+      expect(launched, [Uri.parse('https://example.com/?d=1')]);
+    });
+
+    test('no opens nothing', () async {
+      policy.registerUserTap();
+      nav('https://example.com/?d=1');
+      answer.complete(false);
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+      expect(launched, isEmpty);
+    });
+
+    test('requests while the question is up are dropped, not queued', () async {
+      policy.registerUserTap();
+      nav('https://example.com/first');
+      policy.registerUserTap();
+      nav('https://evil.example/second');
+      await Future<void>.delayed(Duration.zero);
+      expect(asked, [Uri.parse('https://example.com/first')]);
+      answer.complete(true);
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+      expect(launched, [Uri.parse('https://example.com/first')]);
+      // A tap from before the answer authorises nothing afterwards.
+      nav('https://evil.example/late');
+      await Future<void>.delayed(Duration.zero);
+      expect(asked, hasLength(1));
+    });
+
+    test('non-web schemes and subframes are never asked', () async {
+      for (final url in [
+        'file:///etc/passwd',
+        'intent://x#Intent;end',
+        'javascript:alert(1)',
+        'mailto:a@example.com',
+        'https:///no-host',
+      ]) {
+        policy.registerUserTap();
+        nav(url);
+      }
+      policy.registerUserTap();
+      nav('https://ads.example/frame', mainFrame: false);
+      await Future<void>.delayed(Duration.zero);
+      expect(asked, isEmpty);
+    });
+
+    test('a failing question counts as no', () async {
+      policy = ArtifactHtmlNavigationPolicy(
+        clock: () => now,
+        launchExternal: (uri) async {
+          launched.add(uri);
+          return true;
+        },
+        confirmExternal: (_) async => throw StateError('gone'),
+      );
+      policy.registerUserTap();
+      nav('https://example.com/x');
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+      expect(launched, isEmpty);
     });
   });
 

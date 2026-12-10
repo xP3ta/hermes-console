@@ -185,6 +185,7 @@ class DockActivitySheet extends StatelessWidget {
     HomeGlanceKind.botWaiting => HIcons.smart_toy_outlined,
     HomeGlanceKind.runningRoom ||
     HomeGlanceKind.failedRoom ||
+    HomeGlanceKind.roomDiscard ||
     HomeGlanceKind.roomNews ||
     HomeGlanceKind.roomReplies => HIcons.groups_2_outlined,
     HomeGlanceKind.approval => HIcons.verified_user_outlined,

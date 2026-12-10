@@ -91,15 +91,17 @@ final class _RecoveryTransaction {
 enum ReplayLiveDisposition { dispatch, held, ignored, quarantined }
 
 final class ReplayCoordinator {
-  static const int maxTrackedRuntimes = 32;
-  static const int maxQuarantineEntries = 32;
-  static const int maxRecoveryExceptions = 32;
-  static const int maxHeldEvents = 64;
-  static const int maxTotalHeldEvents = maxTrackedRuntimes * maxHeldEvents;
+  static const int maxTrackedRuntimes = 256;
+  static const int maxQuarantineEntries = 256;
+  static const int maxRecoveryExceptions = 256;
+  static const int maxHeldEvents = 512;
+  static const int maxTotalHeldEvents = 4096;
 
+  ReplayCoordinator({this._onRuntimeEvicted});
+
+  final void Function(String runtime)? _onRuntimeEvicted;
   final LinkedHashMap<String, int> _watermarks = LinkedHashMap<String, int>();
   final Set<String> _quarantine = <String>{};
-  final Set<String> _recoveryExceptions = <String>{};
   final Map<String, ReplayTransaction> _transactions =
       <String, ReplayTransaction>{};
   final Map<String, _RecoveryTransaction> _recoveryTransactions =
@@ -110,8 +112,6 @@ final class ReplayCoordinator {
       <String, List<SessionGatewayEvent>>{};
   final Map<String, RecoveryProof> _committedRecoveryAuthorities =
       <String, RecoveryProof>{};
-  bool _quarantineAll = false;
-  bool _resourceOverflowed = false;
   int _totalHeldEvents = 0;
   final RecoveryProofAuthority _recoveryAuthority = RecoveryProofAuthority();
 
@@ -170,7 +170,7 @@ final class ReplayCoordinator {
       coverage: coverage,
       postSnapshotSequence: postSnapshotSequence,
     );
-    if (transaction != null && !transaction.poisoned && !_resourceOverflowed) {
+    if (transaction != null && !transaction.poisoned) {
       _outstandingRecoveryProofs.add(proof);
     }
     return proof;
@@ -184,10 +184,7 @@ final class ReplayCoordinator {
 
   bool get hasWatermarks => _watermarks.isNotEmpty;
   Map<String, int> get watermarks => Map<String, int>.unmodifiable(_watermarks);
-  bool isQuarantined(String runtime) =>
-      _resourceOverflowed ||
-      (_quarantineAll && !_recoveryExceptions.contains(runtime)) ||
-      _quarantine.contains(runtime);
+  bool isQuarantined(String runtime) => _quarantine.contains(runtime);
 
   List<MapEntry<String, int>> beginReconnect({
     required int generation,
@@ -199,12 +196,10 @@ final class ReplayCoordinator {
       channel: channel,
       epoch: epoch,
     );
-    final entries = _watermarks.entries.toList(growable: false);
-    final overflow = entries.length - maxTrackedRuntimes;
-    if (overflow > 0) {
-      _poisonAllForResourceOverflow();
-      return const <MapEntry<String, int>>[];
+    while (_watermarks.length > maxTrackedRuntimes) {
+      _evictRuntime(_watermarks.keys.first);
     }
+    final entries = _watermarks.entries.toList(growable: false);
     for (final entry in entries) {
       _transactions[entry.key] = ReplayTransaction(
         generation: generation,
@@ -224,7 +219,6 @@ final class ReplayCoordinator {
     String? replayEpoch,
   }) {
     final runtime = event.sessionId;
-    if (_resourceOverflowed) return ReplayLiveDisposition.quarantined;
     if (isQuarantined(runtime)) {
       final held = _recoveryTransactionFor(
         runtime,
@@ -348,7 +342,12 @@ final class ReplayCoordinator {
       _transactions.remove(runtime);
       final watermark = cursor;
       _recordWatermark(runtime, watermark);
-      return ReplayBatchCommit(const <SessionGatewayEvent>[], newer, watermark);
+      return ReplayBatchCommit(
+        const <SessionGatewayEvent>[],
+        newer,
+        watermark,
+        skippedWindow: true,
+      );
     }
     final decision = ReplayBatchProof.validate(
       runtime: runtime,
@@ -445,10 +444,8 @@ final class ReplayCoordinator {
   /// runtime. A later resume of the same runtime starts from no watermark,
   /// exactly as a fresh socket would.
   void forget(String runtime) {
-    if (_resourceOverflowed) return;
     _watermarks.remove(runtime);
     _quarantine.remove(runtime);
-    _recoveryExceptions.remove(runtime);
     _committedRecoveryEvents.remove(runtime);
     _committedRecoveryAuthorities.remove(runtime);
     _outstandingRecoveryProofs.removeWhere(
@@ -477,7 +474,6 @@ final class ReplayCoordinator {
   /// proof is outstanding or a reconnect replay is open: that recovery decides
   /// by itself. Returns whether the quarantine was lifted.
   bool releaseForNewTurn(String runtime) {
-    if (_resourceOverflowed || _quarantineAll) return false;
     if (!_quarantine.contains(runtime)) return false;
     if (_transactions.containsKey(runtime)) return false;
     if (_outstandingRecoveryProofs.any(
@@ -511,25 +507,13 @@ final class ReplayCoordinator {
       replay.held.clear();
       replay.closed = true;
     }
-    if (_resourceOverflowed) return;
-    final known = <String>{
-      ..._quarantine,
-      ..._watermarks.keys,
-      ..._transactions.keys,
-      ..._recoveryTransactions.keys,
-    };
-    if (!known.contains(runtime) && known.length >= maxTrackedRuntimes) {
-      _poisonAllForResourceOverflow();
-      return;
+    _evictForCapacity(incoming: runtime);
+    if (!_quarantine.contains(runtime) &&
+        _quarantine.length >= maxQuarantineEntries) {
+      _evictRuntime(_quarantine.first);
     }
-    if (_quarantineAll) {
-      _recoveryExceptions.remove(runtime);
-      return;
-    }
+    _quarantine.remove(runtime);
     _quarantine.add(runtime);
-    if (_quarantine.length > maxQuarantineEntries) {
-      _poisonAllForResourceOverflow();
-    }
   }
 
   bool commitRecovery(
@@ -559,12 +543,6 @@ final class ReplayCoordinator {
     transaction.held.clear();
     _recoveryTransactions.remove(runtime);
     _quarantine.remove(runtime);
-    if (_quarantineAll) {
-      _recoveryExceptions.add(runtime);
-      if (_recoveryExceptions.length > maxRecoveryExceptions) {
-        _recoveryExceptions.remove(_recoveryExceptions.first);
-      }
-    }
     _recordWatermark(
       runtime,
       released.isEmpty ? baseline : released.last.sequence!,
@@ -598,8 +576,7 @@ final class ReplayCoordinator {
     required String? replayEpoch,
   }) {
     final transaction = _recoveryTransactions[proof.runtimeSessionId];
-    if (_resourceOverflowed ||
-        transaction == null ||
+    if (transaction == null ||
         transaction.poisoned ||
         !_outstandingRecoveryProofs.contains(proof) ||
         !proof.wasMintedBy(_recoveryAuthority) ||
@@ -643,16 +620,7 @@ final class ReplayCoordinator {
   }) {
     final existing = _recoveryTransactions[runtime];
     if (existing != null) return existing;
-    final known = <String>{
-      ..._quarantine,
-      ..._watermarks.keys,
-      ..._transactions.keys,
-      ..._recoveryTransactions.keys,
-    };
-    if (!known.contains(runtime) && known.length >= maxTrackedRuntimes) {
-      _poisonAllForResourceOverflow();
-      return null;
-    }
+    _evictForCapacity(incoming: runtime);
     final transaction = _RecoveryTransaction(
       runtime: runtime,
       socketGeneration: socketGeneration,
@@ -694,35 +662,58 @@ final class ReplayCoordinator {
     _quarantine.add(transaction.runtime);
   }
 
-  void _poisonAllForResourceOverflow() {
-    _resourceOverflowed = true;
-    _quarantineAll = true;
-    _quarantine.clear();
-    _recoveryExceptions.clear();
-    _watermarks.clear();
-    for (final transaction in _transactions.values) {
-      transaction.held.clear();
-      transaction.closed = true;
+  void _evictRuntime(String evicted) {
+    forget(evicted);
+    _onRuntimeEvicted?.call(evicted);
+  }
+
+  void _evictForCapacity({required String incoming}) {
+    while (true) {
+      final known = <String>{
+        ..._quarantine,
+        ..._watermarks.keys,
+        ..._transactions.keys,
+        ..._recoveryTransactions.keys,
+      };
+      if (known.contains(incoming) || known.length < maxTrackedRuntimes) {
+        return;
+      }
+      final victim = _pickEvictionVictim(exclude: incoming);
+      if (victim == null) return;
+      _evictRuntime(victim);
     }
-    _transactions.clear();
-    for (final transaction in _recoveryTransactions.values) {
-      transaction.held.clear();
-      transaction.poisoned = true;
+  }
+
+  String? _pickEvictionVictim({required String exclude}) {
+    for (final runtime in _watermarks.keys) {
+      if (runtime == exclude) continue;
+      if (!_transactions.containsKey(runtime) &&
+          !_recoveryTransactions.containsKey(runtime)) {
+        return runtime;
+      }
     }
-    _recoveryTransactions.clear();
-    _outstandingRecoveryProofs.clear();
-    _committedRecoveryEvents.clear();
-    _committedRecoveryAuthorities.clear();
-    _totalHeldEvents = 0;
+    for (final runtime in _watermarks.keys) {
+      if (runtime != exclude) return runtime;
+    }
+    for (final runtime in _quarantine) {
+      if (runtime != exclude) return runtime;
+    }
+    for (final runtime in _recoveryTransactions.keys) {
+      if (runtime != exclude) return runtime;
+    }
+    for (final runtime in _transactions.keys) {
+      if (runtime != exclude) return runtime;
+    }
+    return null;
   }
 
   void _recordWatermark(String runtime, int sequence) {
     _watermarks.remove(runtime);
-    if (_watermarks.length >= maxTrackedRuntimes) {
-      _poisonAllForResourceOverflow();
-      return;
-    }
     if (isQuarantined(runtime)) return;
+    _evictForCapacity(incoming: runtime);
+    while (_watermarks.length >= maxTrackedRuntimes) {
+      _evictRuntime(_watermarks.keys.first);
+    }
     _watermarks[runtime] = sequence;
   }
 }

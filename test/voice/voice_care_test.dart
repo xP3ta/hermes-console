@@ -29,6 +29,7 @@ class _Recognizer implements SystemSttRuntime {
   @override
   Future<bool> initialize({
     required void Function(String message) onError,
+    void Function(String status)? onStatus,
   }) async {
     error = onError;
     return true;

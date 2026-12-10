@@ -118,6 +118,28 @@ class NotifL10n {
   String approvalTitleFor(String? agent) => _named(approvalTitle, agent);
   String approvalBody(String tool, String where) => message('approvalBody');
 
+  /// What a thread waits for the owner on, in the words of the app's thread
+  /// list; [kind] is one of `WorkNeedNotice.kinds`.
+  String workNeed(String kind) => message(switch (kind) {
+    'approval' => 'hilNeedApproval',
+    'signed_out' => 'hilNeedSignedOut',
+    'proposal' => 'hilNeedProposal',
+    'host_key' => 'hilNeedHostKey',
+    _ => 'hilNeedLimit',
+  });
+
+  /// A need's headline by its kind (PROTOCOL §10.24), never the plugin's
+  /// English `title`.
+  String workNeedSignedOut(String who) =>
+      message('workNeedSignedOut', {'who': who});
+  String workNeedHostKey(String host) =>
+      message('workNeedHostKey', {'host': host});
+  String workNeedProposal(String bot, String title) =>
+      message('workNeedProposal', {'bot': bot, 'title': title});
+  String get workNeedProposalAny => message('workNeedProposalAny');
+  String workNeedHelper(String by, String agent) =>
+      message('workNeedHelper', {'by': by, 'agent': agent});
+
   // ── Ejecuciones ───────────────────────────────────────────────────────────
   String get runCompleted => message('runCompleted');
   String get runFailed => message('runFailed');

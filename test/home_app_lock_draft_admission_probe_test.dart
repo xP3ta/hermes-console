@@ -26,7 +26,10 @@ import 'support/test_api_client.dart';
 /// A Dashboard for Home: answers at once, or never ([hang]) like a phone
 /// whose network is still coming up after a cold start.
 final class _Gateway {
-  _Gateway();
+  _Gateway({this.extraSessions = const []});
+
+  /// More `/api/sessions` rows after the two fixed ones.
+  final List<Map<String, Object?>> extraSessions;
 
   final bool hang = false;
   final int healthStatus = 200;
@@ -61,8 +64,9 @@ final class _Gateway {
                 'started_at': 1789990000,
                 'last_active': 1789990100,
               },
+              ...extraSessions,
             ],
-            'total': 2,
+            'total': 2 + extraSessions.length,
           }),
           200,
         );
@@ -223,6 +227,109 @@ void main() {
       ),
     );
   }
+
+  // PR #241 on Home: the server does not list an archived conversation, and
+  // the draft left in its composer must not paint it back among the recents
+  // (the status refresh's merge and the one after an unlock). A provisional
+  // `mob-*` chat, which the server has never seen, still stands on its draft.
+  for (final unlockRecovery in [false, true]) {
+    testWidgets('Home: an archived conversation\'s draft is no recent row, a '
+        'mob-* draft is${unlockRecovery ? ' (after an unlock)' : ''}', (
+      tester,
+    ) async {
+      final manager_ = await manager(tester);
+      await seedDraft(tester, manager_);
+      final prefs = await SharedPreferences.getInstance();
+      await tester.runAsync(
+        () => ChatDraftStore(prefs).save(
+          manager_.getConnections().single.id,
+          's-archived',
+          'SYNTHETIC_ARCHIVED_DRAFT_MARKER',
+          const [],
+        ),
+      );
+      final lock = unlockRecovery ? await appLock(tester) : null;
+      final chats = process(MemoryColdStartStorage());
+      await pumpHome(
+        tester,
+        manager: manager_,
+        chats: chats,
+        gateway: _Gateway(),
+        lock: lock,
+        onReady: () {},
+      );
+      await settleHome(tester);
+      if (lock != null) {
+        lock.unlock();
+        await settleHome(tester);
+      }
+      final archived = find
+          .text('SYNTHETIC_ARCHIVED_DRAFT_MARKER', skipOffstage: false)
+          .evaluate()
+          .length;
+      final provisional = find
+          .text('SYNTHETIC_DRAFT_LOCK_MARKER')
+          .evaluate()
+          .length;
+      final recent = find.text('Plan de la semana').evaluate().length;
+      await endProcess(tester, chats);
+      expect(recent, greaterThan(0), reason: 'the server rows are painted');
+      expect(archived, 0, reason: 'an archived chat came back on its draft');
+      expect(provisional, 1, reason: 'the mob-* draft is one recent row');
+    });
+  }
+
+  // PR #241 + compression: the server lists a rotated chat by its tip, its
+  // root in the lineage, and the composer kept a draft under the root. Home
+  // keys its tiles by the logical id, which both rows share: painting the
+  // draft as its own tile would put two tiles under one key. Home leaves it
+  // to Conversaciones, where that draft keeps its row.
+  testWidgets('Home: a draft under a listed chat\'s root is no second tile '
+      'with the same key', (tester) async {
+    final manager_ = await manager(tester);
+    final prefs = await SharedPreferences.getInstance();
+    AppLockService(prefs).unlock();
+    await tester.runAsync(
+      () => ChatDraftStore(prefs).save(
+        manager_.getConnections().single.id,
+        's-root',
+        'SYNTHETIC_ROTATED_DRAFT_MARKER',
+        const [],
+      ),
+    );
+    final chats = process(MemoryColdStartStorage());
+    await pumpHome(
+      tester,
+      manager: manager_,
+      chats: chats,
+      gateway: _Gateway(
+        extraSessions: [
+          {
+            'id': 's-tip',
+            'title': 'Charla rotada',
+            'source': 'cli',
+            'message_count': 6,
+            'started_at': 1790000200,
+            'last_active': 1790000300,
+            '_lineage_root_id': 's-root',
+            '_lineage_ids': ['s-root', 's-tip'],
+          },
+        ],
+      ),
+      onReady: () {},
+    );
+    await settleHome(tester);
+    final error = tester.takeException();
+    final tip = find.text('Charla rotada').evaluate().length;
+    final drafts = find
+        .text('SYNTHETIC_ROTATED_DRAFT_MARKER', skipOffstage: false)
+        .evaluate()
+        .length;
+    await endProcess(tester, chats);
+    expect(error, isNull);
+    expect(tip, greaterThan(0), reason: 'the rotated chat is a recent');
+    expect(drafts, 0, reason: 'no second tile under the same logical id');
+  });
 
   for (final scenario in [
     'unlocked baseline',

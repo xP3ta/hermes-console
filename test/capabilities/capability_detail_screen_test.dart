@@ -8,6 +8,7 @@ import 'package:hermes_android/core/design/hermes_design.dart';
 import 'package:hermes_android/core/services/connection_manager.dart'
     show DashboardHttpException;
 import 'package:hermes_android/l10n/app_localizations_es.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/inter_font.dart';
 import 'capabilities_fakes.dart';
@@ -744,8 +745,9 @@ void main() {
     );
 
     expect(methods, ['mcp.servers.status']);
-    expect(find.text('Con error'), findsOneWidget);
-    expect(find.text('2 herramientas'), findsOneWidget);
+    // One status line now (mock v2 07): «Con error · 2 herramientas».
+    expect(find.textContaining('Con error'), findsOneWidget);
+    expect(find.textContaining('2 herramientas'), findsOneWidget);
   });
 
   testWidgets('non-MCP detail never asks for the runtime status', (
@@ -765,6 +767,11 @@ void main() {
   });
 
   group('MCP logs', () {
+    // A debugging aid (owner, 30 nov): only with `dev_diagnostics` on.
+    setUp(
+      () => SharedPreferences.setMockInitialValues({'dev_diagnostics': true}),
+    );
+
     final stdio = CapabilityItem.mcpServer({
       'name': 'files',
       'transport': 'stdio',
@@ -837,6 +844,16 @@ void main() {
     testWidgets('only MCP servers have logs', (tester) async {
       await _pump(tester, _weather, withLogs());
       expect(find.byKey(const ValueKey('cph-logs-row')), findsNothing);
+    });
+
+    testWidgets('without the diagnostics preference there is no log row', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      final rest = withLogs();
+      await _pump(tester, stdio, rest);
+      expect(find.byKey(const ValueKey('cph-logs-row')), findsNothing);
+      expect(logReads(rest), isEmpty);
     });
   });
 }

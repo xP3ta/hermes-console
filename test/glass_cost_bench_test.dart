@@ -5,13 +5,16 @@
 // `HermesComposerSurface`, opaque by Ola 3's rule; REVIEW-Q9-CHAT5) and the
 // live turn's two pills, in three set-ups:
 //   none     the pills solid (sigma 0): the cost floor;
-//   zoned    the design: the pills in glass, ONE blur at the foot (rule 2);
-//   all      both pills blurring: what rule 2 avoids.
+//   zoned    the pills in glass, sharing the foot's zone (rule 2);
+//   all      both pills in glass, each of no zone.
+// solido-1459 (the owner: solid surfaces like the official app, the same on
+// every phone): the glass no longer blurs, so no set-up pushes a backdrop
+// layer; zoned and all paint the same solid veil.
 // Each frame a token is appended to the reply and the list scrolls a step,
 // as while streaming; the whole screen is then rasterized (toImage) and
 // timed. The numbers are printed as `[glass-cost]` lines for the report;
-// the test only asserts what the design promises: the zoned foot pushes one
-// backdrop layer, and costs no more than every surface blurring.
+// the test asserts that no set-up pushes a backdrop layer, and that the
+// zoned foot costs no more than every surface in glass.
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -178,14 +181,10 @@ void main() {
         'raster_p90_ms=${_p90(raster).toStringAsFixed(2)} '
         'pump_median_ms=${_median(pumps).toStringAsFixed(2)}',
       );
-      switch (foot) {
-        case _Foot.none:
-          expect(layers, 0);
-        case _Foot.zoned:
-          expect(layers, 1, reason: 'rule 2: one blur at the foot');
-        case _Foot.all:
-          expect(layers, 2);
-      }
+      // solido-1459: no blur in any set-up, the zoned foot and every
+      // surface in glass included.
+      expect(layers, 0, reason: '${foot.name}: no backdrop layer');
+      expect(find.byType(BackdropFilter), findsNothing);
     });
   }
 
@@ -202,8 +201,9 @@ void main() {
       'zoned_p90_ms=${zoned.p90.toStringAsFixed(2)} '
       'all_p90_ms=${all.p90.toStringAsFixed(2)}',
     );
-    // Rule 2's reason to be: one blur costs no more than three. A noisy
-    // machine gets a 15 % margin.
+    // Rule 2's reason to be: one blur costs no more than three. Since
+    // solido-1459 neither blurs and both paint the same solid veil, so they
+    // cost the same. A noisy machine gets a 15 % margin.
     expect(zoned.raster, lessThanOrEqualTo(all.raster * 1.15));
   });
 }

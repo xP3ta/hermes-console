@@ -1,0 +1,104 @@
+{
+  "method": "prs.files",
+  "request": {
+    "jsonrpc": "2.0",
+    "id": 81,
+    "method": "prs.files",
+    "params": {
+      "work": "wrk_Lg1nF1xAAAAAAAAAAAAAAA",
+      "source": "github",
+      "number": 37
+    }
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 81,
+    "result": {
+      "files": [
+        {
+          "path": "src/pago.js",
+          "old_path": null,
+          "kind": "update",
+          "additions": 12,
+          "deletions": 3,
+          "diff": true
+        },
+        {
+          "path": "test/pago.test.js",
+          "old_path": null,
+          "kind": "add",
+          "additions": 40,
+          "deletions": 0,
+          "diff": true
+        },
+        {
+          "path": "src/caja.js",
+          "old_path": "src/pago-viejo.js",
+          "kind": "rename",
+          "additions": 0,
+          "deletions": 0,
+          "diff": true
+        }
+      ],
+      "truncated": false
+    }
+  },
+  "examples": [
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 82,
+        "method": "prs.files",
+        "params": {
+          "folder": "/home/me/work/tienda",
+          "source": "github",
+          "number": 52
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 82,
+        "result": {
+          "files": [
+            {
+              "path": "assets/video.mp4",
+              "old_path": null,
+              "kind": "update",
+              "additions": 0,
+              "deletions": 0,
+              "diff": false
+            }
+          ],
+          "truncated": false
+        }
+      },
+      "note": "GitHub would not give the diff (too large): names and counts from `gh pr view --json files`, `diff: false` (no prs.diff for them)"
+    }
+  ],
+  "errors": [
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 83,
+        "method": "prs.files",
+        "params": {
+          "work": "wrk_SshB0xAAAAAAAAAAAAAAAA",
+          "source": "github",
+          "number": 3
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 83,
+        "error": {
+          "code": -32000,
+          "message": "this thread's folder has no GitHub or GitLab remote",
+          "data": {
+            "reason": "not_a_repo"
+          }
+        }
+      }
+    }
+  ],
+  "notes": "§10.22 (`pr_files`): any pull / merge request of the repository (not only the thread's branch), from the server's own `gh pr diff` / `glab mr diff` (fixed argv, 20 s, masked). `kind`: add | delete | rename | update; ≤ 300 files (`truncated`)."
+}

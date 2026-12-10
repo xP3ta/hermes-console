@@ -18,7 +18,8 @@ import '../design/modal.dart' show showHermesDialogRoute;
 /// The one create flow for a profile. Profiles and Bot Mode both open it:
 /// a bot is a profile, so there is one form (Desktop's "New Bot" dialog,
 /// with the Dashboard as fallback on Gateways without `profiles.create`).
-/// Returns the new profile name, or null when cancelled.
+/// Returns the new profile name, or null when cancelled. [onLegacyCreate]
+/// runs first when the profile was made through the Dashboard.
 Future<String?> openCreateProfile(
   BuildContext context, {
   required SavedConnection connection,
@@ -26,6 +27,7 @@ Future<String?> openCreateProfile(
   HermesDesktopBotCreationGateway? gateway,
   Future<List<ModelProvider>> Function(String profile)? modelOptionsLoader,
   String? initialCloneFrom,
+  VoidCallback? onLegacyCreate,
 }) => Navigator.of(context).push<String>(
   MaterialPageRoute(
     fullscreenDialog: true,
@@ -35,6 +37,7 @@ Future<String?> openCreateProfile(
       gateway: gateway,
       modelOptionsLoader: modelOptionsLoader,
       initialCloneFrom: initialCloneFrom,
+      onLegacyCreate: onLegacyCreate,
     ),
   ),
 );

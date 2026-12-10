@@ -606,9 +606,18 @@ void main() {
 
       await chat.loadMessages();
       expect(chat.assistantContent, contains('parcial Desktop'));
+      final resumesBeforeCut = fixture.resumedDurables.length;
       await fixture.dropViewers();
-      await _waitUntil(() => fixture.resumedDurables.isNotEmpty);
-      await _waitUntil(() => chat.desktopRuntimeSessionId == null);
+      // A legacy viewer follows the running turn again with one session.resume
+      // (read-only), and does not loop between losing and rejoining it.
+      await _waitUntil(
+        () =>
+            fixture.resumedDurables.length > resumesBeforeCut &&
+            chat.desktopRuntimeSessionId == 'runtime-shared',
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 1500));
+      expect(fixture.resumedDurables, hasLength(resumesBeforeCut + 1));
+      expect(chat.desktopRuntimeSessionId, 'runtime-shared');
 
       expect(
         chat.messages,

@@ -12,6 +12,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../services/screen_read_timing.dart';
 import '../../utils/responsive.dart';
 
 /// The workspace tabs, in v25's order: Terminal, Archivos, Git, Navegador.
@@ -384,8 +385,14 @@ class ChatWorkspaceController extends ChangeNotifier {
     if (tab != null) prefs.setString(tabKey(screen), tab.name);
   }
 
+  /// `[lecturas]`: what «Cambios» (the Git tab) reads once shown is its own.
+  static void _timeReads(ChatWorkspaceTab tab) {
+    if (tab == ChatWorkspaceTab.git) ScreenReadTiming.opened('cambios');
+  }
+
   /// Opens [tab] (or brings it to the front) and shows the workspace.
   void open(ChatWorkspaceTab tab) {
+    _timeReads(tab);
     if (!_tabs.contains(tab)) _tabs.add(tab);
     _closed.remove(tab);
     _active = tab;
@@ -402,6 +409,7 @@ class ChatWorkspaceController extends ChangeNotifier {
 
   void activate(ChatWorkspaceTab tab) {
     if (!_tabs.contains(tab) || _active == tab) return;
+    _timeReads(tab);
     _active = tab;
     _preferredTab = tab;
     _saveViews();

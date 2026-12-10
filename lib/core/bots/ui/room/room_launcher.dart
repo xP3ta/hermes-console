@@ -3,18 +3,22 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import '../../../models/attachment_draft.dart';
+import '../../../models/hosted_group_context.dart';
 import '../../../models/hosted_groups.dart';
 import '../../../services/chat_draft_store.dart';
 import '../../../services/app_lock_sensitive_read_fence.dart';
 import '../../../services/connection_manager.dart';
 import '../../../services/shared_gateway_pool.dart';
+import '../../../services/tui_gateway_client.dart' show TuiGatewayClient;
 import 'room_gateway.dart';
 import 'room_screen.dart';
+import 'room_thread_drafts.dart';
 
 /// [RoomGateway] over Mission Control's callbacks (pooled repository with
 /// the incremental `RoomLogCursor` + `driver_status`) plus the pooled
-/// gateway client for approve/retry.
-final class CallbackRoomGateway implements RoomGateway {
+/// gateway client for approve/retry and, when given, the team settings,
+/// Continue and Discard ([RoomTeamGateway]).
+final class CallbackRoomGateway implements RoomGateway, RoomTeamGateway {
   final Future<HostedGroupWorkspaceReadback> Function(HostedGroupRoom room)
   onRead;
   final Future<HostedGroupWorkspaceReadback> Function(
@@ -29,6 +33,20 @@ final class CallbackRoomGateway implements RoomGateway {
   onApprove;
   final Future<void> Function(String taskId)? onRetry;
 
+  /// `groups.state` with the team settings.
+  final Future<HostedGroupStateRead> Function()? onReadTeam;
+
+  /// `groups.context`.
+  final Future<HostedGroupStateRead> Function(RoomTeamEdit edit)? onSetTeam;
+
+  /// `groups.continue` of one discussion.
+  final Future<HostedGroupStateRead> Function(String discussionEventId)?
+  onContinue;
+
+  /// `groups.discard` of one exact attempt.
+  final Future<HostedGroupStateRead> Function(RoomDiscardAction attempt)?
+  onDiscard;
+
   const CallbackRoomGateway({
     required this.onRead,
     required this.onSend,
@@ -37,6 +55,10 @@ final class CallbackRoomGateway implements RoomGateway {
     required this.onDisband,
     this.onApprove,
     this.onRetry,
+    this.onReadTeam,
+    this.onSetTeam,
+    this.onContinue,
+    this.onDiscard,
   });
 
   @override
@@ -80,7 +102,63 @@ final class CallbackRoomGateway implements RoomGateway {
     if (retry == null) throw StateError('groups.retry unavailable');
     return retry(taskId);
   }
+
+  @override
+  Future<HostedGroupStateRead> readTeam(HostedGroupRoom room) {
+    final read = onReadTeam;
+    if (read == null) throw StateError('groups.state unavailable');
+    return read();
+  }
+
+  @override
+  Future<HostedGroupStateRead> setTeam(
+    HostedGroupRoom room, {
+    required String eventId,
+    required String purpose,
+    required String notes,
+    RoomRouting? routing,
+    String? leadMemberId,
+  }) {
+    final set = onSetTeam;
+    if (set == null) throw StateError('groups.context unavailable');
+    return set((
+      eventId: eventId,
+      purpose: purpose,
+      notes: notes,
+      routing: routing,
+      leadMemberId: leadMemberId,
+    ));
+  }
+
+  @override
+  Future<HostedGroupStateRead> continueDiscussion(
+    HostedGroupRoom room, {
+    required String discussionEventId,
+  }) {
+    final go = onContinue;
+    if (go == null) throw StateError('groups.continue unavailable');
+    return go(discussionEventId);
+  }
+
+  @override
+  Future<HostedGroupStateRead> discard(
+    HostedGroupRoom room, {
+    required RoomDiscardAction attempt,
+  }) {
+    final drop = onDiscard;
+    if (drop == null) throw StateError('groups.discard unavailable');
+    return drop(attempt);
+  }
 }
+
+/// One `groups.context` write as the room asks for it.
+typedef RoomTeamEdit = ({
+  String eventId,
+  String purpose,
+  String notes,
+  RoomRouting? routing,
+  String? leadMemberId,
+});
 
 /// [RoomFileStore] over Mission Control's callbacks (the pooled repository
 /// under the live capabilities).
@@ -153,6 +231,90 @@ Future<void> pooledRoomApprove(
   }
 }
 
+/// Runs [action] on the pooled Desktop socket for [connection] under a
+/// capability generation proven on that same client, as [pooledRoomApprove]
+/// does: the F1 wrappers then re-check the method and read `groups.state`
+/// back on the same lease.
+Future<T> _onPooledGroups<T>(
+  SavedConnection connection,
+  Future<T> Function(TuiGatewayClient client, int generation) action, {
+  SharedGatewayPool? pool,
+}) async {
+  final lease = (pool ?? SharedGatewayPool.instance).acquire(connection);
+  try {
+    final client = lease.client;
+    final proven = (await client.groupCapabilities()).generation;
+    return await action(client, proven);
+  } finally {
+    lease.release();
+  }
+}
+
+/// `groups.state` with the team settings, on the pooled socket.
+Future<HostedGroupStateRead> pooledRoomTeamRead(
+  SavedConnection connection, {
+  required String roomId,
+  SharedGatewayPool? pool,
+}) => _onPooledGroups(
+  connection,
+  (client, generation) =>
+      client.groupStateDetailed(roomId, generation: generation),
+  pool: pool,
+);
+
+/// `groups.context` on the pooled socket (ccode `client.ts::roomContext`).
+Future<HostedGroupStateRead> pooledRoomSetTeam(
+  SavedConnection connection, {
+  required String roomId,
+  required RoomTeamEdit edit,
+  SharedGatewayPool? pool,
+}) => _onPooledGroups(
+  connection,
+  (client, generation) => client.setGroupContext(
+    roomId: roomId,
+    eventId: edit.eventId,
+    purpose: edit.purpose,
+    notes: edit.notes,
+    routing: edit.routing,
+    leadMemberId: edit.leadMemberId,
+    generation: generation,
+  ),
+  pool: pool,
+);
+
+/// `groups.continue` on the pooled socket (ccode `client.ts::roomContinue`).
+Future<HostedGroupStateRead> pooledRoomContinue(
+  SavedConnection connection, {
+  required String roomId,
+  required String discussionEventId,
+  SharedGatewayPool? pool,
+}) => _onPooledGroups(
+  connection,
+  (client, generation) => client.continueGroupDiscussion(
+    roomId: roomId,
+    discussionEventId: discussionEventId,
+    generation: generation,
+  ),
+  pool: pool,
+);
+
+/// `groups.discard` of the exact attempt, on the pooled socket (ccode
+/// `client.ts::roomDiscard`).
+Future<HostedGroupStateRead> pooledRoomDiscard(
+  SavedConnection connection, {
+  required String roomId,
+  required RoomDiscardAction attempt,
+  SharedGatewayPool? pool,
+}) => _onPooledGroups(
+  connection,
+  (client, generation) => client.discardGroupTask(
+    roomId: roomId,
+    attempt: attempt,
+    generation: generation,
+  ),
+  pool: pool,
+);
+
 /// One member-prompt RPC (`room_member_prompts.dart`) on the pooled Desktop
 /// socket for [connection].
 Future<Map<String, dynamic>> pooledRoomPromptRequest(
@@ -171,7 +333,8 @@ Future<Map<String, dynamic>> pooledRoomPromptRequest(
 
 /// Room drafts in the encrypted `ChatDraftStore`, same key as before
 /// (`mob-room-<base64(authority, room)>`) so existing drafts survive.
-final class ChatDraftRoomStore implements RoomDraftStore, RoomOutboxStore {
+final class ChatDraftRoomStore
+    implements RoomDraftStore, RoomOutboxStore, RoomThreadDraftStore {
   final ChatDraftStore store;
   final String connectionId;
   final String profile;
@@ -231,6 +394,101 @@ final class ChatDraftRoomStore implements RoomDraftStore, RoomOutboxStore {
   @override
   Future<void> retire(List<AttachmentDraft> files) =>
       store.retireAttachments(files);
+
+  // ── Words parked per thread (ccode `roomLocal.ts` `threads`) ──────────
+  //
+  // `<room>.t` holds the room's own words while the box answers a thread;
+  // `<room>.t.<thread id>` the words of a thread the box is not in. Same
+  // encrypted store and `mob-room-` prefix: never listed as a conversation.
+
+  String _parkedId(String? threadId) =>
+      threadId == null ? '$sessionId.t' : '$sessionId.t.$threadId';
+
+  @override
+  Future<String> loadParked(String? threadId) async {
+    final ticket = store.captureDisclosure();
+    final draft = await store.load(
+      connectionId,
+      _parkedId(threadId),
+      profile: profile,
+    );
+    ticket.ensureCurrent();
+    return draft.text;
+  }
+
+  @override
+  Future<void> saveParked(String? threadId, String text) async {
+    if (text.trim().isEmpty) {
+      await store.clear(connectionId, _parkedId(threadId), profile: profile);
+      if (threadId != null) await _indexParked(threadId, keep: false);
+      return;
+    }
+    final saved = await store.save(
+      connectionId,
+      _parkedId(threadId),
+      text,
+      const [],
+      profile: profile,
+    );
+    if (!saved) throw const SensitiveReadUnavailable();
+    if (threadId != null) await _indexParked(threadId, keep: true);
+  }
+
+  /// At most this many threads of one room keep parked words (ccode
+  /// `roomLocal.ts` `MAX_ROOMS`: the least recently changed go first).
+  static const int maxParkedThreads = 64;
+
+  /// `<room>.t.idx`: the thread ids with parked words, least recently
+  /// changed first. A thread past [maxParkedThreads] loses its words.
+  String get _parkedIndexId => '$sessionId.t.idx';
+
+  Future<void> _indexParked(String threadId, {required bool keep}) async {
+    final ticket = store.captureDisclosure();
+    final raw = await store.load(
+      connectionId,
+      _parkedIndexId,
+      profile: profile,
+    );
+    ticket.ensureCurrent();
+    final ids = <String>[
+      for (final id in _decodeParkedIndex(raw.text))
+        if (id != threadId) id,
+    ];
+    if (keep) ids.add(threadId);
+    final dropped = ids.length > maxParkedThreads
+        ? ids.sublist(0, ids.length - maxParkedThreads)
+        : const <String>[];
+    ids.removeRange(0, dropped.length);
+    for (final id in dropped) {
+      await store.clear(connectionId, _parkedId(id), profile: profile);
+    }
+    if (ids.isEmpty) {
+      await store.clear(connectionId, _parkedIndexId, profile: profile);
+      return;
+    }
+    await store.save(
+      connectionId,
+      _parkedIndexId,
+      jsonEncode(ids),
+      const [],
+      profile: profile,
+    );
+  }
+
+  static List<String> _decodeParkedIndex(String text) {
+    if (text.trim().isEmpty) return const [];
+    try {
+      final decoded = jsonDecode(text);
+      return decoded is List
+          ? [
+              for (final id in decoded)
+                if (id is String && id.isNotEmpty) id,
+            ]
+          : const [];
+    } on FormatException {
+      return const [];
+    }
+  }
 
   // ── The room's durable outbox ────────────────────────────────────────
   //

@@ -11,7 +11,6 @@ import '../models/agent_task_list.dart';
 import '../models/subagent_activity.dart';
 import '../models/tool_label.dart';
 import '../models/tool_name.dart';
-import '../services/reasoning_disclosure_prefs.dart';
 import '../theme/app_theme.dart';
 import '../theme/hermes_tokens.dart';
 import '../theme/readable_ink.dart';
@@ -85,8 +84,8 @@ final class LiveTurnStatus {
           ? current
           : null,
       tasks: snapshot.showTasks ? snapshot.tasks : null,
-      // Design B: one card per delegated child in the live turn. Stale or
-      // unconfirmed rosters draw none (they never claim progress).
+      // L9 (T3): one card per delegated child under the live line. Stale
+      // or unconfirmed rosters draw none (they never claim progress).
       subagents: snapshot.subagentsStale ? const [] : snapshot.subagents,
     );
   }
@@ -143,7 +142,10 @@ final class LiveTurnStatus {
     subagents.length,
   );
 
-  static bool _sameSubagents(List<SubagentActivity> a, List<SubagentActivity> b) {
+  static bool _sameSubagents(
+    List<SubagentActivity> a,
+    List<SubagentActivity> b,
+  ) {
     if (identical(a, b)) return true;
     if (a.length != b.length) return false;
     for (var i = 0; i < a.length; i++) {
@@ -179,6 +181,8 @@ class LiveTurnScope extends InheritedWidget {
     this.inlineActivity = false,
     this.approvalTool,
     this.approvalChoice,
+    this.onOpenSubagent,
+    this.roster = const [],
     required super.child,
     super.key,
   });
@@ -192,6 +196,25 @@ class LiveTurnScope extends InheritedWidget {
   /// The clock the chat measures the turn with.
   final DateTime Function() clock;
 
+  /// Opens a delegated child from its card in the turn (L9), as its row in
+  /// the «Agentes» sheet does. Null: the cards are not tappable. Only its
+  /// presence notifies ([updateShouldNotify]): a new closure each build is
+  /// the same action, but gaining or losing it adds or drops the «›».
+  final void Function(SubagentActivity activity)? onOpenSubagent;
+
+  /// The chat's subagents as they are now, once its turn is over (L9): a
+  /// finished turn's cards under «Trabajó ›» follow a child that ends
+  /// later or keeps working in the background. Empty while a turn runs.
+  final List<SubagentActivity> roster;
+
+  /// [activity] as [roster] has it now, or itself.
+  SubagentActivity current(SubagentActivity activity) {
+    for (final now in roster) {
+      if (now.key == activity.key) return now;
+    }
+    return activity;
+  }
+
   static LiveTurnScope? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<LiveTurnScope>();
 
@@ -201,7 +224,9 @@ class LiveTurnScope extends InheritedWidget {
       oldWidget.compactSteps != compactSteps ||
       oldWidget.inlineActivity != inlineActivity ||
       oldWidget.approvalTool != approvalTool ||
-      oldWidget.approvalChoice != approvalChoice;
+      oldWidget.approvalChoice != approvalChoice ||
+      (oldWidget.onOpenSubagent == null) != (onOpenSubagent == null) ||
+      !LiveTurnStatus._sameSubagents(oldWidget.roster, roster);
 }
 
 /// The plan in flight of the live turn, for a turn that has nothing else to
@@ -994,8 +1019,9 @@ class TurnReasoningQuote extends StatelessWidget {
                 final int lines => _CappedThought(
                   follow: live,
                   maxHeight:
-                      MediaQuery.textScalerOf(context)
-                          .scale(TurnType.reasoning) *
+                      MediaQuery.textScalerOf(
+                        context,
+                      ).scale(TurnType.reasoning) *
                       lineHeight *
                       lines,
                   child: body,
@@ -1021,9 +1047,8 @@ class TurnReasoningQuote extends StatelessWidget {
 /// Like Hermes Desktop's `ThinkingDisclosure`
 /// (`apps/desktop/src/components/assistant-ui/thread/message-parts.tsx`,
 /// l.219-362): the labels of l.264-275, and what the reader opened stays
-/// open (`open = userOpen ?? showPreview`, l.256). The default is the
-/// local setting ([ReasoningDisclosurePrefs]): one line (the owner's default),
-/// or open at six lines while it thinks (Console before 1.4.0).
+/// open (`open = userOpen ?? showPreview`, l.256). It is born closed, one
+/// line, always: no setting (vivo-1458, el propietario: «como T3»).
 ///
 /// The same line serves the chat's trace and the activity view
 /// ([ReasoningPanel]).
@@ -1043,10 +1068,10 @@ class ThinkingLine extends StatefulWidget {
   final String text;
   final bool live;
 
-  /// A finished thought shown whole until the reader folds it: the reader
-  /// opened the turn it belongs to to read what happened (gint48: folded
-  /// again inside the opened turn, its text was out of the tree, so out of
-  /// reach of TalkBack and of a reader who had already asked to see it).
+  /// A finished thought shown whole until the reader folds it. Since
+  /// vivo-1458 (the owner: «como T3») no screen passes it: the thought is closed
+  /// until its line is tapped (its text out of the tree, so out of
+  /// TalkBack's reach, until opened).
   final bool initiallyOpen;
 
   /// When the thought began (live: the time counts up from it).
@@ -1074,19 +1099,10 @@ class ThinkingLine extends StatefulWidget {
 
 class _ThinkingLineState extends State<ThinkingLine> {
   /// 0: the line; 1: six lines; 2: the whole thought. Null until the
-  /// reader taps: then the setting decides.
+  /// reader taps: closed until then.
   int? _userLevel;
 
-  /// A thought shown open while live stays open once it is over: folding it
-  /// then would make the turn jump. Desktop's `sawLivePreview` latch
-  /// (`message-parts.tsx:242-255`): the folded setting outranks it.
-  bool _sawLive = false;
-
-  int _level(bool collapsedByDefault) {
-    if (widget.live && !collapsedByDefault) _sawLive = true;
-    final preview = !collapsedByDefault && (widget.live || _sawLive);
-    return _userLevel ?? (widget.initiallyOpen ? 2 : (preview ? 1 : 0));
-  }
+  int get _level => _userLevel ?? (widget.initiallyOpen ? 2 : 0);
 
   void _tap(int current) {
     HermesHaptics.selection();
@@ -1099,56 +1115,48 @@ class _ThinkingLineState extends State<ThinkingLine> {
   @override
   Widget build(BuildContext context) {
     if (TurnReasoningQuote._blank(widget.text)) return const SizedBox.shrink();
-    final prefs = ReasoningDisclosurePrefs.shared;
-    return ListenableBuilder(
-      listenable: prefs,
-      builder: (context, _) {
-        final level = _level(prefs.collapsedByDefault);
-        final reduceMotion =
-            MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-        final Widget? body = switch (level) {
-          1 => TurnReasoningQuote(
-            key: widget.bodyKey,
-            text: widget.text,
-            live: widget.live,
-            lines: ThinkingLine.previewLines,
+    final level = _level;
+    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final Widget? body = switch (level) {
+      1 => TurnReasoningQuote(
+        key: widget.bodyKey,
+        text: widget.text,
+        live: widget.live,
+        lines: ThinkingLine.previewLines,
+      ),
+      2 => TurnReasoningQuote(
+        key: widget.bodyKey,
+        text: widget.text,
+        live: widget.live,
+      ),
+      _ => null,
+    };
+    final opened = SizedBox(width: double.infinity, child: body);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _ThinkingLineRow(
+          live: widget.live,
+          expanded: level > 0,
+          text: widget.text,
+          startedAt: widget.startedAt,
+          duration: widget.duration,
+          clock: widget.clock,
+          timeLabel: widget.timeLabel,
+          onTap: () => _tap(level),
+        ),
+        // Opened by the reader: it unfolds downwards from its line.
+        if (reduceMotion)
+          opened
+        else
+          AnimatedSize(
+            duration: HermesMotion.base,
+            curve: HermesMotion.emphasized,
+            alignment: AlignmentDirectional.topStart,
+            child: opened,
           ),
-          2 => TurnReasoningQuote(
-            key: widget.bodyKey,
-            text: widget.text,
-            live: widget.live,
-          ),
-          _ => null,
-        };
-        final opened = SizedBox(width: double.infinity, child: body);
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _ThinkingLineRow(
-              live: widget.live,
-              expanded: level > 0,
-              text: widget.text,
-              startedAt: widget.startedAt,
-              duration: widget.duration,
-              clock: widget.clock,
-              timeLabel: widget.timeLabel,
-              snippet: widget.live && level == 0,
-              onTap: () => _tap(level),
-            ),
-            // Opened by the reader: it unfolds downwards from its line.
-            if (reduceMotion)
-              opened
-            else
-              AnimatedSize(
-                duration: HermesMotion.base,
-                curve: HermesMotion.emphasized,
-                alignment: AlignmentDirectional.topStart,
-                child: opened,
-              ),
-          ],
-        );
-      },
+      ],
     );
   }
 }
@@ -1163,7 +1171,6 @@ class _ThinkingLineRow extends StatelessWidget {
     required this.duration,
     required this.clock,
     required this.timeLabel,
-    required this.snippet,
     required this.onTap,
   });
 
@@ -1174,21 +1181,7 @@ class _ThinkingLineRow extends StatelessWidget {
   final Duration? duration;
   final DateTime Function()? clock;
   final String? timeLabel;
-  final bool snippet;
   final VoidCallback onTap;
-
-  /// The last sentence of the thought, as one plain line.
-  static String lastSentence(String text) {
-    final flat = plainPreview(text).replaceAll(RegExp(r'\s+'), ' ').trim();
-    final from = flat.length - 2;
-    if (from < 0) return flat;
-    var start = 0;
-    for (final mark in const ['. ', '? ', '! ', '… ', ': ']) {
-      final at = flat.lastIndexOf(mark, from);
-      if (at >= 0 && at + mark.length > start) start = at + mark.length;
-    }
-    return flat.substring(start);
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -1242,24 +1235,9 @@ class _ThinkingLineRow extends StatelessWidget {
             ),
           ),
           if (time != null) ...[Text(' · ', style: base), time],
-          if (snippet) ...[
-            Text(' · ', style: base),
-            // The last sentence gives way first: «Pensando… · 12 s» and the
-            // arrow always fit.
-            Expanded(
-              child: ExcludeSemantics(
-                child: Text(
-                  lastSentence(text),
-                  key: const ValueKey('turn-thought-snippet'),
-                  maxLines: 1,
-                  softWrap: false,
-                  overflow: TextOverflow.ellipsis,
-                  style: base,
-                ),
-              ),
-            ),
-          ] else
-            const Spacer(),
+          // Closed, the line is only «Pensando…» and its time (v37 A, v38,
+          // T3): no fragment of the thought until it is tapped (vivo-1458).
+          const Spacer(),
           const SizedBox(width: HermesSpace.x1),
           AnimatedRotation(
             turns: expanded ? 0.5 : 0,
@@ -1357,14 +1335,16 @@ final RegExp _toolWords = RegExp(r'[_\-]+');
 /// (`components/assistant-ui/tool/fallback-model/index.ts`: terminal, file,
 /// edit, files, search, globe, brain, eye, watch, question, file-media) in
 /// the app's icon set, the generic tool for anything else. A plugin's own
-/// memory tool (`omh_memory`) gets the memory brain too: Desktop knows only
+/// memory tool (`kit_memory`) gets the memory brain too: Desktop knows only
 /// its built-in `memory` by name.
 IconData turnToolIconFor(String tool) {
   final name = canonicalToolName(tool);
   if (isSkillActivityTool(name)) return HIcons.auto_awesome_rounded;
   final words = name.toLowerCase().split(_toolWords);
+  // A memory row has the live window's bookmark: the brain is thinking's
+  // (T3 thread-work-log.tsx:1105; ronda 1).
   if (isMemoryTool(name) || words.contains('memory')) {
-    return HIcons.psychology_outlined;
+    return HIcons.bookmark_border_rounded;
   }
   if (toolAppActionLabel(name) != null) return HIcons.extension_outlined;
   return switch (name) {
@@ -1372,11 +1352,14 @@ IconData turnToolIconFor(String tool) {
     'execute_code' ||
     'process_manage' ||
     'process' => HIcons.terminal_rounded,
-    'read_file' => HIcons.description_outlined,
+    // T3's icon per kind (threadActivity.ts:568, :586, :601; Android
+    // names in thread-work-log.tsx:393-428): a read is the eye.
+    'read_file' => HIcons.visibility_outlined,
     'edit_file' || 'patch' || 'write_file' => HIcons.edit_outlined,
     'list_files' => HIcons.folder_open_outlined,
+    // The web is the globe.
+    'web_search' => HIcons.public_rounded,
     'search_files' ||
-    'web_search' ||
     'session_search_recall' ||
     'session_search' ||
     'x_search' => HIcons.search_rounded,
@@ -1385,8 +1368,9 @@ IconData turnToolIconFor(String tool) {
     'image_generate' || 'browser_take_screenshot' => HIcons.image_outlined,
     'vision_analyze' => HIcons.visibility_outlined,
     'start_chat' => HIcons.chat_bubble_outline_rounded,
-    // A subagent is the app's agent everywhere (the island's card too).
-    'delegate_task' => HIcons.smart_toy_outlined,
+    // A subagent is T3's hammer; the symbol font has no «construction»,
+    // its hammer is «handyman».
+    'delegate_task' => HIcons.handyman_outlined,
     'todo' || 'todo_list' => HIcons.checklist_rounded,
     _ =>
       name.startsWith('browser_') || name.startsWith('web_')

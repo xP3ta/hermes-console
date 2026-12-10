@@ -94,9 +94,6 @@ void _size(WidgetTester tester, Size size) {
 Finder _tab(GestureDockTab tab) =>
     find.byKey(ValueKey('gesture-dock-tab-${tab.name}'));
 
-/// How much redder than grey a colour is.
-double _redness(ui.Color c) => (c.r - (c.g + c.b) / 2) * 255;
-
 Future<ui.Color> _pixel(WidgetTester tester, Offset at) async {
   final boundary = tester.renderObject<RenderRepaintBoundary>(
     find.byKey(_shot),
@@ -169,15 +166,17 @@ void main() {
         final colors = AppTheme.fromId(preset.id).hermes;
         final chrome = HermesChrome.of(colors);
         final active = find.byKey(const ValueKey('gesture-dock-active'));
-        // The active item is a glow from the bottom edge, not a flat fill:
-        // its ink is certified against the glow's strongest tint under the
-        // icon, so the sample (outside the icon) can only read better.
-        final glow =
-            (tester.widget<DecoratedBox>(active).decoration as BoxDecoration)
-                    .gradient!
-                as RadialGradient;
-        expect(glow.colors.first.a, closeTo(HermesGel.dockGlowAlpha, 1e-6));
-        expect(glow.colors.last.a, 0);
+        // L3 (solid): the active item is a flat accent pill at the alpha the
+        // glow had under the icon, never above the tint its ink is certified
+        // against, so the sample can only read as well or better.
+        final pill =
+            (tester.widget<DecoratedBox>(active).decoration as BoxDecoration);
+        expect(pill.gradient, isNull);
+        expect(pill.color!.a, closeTo(HermesGel.dockGlowMidAlpha, 1e-6));
+        expect(
+          pill.color!.a,
+          lessThanOrEqualTo(HermesGel.dockGlowCertified(chrome.dark)),
+        );
         final selection = colors.accent.withValues(
           alpha: HermesGel.dockGlowCertified(chrome.dark),
         );
@@ -271,7 +270,9 @@ void main() {
         final visual = resolveDockVisual(colors, style);
         expect(visual.blurSigma, inInclusiveRange(16, 20), reason: theme);
         expect(visual.background.a, inExclusiveRange(.4, .8), reason: theme);
-        expect(visual.shadows, isNotEmpty, reason: theme);
+        // L3 (solid): no shadow and no glow at the edge; the border cuts
+        // the bar out.
+        expect(visual.shadows, isEmpty, reason: theme);
       }
       // The veil is lighter than the surface it comes from (dark theme).
       final dark = AppTheme.fromId('classic-dark').hermes;
@@ -464,10 +465,13 @@ void main() {
           find.byKey(const ValueKey('gesture-dock-active')),
         );
         final decoration = active.decoration as BoxDecoration;
-        expect(decoration.color, isNull, reason: 'no solid background');
-        final glow = decoration.gradient! as RadialGradient;
-        expect(glow.center, Alignment.bottomCenter);
-        expect(glow.colors.first.a, closeTo(HermesGel.dockGlowAlpha, 1e-6));
+        // L3 (solid): a flat accent pill, no glow, at the alpha the glow had
+        // under the icon.
+        expect(decoration.gradient, isNull, reason: 'no halo');
+        expect(
+          decoration.color,
+          colors.accent.withValues(alpha: HermesGel.dockGlowMidAlpha),
+        );
         expect(
           find.descendant(
             of: _tab(GestureDockTab.search),
@@ -506,10 +510,14 @@ void main() {
         expect(menu.bottom, lessThan(plus.dy));
       });
 
-      testWidgets('what passes behind shows through the glass, and not '
-          'through the opaque dock', (tester) async {
+      // solido-1459: the dock is solid like the official app, the same on
+      // every phone. What passes behind shows through neither the default
+      // dock nor the opaque one: the same pixel over red and over blue.
+      testWidgets('what passes behind shows through neither the solid dock '
+          'nor the opaque one', (tester) async {
         _size(tester, const Size(360, 780));
         const red = Color(0xFFE53935);
+        const blue = Color(0xFF1E88E5);
         await tester.pumpWidget(_app(theme: theme, current: null, behind: red));
         await tester.pump();
         final pill = tester.getRect(
@@ -518,37 +526,42 @@ void main() {
         final context = tester.element(
           find.byKey(const ValueKey('gesture-dock-glass')),
         );
-        final material = HermesGlassStrip.of(context)!;
+        expect(HermesGlassStrip.of(context), isNull);
+        expect(tester.layers.whereType<BackdropFilterLayer>(), isEmpty);
         final colors = AppTheme.fromId(theme).hermes;
-        final ink = colors.textPrimary;
-        if (material.tone != null) {
-          expect(
-            material.tone!.worstRatio(ink, HermesChrome.of(colors)),
-            greaterThanOrEqualTo(4.5),
-            reason: 'the toned icon band keeps AA across its entire range',
-          );
-        } else {
-          for (final behind in [Colors.black, Colors.white]) {
-            expect(
-              ThemeContrast.ratio(
-                ink,
-                ThemeContrast.composite(material.veil, behind),
-              ),
-              greaterThanOrEqualTo(4.5),
-              reason: 'the actual icon band keeps AA on either extreme',
-            );
-          }
-        }
+        final visual = resolveDockVisual(colors, const DockStyle());
+        final surface = tester.widget<DecoratedBox>(
+          find.byKey(const ValueKey('gesture-dock-glass')),
+        );
+        final decoration = surface.decoration as BoxDecoration;
+        final fill = decoration.color!;
+        expect(fill.a, 1, reason: 'nothing sharp shows through');
+        expect(fill, Color.alphaBlend(visual.background, colors.background));
+        expect(decoration.border, Border.all(color: visual.border));
+        expect(
+          ThemeContrast.ratio(colors.textPrimary, fill),
+          greaterThanOrEqualTo(4.5),
+          reason: 'the icon band keeps AA on its solid fill',
+        );
         // Above the icons, inside the pill and its 1 dp line.
         final probe = Offset(pill.center.dx, pill.top + 5);
-        final glass = await _pixel(tester, probe);
+        final overRed = await _pixel(tester, probe);
+        await tester.pumpWidget(
+          _app(theme: theme, current: null, behind: blue),
+        );
+        await tester.pump();
+        final overBlue = await _pixel(tester, probe);
+        expect(overRed, overBlue, reason: 'the solid dock over red and blue');
         await _c.setOpaque(true);
         await tester.pump();
-        final solid = await _pixel(tester, probe);
+        final opaqueOverBlue = await _pixel(tester, probe);
+        await tester.pumpWidget(_app(theme: theme, current: null, behind: red));
+        await tester.pump();
+        final opaqueOverRed = await _pixel(tester, probe);
         expect(
-          _redness(glass),
-          greaterThan(_redness(solid) + 30),
-          reason: 'glass $glass, opaque $solid',
+          opaqueOverRed,
+          opaqueOverBlue,
+          reason: 'the opaque dock over red and blue',
         );
       });
 
@@ -567,20 +580,25 @@ void main() {
           await tester.pump();
           expect(tester.layers.whereType<BackdropFilterLayer>(), isEmpty);
           final colors = AppTheme.fromId(theme).hermes;
-          final chrome = HermesChrome.of(colors);
           final visual = resolveDockVisual(colors, const DockStyle());
-          final key = contrast ? 'gesture-dock-opaque' : 'gesture-dock-glass';
+          // r150-contraste (the owner): the same look on every phone. High
+          // contrast used to turn the dock opaque (`gesture-dock-opaque`,
+          // chrome.opaque); now it keeps the same band as without it. Only
+          // the user's «Editar dock › opaco» makes it opaque.
+          expect(
+            find.byKey(const ValueKey('gesture-dock-opaque')),
+            findsNothing,
+          );
           final fill =
-              (tester.widget<DecoratedBox>(find.byKey(ValueKey(key))).decoration
+              (tester
+                          .widget<DecoratedBox>(
+                            find.byKey(const ValueKey('gesture-dock-glass')),
+                          )
+                          .decoration
                       as BoxDecoration)
                   .color!;
           expect(fill.a, 1, reason: 'nothing sharp shows through');
-          expect(
-            fill,
-            contrast
-                ? chrome.opaque
-                : Color.alphaBlend(visual.background, colors.background),
-          );
+          expect(fill, Color.alphaBlend(visual.background, colors.background));
         });
       }
     });

@@ -15,11 +15,11 @@ import '../design/modal.dart'
 import '../models/activity_snapshot.dart';
 import '../models/agent_task_list.dart';
 import '../models/deferred_tool_call.dart';
+import '../models/subagent_activity.dart' show SubagentActivity;
 import '../models/tool_label.dart';
 import '../models/tool_output.dart';
 import '../services/approval_policy.dart';
 import '../services/command_risk.dart';
-import '../services/reasoning_disclosure_prefs.dart';
 import '../theme/app_theme.dart';
 import '../theme/component_profile.dart' show componentMinimumTapTarget;
 import '../theme/hermes_tokens.dart' show HermesSpace;
@@ -36,6 +36,8 @@ import 'chat/turn_activity_pill.dart';
 import 'chat/tool_steps_summary.dart';
 import 'chat/live_turn_window.dart';
 import 'chat/turn_step_cards.dart';
+import 'chat/turn_subagent_card.dart';
+import 'chat/turn_thought_row.dart';
 import 'chat_turn_activity.dart';
 import 'hermes_premium_ui.dart';
 import 'interactive_prompt_card.dart' show blockingRequestSurface;
@@ -555,8 +557,9 @@ class _OutputBlock extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).hermes;
     final trimmed = output.length > 2000
-        ? Strings.of(context)
-              .i18n131P6TruncatedOutput(output.substring(0, 2000))
+        ? Strings.of(
+            context,
+          ).i18n131P6TruncatedOutput(output.substring(0, 2000))
         : output;
     return Container(
       width: double.infinity,
@@ -1919,6 +1922,11 @@ class ThinkingTraceCard extends StatefulWidget {
   final Duration? duration;
   final int delegatedCount;
 
+  /// The delegated children of this finished turn (L9, as T3): their cards
+  /// go inside the folded «Trabajó ›». Empty while live: the live cards
+  /// read the scope.
+  final List<SubagentActivity> subagents;
+
   /// Sin [headerBuilder], el estado vivo del turno lo cuenta la pastilla de
   /// actividad: mientras [active] la tarjeta no pinta NADA (ni fila de estado
   /// ni shimmer) y solo aparece, plegada, cuando el turno termina.
@@ -1948,6 +1956,7 @@ class ThinkingTraceCard extends StatefulWidget {
     required this.active,
     this.headline = 'Pensando…',
     this.delegatedCount = 0,
+    this.subagents = const [],
     this.activeMood,
     this.waitingForUser = false,
     this.stopped = false,
@@ -2670,8 +2679,6 @@ class _ThinkingTraceCardState extends State<ThinkingTraceCard> {
               kind: TurnStepCardKind.thought,
               title: s.litThoughtRow,
               semanticsLabel: s.litThoughtRow,
-              initiallyOpen:
-                  !ReasoningDisclosurePrefs.shared.collapsedByDefault,
               running: true,
               text: event.preview,
               opened: TurnReasoningQuote(
@@ -2738,6 +2745,7 @@ class _ThinkingTraceCardState extends State<ThinkingTraceCard> {
                 ? null
                 : thinkingTime(s, took!),
             duration: took,
+            // Closed as T3 draws it (vivo-1458: always).
             opened: TurnReasoningQuote(text: text),
           ),
         );
@@ -2849,7 +2857,7 @@ class _ThinkingTraceCardState extends State<ThinkingTraceCard> {
             duration: entry.duration,
           ),
       ];
-      final words = current == null
+      final said = current == null
           ? (status.headline == s.chaPipelineStreaming
                 ? s.livePWriting
                 : status.headline ?? s.chaPipelineThinking)
@@ -2859,6 +2867,10 @@ class _ThinkingTraceCardState extends State<ThinkingTraceCard> {
               activityStepTitle(s, current),
               ?(current.commandLine ?? current.detail),
             ].join(' ');
+      // L9 (v61: the live line is never empty): a step with no name (the
+      // plugin sends `name:''` on some events) or a blank headline says
+      // «Trabajando», so no second line is drawn with only its icon.
+      final words = said.trim().isEmpty ? s.roomStateWorking : said;
       final activityLabel = widget.active
           ? status.noActivityHint
                 ? s.chaTurnStillWorking
@@ -2936,6 +2948,16 @@ class _ThinkingTraceCardState extends State<ThinkingTraceCard> {
             detailsOnly: true,
             showAttachments: false,
           ),
+          // L9 (T3): once the turn ends its subagents fold with the rest
+          // under «Trabajó ›», their time still. No «›»: the capsule's
+          // opener only opens children of its current list (another turn's
+          // child would open the whole list instead).
+          if (!widget.active && widget.subagents.isNotEmpty)
+            TurnSubagentCards(
+              subagents: [for (final a in widget.subagents) scope.current(a)],
+              clock: scope.clock,
+              ticking: false,
+            ),
           if (widget.active && status.tasks != null)
             TurnTasksLive(tasks: status.tasks!),
           if (!widget.active &&
@@ -2985,10 +3007,20 @@ class _ThinkingTraceCardState extends State<ThinkingTraceCard> {
           mainAxisSize: MainAxisSize.min,
           children: [
             // The delegated children and the task list live in the capsule
-            // above the composer; the turn keeps only its own steps.
+            // above the composer; the children also get their T3 cards
+            // below the live block (L9).
             // The approved live look: while the turn runs and the list is
             // closed, the last actions, the thought and the plan are there
             // without a tap; opening the card shows the whole list instead.
+            // L9 (T3): the turn's last thought as T3 folds it, one grey line
+            // that opens on a tap. The opened list keeps its own thoughts.
+            if (widget.active && !_inlineOpen)
+              if (_lastThought case final thought?)
+                TurnThoughtRow(
+                  id: thought.id,
+                  text: thought.preview,
+                  running: !thought.isDone && !thought.isFailed,
+                ),
             if (widget.active && !_inlineOpen)
               ..._liveBlock(
                 context,
@@ -2999,6 +3031,14 @@ class _ThinkingTraceCardState extends State<ThinkingTraceCard> {
                 tasks: null,
               ),
             TurnInlineDisclosure(open: _inlineOpen, child: details),
+            // L9 (T3): each delegated child of the live turn as its card
+            // under the live line. The capsule above the composer stays.
+            if (widget.active && status.subagents.isNotEmpty)
+              TurnSubagentCards(
+                subagents: status.subagents,
+                clock: scope.clock,
+                onOpen: scope.onOpenSubagent,
+              ),
             ...running,
             for (final entry in entries) ?entry.attachment,
           ],
@@ -3101,6 +3141,17 @@ class _ThinkingTraceCardState extends State<ThinkingTraceCard> {
     );
   }
 
+  /// The newest thought of the turn with words in it, for the T3 row.
+  ChatTraceEvent? get _lastThought {
+    for (final event in _turnEvents.reversed) {
+      if (event.kind == ChatTraceEventKind.reasoning &&
+          event.preview.trim().isNotEmpty) {
+        return event;
+      }
+    }
+    return null;
+  }
+
   /// A memory write as a step of the live window: its state is read there
   /// from [TurnStepCardEntry.memory] and `running`/`failed`.
   TurnStepCardEntry _liveMemoryEntry(
@@ -3125,21 +3176,15 @@ class _ThinkingTraceCardState extends State<ThinkingTraceCard> {
   }
 
   /// The live turn's block under its card (mock `turno3.html`): the window
-  /// of at most four actions with its connector, a fragment of the last
-  /// thought, and the plan.
+  /// of at most four actions with its connector, and the plan. The thought
+  /// stays in its closed row (vivo-1458: always closed, as T3).
   List<Widget> _liveBlock(
     BuildContext context, {
     required List<TurnStepCardEntry> tools,
     required AgentTaskList? tasks,
   }) {
-    final thought = _turnEvents
-        .where((event) => event.kind == ChatTraceEventKind.reasoning)
-        .lastOrNull
-        ?.preview;
     return [
       if (tools.isNotEmpty) LiveTurnWindow(steps: tools),
-      if (thought != null && thought.trim().isNotEmpty)
-        LiveReasoningSnippet(text: thought),
       if (tasks != null && tasks.isNotEmpty)
         Padding(
           padding: const EdgeInsets.only(top: HermesSpace.x2),
@@ -3202,14 +3247,14 @@ class _ThinkingTraceCardState extends State<ThinkingTraceCard> {
       for (final event in events.skip(hidden))
         if (event.kind == ChatTraceEventKind.reasoning) ...[
           // Mock 137 A: a finished thought is its line, «Pensamiento ·
-          // 12 s». The reader opened this turn to see it, so it shows
-          // whole under its line, which folds it.
+          // 12 s». Closed as T3 draws it until the line is tapped
+          // (thread-work-log.tsx:1041-1316; ronda 1 tramo 2; vivo-1458:
+          // always, no setting).
           if (event.preview.trim().isNotEmpty)
             ThinkingLine(
               key: ValueKey('thinking-trace-step-${event.id}'),
               text: event.preview,
               duration: event.duration,
-              initiallyOpen: true,
             ),
         ] else
           ..._toolRows(event, outputs: true),

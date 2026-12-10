@@ -1,0 +1,61 @@
+{
+  "method": "work.git",
+  "request": {
+    "jsonrpc": "2.0",
+    "id": 19,
+    "method": "work.git",
+    "params": {
+      "work": "wrk_SshW0rkAAAAAAAAAAAAAAA",
+      "op": "list",
+      "scope": "uncommitted"
+    }
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 19,
+    "result": {
+      "files": [
+        {
+          "path": "src/ajustes.js",
+          "added": 3,
+          "removed": 2,
+          "status": "M",
+          "staged": false
+        },
+        {
+          "path": "src/sesion.js",
+          "added": 28,
+          "removed": 4,
+          "status": "M",
+          "staged": false
+        }
+      ],
+      "base": null
+    }
+  },
+  "errors": [
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 20,
+        "method": "work.git",
+        "params": {
+          "work": "wrk_Lg1nF1xAAAAAAAAAAAAAAA",
+          "op": "list"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 20,
+        "error": {
+          "code": -32000,
+          "message": "local works use Hermes /api/git/*",
+          "data": {
+            "reason": "unsupported_on_host"
+          }
+        }
+      }
+    }
+  ],
+  "notes": "Only for host.kind 'ssh'. Response shapes are those of Hermes' /api/git/review/* routes (hermes_cli/web_git.py); the client parses them with its existing git models."
+}

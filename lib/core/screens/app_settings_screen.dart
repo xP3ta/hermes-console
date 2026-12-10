@@ -1,24 +1,21 @@
+import '../services/screen_read_timing.dart';
 import 'package:hermes_android/core/design/hicons.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 
 import '../../l10n/app_localizations.dart';
-import '../../main.dart' show HermesAppState;
+import '../console_agents/ui/agents_settings_screen.dart';
 import '../services/connection_manager.dart';
 import '../services/ssh_profile_presence.dart';
-import '../services/tui_gateway_client.dart';
 import '../settings/settings_deep_link.dart';
 import '../settings/settings_sections.dart';
 import '../utils/responsive.dart';
 import '../theme/app_theme.dart';
-import '../widgets/owned_resource_host.dart';
 import 'about_screen.dart';
 import 'activity_screen.dart';
-import 'cache_settings_screen.dart';
-import 'companion/mascotas_screen.dart';
-import 'extensions_center_screen.dart';
 import 'gateway_manager_screen.dart';
+import 'guided_tours_screen.dart';
 import 'models_screen.dart';
 import 'nous_account_screen.dart';
 import 'notification_settings_screen.dart';
@@ -33,11 +30,13 @@ import 'tools_hub_screen.dart';
 /// memory, keys…) is in that bot's profile (`ProfileHubScreen`), not here.
 ///
 /// It is the landing page of the dock's gear. Every row opens ITS screen with
-/// only its own settings: Seguridad, Chat, Aspecto, Datos and Mantenimiento
-/// are [SettingsSectionScreen]s (the same cards the full list shows for that
-/// section, built once). [SettingsScreen] stays as the engine behind them
-/// (its rows, the deep links) but has no row of its own here: every setting
-/// is on the screen of its part, two taps from this page at most.
+/// only its own settings, and no two rows open the same screen: Seguridad,
+/// Chat, Datos and Mantenimiento are [SettingsSectionScreen]s (the same cards
+/// the full list shows for that section, built once); Aspecto is its one
+/// screen ([LookFeelScreen]) with every control of the look once (L7).
+/// [SettingsScreen] stays as the engine behind them (its rows, the deep
+/// links) but has no row of its own here: every setting is on the screen of
+/// its part, two taps from this page at most.
 ///
 /// A request for a part of Settings ([SettingsDeepLink.request]) while this
 /// screen is the one in front opens that part's screen. In a wide window
@@ -67,6 +66,9 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
   @override
   void initState() {
     super.initState();
+    // `[lecturas]`: every way in (menu, Home cards, dock, notifications,
+    // a restored tab) starts this screen's load; the menu's mark is reused.
+    ScreenReadTiming.opened('settings', owner: this);
     SettingsDeepLink.pending.addListener(_onDeepLink);
     WidgetsBinding.instance.addPostFrameCallback((_) => _onDeepLink());
   }
@@ -197,7 +199,6 @@ const Map<String, SettingsSection> appSettingsRowSections = {
   'security': SettingsSection.security,
   'data': SettingsSection.data,
   'chat': SettingsSection.chat,
-  'appearance-more': SettingsSection.appearance,
   'maintenance': SettingsSection.system,
 };
 
@@ -237,12 +238,14 @@ List<HermesToolDestination> buildAppSettingsDestinations({
     required IconData icon,
     required SettingsSection section,
     String? subtitle,
+    List<String> searchTerms = const [],
   }) => HermesToolDestination(
     id: id,
     group: group,
     icon: icon,
     label: settingsSectionScreenTitle(strings, section),
     subtitle: subtitle,
+    searchTerms: searchTerms,
     enabled: enabled(),
     disabledReason: disabledReason(),
     builder: (_) => settingsSectionScreen(
@@ -252,13 +255,10 @@ List<HermesToolDestination> buildAppSettingsDestinations({
     ),
   );
 
-  final appState = context.findAncestorStateOfType<HermesAppState>();
-  final coldStart = appState?.activeChats.coldStartStore;
-  final cacheSettings = coldStart?.settings;
-
   final groupConnection = strings.navGroupConnection;
   final groupSecurity = strings.navGroupSecurityData;
   final groupLook = strings.navGroupLook;
+  final groupChatVoice = strings.navGroupChatVoice;
   final groupAlerts = strings.navGroupAlerts;
   final groupServer = strings.navGroupServer;
   final groupHelp = strings.navGroupHelp;
@@ -287,72 +287,59 @@ List<HermesToolDestination> buildAppSettingsDestinations({
       icon: HIcons.shield_outlined,
       section: SettingsSection.security,
     ),
-    HermesToolDestination(
-      id: 'cache',
-      group: groupSecurity,
-      icon: HIcons.storage_rounded,
-      label: strings.cacheTitle,
-      enabled: enabled(),
-      disabledReason: disabledReason(),
-      // Its own page when the app has the cache store; otherwise the screen
-      // of the Data section, which holds what is left of it.
-      builder: (_) => cacheSettings == null || coldStart == null
-          ? settingsSectionScreen(
-              section: SettingsSection.data,
-              connection: conn!,
-              connManager: connManager,
-            )
-          : CacheSettingsScreen(store: coldStart, settings: cacheSettings),
-    ),
+    // Caché is a row of Datos (`settings-cache`), not a row of its own here:
+    // without the cache store this row opened Datos itself, twice the same
+    // screen (L7).
     settingsSection(
       id: 'data',
       group: groupSecurity,
       icon: HIcons.settings_backup_restore_rounded,
       section: SettingsSection.data,
+      searchTerms: [strings.cacheTitle],
     ),
+    // One row, one screen: themes, font, wallpaper, dock, pets and
+    // characters, haptics… each control once (L7). Before there were four
+    // rows here (Look & Feel, Mascotas y personajes, Chat and «Aspecto, dock
+    // e idioma») and two of them held the same controls.
     HermesToolDestination(
       id: 'appearance',
       group: groupLook,
       icon: HIcons.palette_outlined,
       label: strings.lflTitle,
+      subtitle: strings.lflEntrySubtitle,
+      // What had rows of its own and lives in Aspecto now.
+      searchTerms: [
+        strings.themesTitle,
+        strings.lflFont,
+        strings.cwpTitle,
+        strings.dockSettingsTitle,
+        strings.petScreenTitle,
+        strings.charactersTitle,
+        strings.lflHapticsTitle,
+        strings.setLanguage,
+        strings.setHeaderTitle,
+      ],
       enabled: enabled(),
       disabledReason: disabledReason(),
-      builder: (_) => const LookFeelScreen(),
+      builder: (_) => settingsSectionScreen(
+        section: SettingsSection.appearance,
+        connection: conn!,
+        connManager: connManager,
+      ),
     ),
-    HermesToolDestination(
-      id: 'mascotas',
-      group: groupLook,
-      icon: HIcons.pets_outlined,
-      label: strings.navCharactersPets,
-      enabled: enabled(),
-      disabledReason: disabledReason(),
-      builder: (_) => const MascotasScreen(),
-    ),
+    // How a chat behaves and how it is spoken and heard: neither the look
+    // of the app nor its alerts, where they were.
     settingsSection(
       id: 'chat',
-      group: groupLook,
+      group: groupChatVoice,
       icon: HIcons.chat_bubble_outline_rounded,
       section: SettingsSection.chat,
+      // Rows of Chat a search should reach by their own name (PR #243, #244).
+      searchTerms: [strings.linkOpenOutsideTitle, strings.slSwipeArchiveTitle],
     ),
-    settingsSection(
-      id: 'appearance-more',
-      group: groupLook,
-      icon: HIcons.tune_rounded,
-      section: SettingsSection.appearance,
-    ),
-    HermesToolDestination(
-      id: 'notifications',
-      group: groupAlerts,
-      icon: HIcons.notifications_outlined,
-      label: strings.notifTitle,
-      subtitle: strings.navAlertsSub,
-      builder: (_) => const NotificationSettingsScreen(),
-    ),
-    // Voice (dictation and reading replies): it had its row only in the full
-    // list, so it is here, with the alerts, now that the list has no row.
     HermesToolDestination(
       id: 'voice-app',
-      group: groupAlerts,
+      group: groupChatVoice,
       icon: HIcons.record_voice_over_outlined,
       label: settingsSectionScreenTitle(strings, SettingsSection.voice),
       subtitle: strings.setVoice,
@@ -363,6 +350,14 @@ List<HermesToolDestination> buildAppSettingsDestinations({
         connection: conn!,
         connManager: connManager,
       ),
+    ),
+    HermesToolDestination(
+      id: 'notifications',
+      group: groupAlerts,
+      icon: HIcons.notifications_outlined,
+      label: strings.notifTitle,
+      subtitle: strings.navAlertsSub,
+      builder: (_) => const NotificationSettingsScreen(),
     ),
     HermesToolDestination(
       id: 'models',
@@ -394,26 +389,17 @@ List<HermesToolDestination> buildAppSettingsDestinations({
       builder: (_) =>
           ProfilesScreen(connection: conn!, connManager: connManager),
     ),
-    // The server-wide extensions centre: unreachable from a profile's own
-    // Capabilities page (that one is scoped to the profile), so it is here.
+    // The server's coding agents (Claude, Codex…): switched on and
+    // configured here, without a terminal.
     HermesToolDestination(
-      id: 'extensions',
+      id: 'agents',
       group: groupServer,
-      icon: HIcons.extension_outlined,
-      label: strings.drawerExtensions,
+      icon: HIcons.smart_toy_outlined,
+      label: strings.agtTitle,
+      subtitle: strings.agtSubtitle,
       enabled: enabled(),
       disabledReason: disabledReason(),
-      builder: (_) {
-        final active = conn!;
-        return OwnedResourceHost<TuiGatewayClient>(
-          create: () => TuiGatewayClient(active),
-          release: (gateway) => gateway.close(),
-          builder: (_, gateway) => ExtensionsCenterScreen(
-            gateway: gateway,
-            readOnly: active.readOnly,
-          ),
-        );
-      },
+      builder: (_) => AgentsSettingsScreen(connection: conn!),
     ),
     HermesToolDestination(
       id: 'logs',
@@ -429,6 +415,18 @@ List<HermesToolDestination> buildAppSettingsDestinations({
       group: groupServer,
       icon: HIcons.build_outlined,
       section: SettingsSection.system,
+    ),
+    // The guided tours teach the app: help, not its look (it was in Aspecto).
+    HermesToolDestination(
+      id: 'tour',
+      group: groupHelp,
+      icon: HIcons.tour_outlined,
+      label: strings.gt1215SettingsTitle,
+      subtitle: strings.gt1215SettingsSubtitle,
+      enabled: enabled(),
+      disabledReason: disabledReason(),
+      builder: (_) =>
+          GuidedToursScreen(connection: conn!, connManager: connManager),
     ),
     HermesToolDestination(
       id: 'about',

@@ -2,6 +2,7 @@
 // `dispatchNativeNotification` (apps/desktop/src/store/native-notifications.ts).
 // No producer, no transport: whatever detects a signal calls `deliver`.
 import 'notification_service.dart';
+import 'followed_reply.dart';
 
 enum SessionAttentionKind { approval, input, turnDone, turnError }
 
@@ -18,6 +19,9 @@ class SessionAttentionSignal {
     this.question = '',
     this.endedAtMs,
     this.backgroundCheck = false,
+    this.turn,
+    this.notifyOnFinish = true,
+    this.surface = NotificationChatSurface.normal,
   });
 
   final SessionAttentionKind kind;
@@ -40,6 +44,12 @@ class SessionAttentionSignal {
   /// its row was still in the tray (the chat's own socket, still alive, may
   /// have ended it and told it already).
   final bool backgroundCheck;
+  final ReplyNoticeTurn? turn;
+  final bool notifyOnFinish;
+
+  /// The chat's surface: only Bot Chat hides a reply by the server's full
+  /// silence rules.
+  final NotificationChatSurface surface;
 }
 
 abstract interface class SessionAttentionSink {
@@ -63,14 +73,16 @@ class NotificationSessionAttentionSink implements SessionAttentionSink {
     final ending =
         s.kind == SessionAttentionKind.turnDone ||
         s.kind == SessionAttentionKind.turnError;
-    // Read before the row goes: the check only tells a turn whose row it saw.
-    final rowShown = ending && _notifications.liveTurnShown(id);
     if (ending) {
       // The turn is over: its live row («Pensando…») goes, even when the
       // chat's own socket, cut in the background, never said so.
-      await _notifications.liveTurnEnded(id, endedAtMs: s.endedAtMs);
+      final withdrawn = await _notifications.liveTurnEnded(
+        id,
+        endedAtMs: s.endedAtMs,
+        expectedTurn: s.turn,
+      );
+      if (s.backgroundCheck && (!withdrawn || !s.notifyOnFinish)) return;
     }
-    if (ending && s.backgroundCheck && !rowShown) return;
     await switch (s.kind) {
       SessionAttentionKind.approval => _notifications.approvalPending(
         tool: s.tool.isEmpty ? title : s.tool,
@@ -93,18 +105,22 @@ class NotificationSessionAttentionSink implements SessionAttentionSink {
         answerable: false,
       ),
       SessionAttentionKind.turnDone when s.backgroundCheck =>
-        _notifications.liveTurnFinished(
+        _notifications.turnReplyReady(
+          turn: s.turn,
+          backgroundCheck: true,
           connId: s.connId,
           profile: profile,
           sessionId: id,
-          title: s.title,
+          session: s.title,
           preview: s.preview,
+          surface: s.surface,
         ),
       SessionAttentionKind.turnDone => _notifications.replyReady(
         preview: s.preview,
         session: title,
         connId: s.connId,
         sessionId: id,
+        surface: s.surface,
         profile: profile,
       ),
       SessionAttentionKind.turnError => _notifications.replyFailed(

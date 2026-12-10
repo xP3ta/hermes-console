@@ -21,7 +21,6 @@ import 'package:hermes_android/core/services/approval_policy.dart';
 import 'package:hermes_android/core/services/connection_manager.dart';
 import 'package:hermes_android/core/services/font_size_service.dart';
 import 'package:hermes_android/core/services/notifications/notification_service.dart';
-import 'package:hermes_android/core/services/pinned_prompt_prefs.dart';
 import 'package:hermes_android/core/services/secure_storage.dart';
 import 'package:hermes_android/core/services/session_reconciler.dart'
     show assistantActivityTraceKey;
@@ -252,8 +251,6 @@ void main() {
     addTearDown(tester.platformDispatcher.clearLocalesTestValue);
     SharedPreferences.setMockInitialValues({'onboarding_done': true});
     final prefs = await SharedPreferences.getInstance();
-    await PinnedPromptPrefs.load(prefs);
-    addTearDown(() => PinnedPromptPrefs.debugUse(null));
     final connectionManager = await ConnectionManager.create(prefs);
     final secureStorage = SecureStorage();
     final activeChats = ActiveChatService();
@@ -346,9 +343,8 @@ void main() {
   final line = find.byKey(const ValueKey('chat-inline-activity-text'));
 
   int carried(WidgetTester tester) =>
-      (tester.state(
-            find.byType(ChatScreen),
-          ) as dynamic).debugTurnActivityCarried
+      (tester.state(find.byType(ChatScreen)) as dynamic)
+              .debugTurnActivityCarried
           as int;
 
   group('a finished answer keeps its «Trabajó · N pasos» line', () {

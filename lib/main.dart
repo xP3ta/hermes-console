@@ -9,6 +9,14 @@ import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'core/console_agents/console_agents_directory.dart';
+import 'core/console_agents/console_agents_hub.dart';
+import 'core/console_agents/ui/console_agents_entry.dart' show openServerAgents;
+import 'core/console_agents/ui/work/work_navigation.dart' show workRoute;
+import 'core/console_agents/ui/work/work_sent_attachments.dart';
+import 'core/console_agents/work_feed.dart';
+import 'core/console_agents/work_notices.dart';
+import 'core/console_agents/work_servers_watch.dart';
 import 'core/design/ambient_backdrop.dart';
 import 'core/guide/guide_layer.dart';
 import 'core/widgets/artifact_viewer/code_view_prefs.dart';
@@ -29,15 +37,18 @@ import 'core/characters/character_sync.dart';
 import 'core/services/bot_roster_store.dart';
 import 'core/characters/bot_motion.dart';
 import 'core/characters/character_library.dart';
+import 'core/services/git_turn_capture.dart';
 import 'core/services/release_log.dart';
 import 'core/services/local_transcript_store.dart';
 import 'core/widgets/workspace/profile_rail_chats.dart';
 import 'core/services/message_reaction_prefs.dart';
-import 'core/services/pinned_prompt_prefs.dart';
 import 'core/services/release_logging.dart';
 import 'core/services/subagent_group_visibility.dart';
+import 'core/services/chat_wallpaper_store.dart';
 import 'core/services/motion_prefs.dart';
-import 'core/services/reasoning_disclosure_prefs.dart';
+import 'core/services/chat_display_prefs.dart';
+import 'core/services/link_opening_prefs.dart';
+import 'core/services/session_swipe_prefs.dart';
 import 'core/services/retired_prefs.dart';
 import 'core/app_header_title.dart';
 import 'core/companion/data/companion_preferences.dart';
@@ -107,6 +118,7 @@ import 'core/home/launcher/launcher_widget_images.dart';
 import 'core/services/home_widget_publisher.dart';
 import 'core/services/notifications/background_listener.dart';
 import 'core/services/notifications/notification_payload_seal.dart';
+import 'core/services/notifications/work_need_notices.dart';
 import 'core/services/notifications/notification_service.dart';
 import 'core/services/notifications/rich_notifications.dart'
     show PlatformRichNotifications;
@@ -121,9 +133,11 @@ import 'core/services/platform/native_appearance.dart';
 import 'core/services/secure_storage.dart';
 import 'core/services/save_to_device.dart' show SavedDocument;
 import 'core/services/screen_security.dart';
+import 'core/services/screen_snapshots.dart';
 import 'core/services/session_archive.dart';
 import 'core/services/sftp_transfer_service.dart';
 import 'core/services/ssh_dashboard_tunnel.dart';
+import 'core/services/ssh_gateway_connector.dart';
 import 'core/services/traffic_counter.dart';
 import 'core/services/ssh_manager.dart';
 import 'core/services/ssh_tunnel_connector.dart';
@@ -163,12 +177,14 @@ import 'core/widgets/hermes_premium_ui.dart';
 import 'core/widgets/save_to_device_feedback.dart'
     show showSavedDocumentActions;
 import 'core/widgets/startup_handoff.dart';
+import 'core/widgets/themed_system_bars.dart';
 import 'core/services/notifications/ui_notification_actions.dart';
 import 'l10n/app_localizations.dart';
 import 'core/feedback/feedback_policy.dart';
 import 'core/feedback/haptics.dart';
 import 'core/services/drawer_swipe_prefs.dart';
 import 'core/navigation/unsaved_work_guard.dart';
+import 'core/whats_new/whats_new_gate.dart';
 
 /// Observador global de rutas. Lo usa [ChatScreen] (vía RouteAware) para saber
 /// cuándo su pantalla es la visible en pila y fijar/limpiar
@@ -330,6 +346,8 @@ void main() async {
   if (kVoiceRuntimeEnabled) {
     FlutterForegroundTask.initCommunicationPort();
   }
+  // New chats and the Conversations list ask the server for its agents.
+  ConsoleAgentsDirectory.instance = ConsoleAgentsDirectory();
   // Any throw while preparing the app (corrupt or unreadable secure storage,
   // Keystore unavailable before first unlock) shows a recoverable screen
   // instead of leaving the native splash up forever. Nothing is wiped.
@@ -345,13 +363,15 @@ Future<Widget> bootstrapHermesApp() async {
   await EmbedConsentStore.load(prefs);
   await MessageReactionPrefs.load(prefs);
   await CodeViewPrefs.load(prefs);
-  await PinnedPromptPrefs.load(prefs);
   await SubagentGroupVisibility.load(prefs);
-  await ReasoningDisclosurePrefs.load(prefs);
+  await ChatDisplayDefaults.load(prefs);
+  await LinkOpeningPrefs.load(prefs);
+  await SessionSwipePrefs.load(prefs);
   await MotionPrefs.load(prefs);
   await GlassLookPrefs.load(prefs);
   await HermesStylePrefs.load(prefs);
   await BotMotionPrefs.load(prefs);
+  await ChatWallpaperStore.load(prefs);
   await HapticPrefs.load(prefs);
   await DrawerSwipePrefs.load(prefs);
   await BotCharacterStore.load(prefs);
@@ -365,6 +385,8 @@ Future<Widget> bootstrapHermesApp() async {
   final cancelledTurnStore = CancelledTurnTombstoneStore.secure();
   final compressionRestoreStore = CompressionRestoreStore();
   final coldStartStore = ColdStartStore(settings: CacheSettings(prefs));
+  // Every screen keeps its last read in the same sealed store.
+  ScreenSnapshots.store = coldStartStore;
   ActiveChatService? coldStartOwner;
   // The tombstone store and the connection list touch disjoint keys; the
   // store is only consulted by ConnectionManager when a connection is
@@ -423,6 +445,8 @@ Future<Widget> bootstrapHermesApp() async {
   final approvalPolicy = ApprovalPolicyService(prefs);
   final fontSize = FontSizeService(prefs);
   final sshManager = SshManager(SecureStorage(), connManager);
+  SshGatewayConnector.current = SshGatewayConnector(sshManager, connManager)
+    ..start();
   // The Dashboard tunnels follow the active connection and the foreground;
   // nothing stays open while the app is in the background.
   final sshTunnels = SshDashboardTunnels(
@@ -445,6 +469,13 @@ Future<Widget> bootstrapHermesApp() async {
     // After the first frame, never before runApp: the clean up of share
     // copies and of 9708's downloads folder waits for nothing of the start.
     ..cleanUpAfter(WidgetsBinding.instance.waitUntilFirstFrameRasterized);
+  // Hilos' thumbnails an earlier run left: after the first frame too, not
+  // when the next image is sent (security review r2, R2-6).
+  unawaited(
+    WidgetsBinding.instance.waitUntilFirstFrameRasterized.then(
+      (_) => WorkSentAttachments.instance.sweep(),
+    ),
+  );
   final sshSessions = SshSessionService(sshManager);
   final activeChats = ActiveChatService(
     notifications: notifications,
@@ -468,6 +499,13 @@ Future<Widget> bootstrapHermesApp() async {
     StartupHandoff.precacheMark(),
     if (!appLock.locked.value) primeHomeRecents(connManager, coldStartStore),
   ]);
+  // «Último turno» (1.5.0 lane G): HEAD of a session's folder on each
+  // idle→busy edge the aggregate sees, after its journal is restored (the
+  // turns already running then are not captured mid-way). App lifetime.
+  startGitTurnCapture(
+    aggregate: activeChats.globalActivity,
+    connManager: connManager,
+  );
   return HermesApp(
     connManager: connManager,
     appLock: appLock,
@@ -484,9 +522,13 @@ Future<Widget> bootstrapHermesApp() async {
 }
 
 /// Decrypts the recents snapshot of the connection Home opens on, so its
-/// first frame paints them (see `ColdStartStore.peekRecents`). Bounded and
-/// never throws: a slow Keystore only means Home reads them a frame later.
-/// Callers skip it while App Lock is locked.
+/// first frame paints them (see `ColdStartStore.peekRecents`), and its Chats
+/// list, so Conversaciones opened right after launch paints it on its first
+/// frame too (`peekList`). Then, behind and awaited by nothing, every
+/// screen's last read of that connection and profile
+/// (`ColdStartStore.warmScreens`). Bounded and never throws: a slow Keystore
+/// only means those screens read them a frame later. Callers skip it while
+/// App Lock is locked.
 @visibleForTesting
 Future<void> primeHomeRecents(
   ConnectionManager connManager,
@@ -499,16 +541,20 @@ Future<void> primeHomeRecents(
       connections.where((c) => c.id == lastId).firstOrNull ??
       connections.firstOrNull;
   if (active == null) return;
+  final profile = connManager.activeProfileFor(active.id);
   try {
-    await store
-        .loadRecents(
-          connectionId: active.id,
-          profile: connManager.activeProfileFor(active.id),
-        )
-        .timeout(budget);
+    await Future.wait([
+      store.loadRecents(connectionId: active.id, profile: profile),
+      store.loadList(connectionId: active.id, profile: profile),
+    ]).timeout(budget);
   } catch (_) {
-    // Home falls back to its own asynchronous read.
+    // Home and the Chats list fall back to their own asynchronous read.
   }
+  unawaited(
+    store
+        .warmScreens(connectionId: active.id, profile: profile)
+        .then<void>((_) {}, onError: (Object _) {}),
+  );
 }
 
 /// Una opción del selector de estilo de fuente. `family` es null para la fuente
@@ -791,6 +837,9 @@ class HermesApp extends StatefulWidget {
 }
 
 class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
+  /// The app root whose handler is on `hermes/memory`.
+  static HermesAppState? _memoryChannelOwner;
+
   late final ValueNotifier<String> themeId;
   late final ThemeProfileStore themeProfileStore;
   late final ValueNotifier<ThemeProfileStoreSnapshot> themeProfiles;
@@ -865,6 +914,10 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
   StreamSubscription<NewSessionLaunchAction>? _newSessionLaunchSub;
   late final NewSessionLaunchCoordinator _newSessionLaunchCoordinator;
 
+  /// «Novedades de esta versión», una vez tras actualizar, en la primera
+  /// pantalla estable (después del primer frame y del destino de arranque).
+  late final WhatsNewLauncher _whatsNew;
+
   /// Única salida Flutter hacia el widget Glance. Las pantallas publican
   /// cambios semánticos sobre este snapshot; ninguna escribe preferencias
   /// nativas directamente.
@@ -883,6 +936,10 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
 
   /// Suscripción a los avisos in-app del NotificationService.
   StreamSubscription<InAppNotice>? _inAppSub;
+  StreamSubscription<String>? _inAppRetiredSub;
+
+  /// [InAppNotice.retireKey] of the banner on screen.
+  String? _inAppNoticeRetireKey;
 
   /// Un único aviso flotante a la vez. Sustituye al MaterialBanner pegado al
   /// borde superior y deja la pantalla actual visible y operable.
@@ -1676,6 +1733,19 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
       openSetup: _openWidgetSetup,
       openSession: _openWidgetSession,
     );
+    _whatsNew = WhatsNewLauncher(
+      prefs: widget.connManager.prefs,
+      // Leído antes de que la intro de una instalación nueva se dé por hecha.
+      upgraded: !_showOnboarding,
+      navigatorKey: _navigatorKey,
+      busy: () =>
+          !_firstFrameShown ||
+          _showOnboarding ||
+          widget.appLock.locked.value ||
+          widget.notifications.hasPendingOpen ||
+          _newSessionLaunchCoordinator.hasPending,
+      retryOn: widget.appLock.locked,
+    );
     widget.connManager.activeConnectionId.addListener(
       _onHomeWidgetConnectionChanged,
     );
@@ -1701,6 +1771,7 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
           // Pooled observers (Home, library, rooms, pet) are probed too, so a
           // half-open socket from the old network fails now, not in 45 s.
           unawaited(SharedGatewayPool.instance.probeAll(networkChanged: true));
+          unawaited(ConsoleAgentsHub.instance.probeAll(networkChanged: true));
         },
         onLost: () {
           GatewaySocketMeter.instance.recordNetworkLost();
@@ -1711,6 +1782,7 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
     // `didHaveMemoryPressure` no lleva nivel y también se dispara al pasar a
     // background: MainActivity reenvía onTrimMemory con su nivel para que la
     // voz solo evacúe modelos pesados ante presión real del sistema.
+    _memoryChannelOwner = this;
     const MethodChannel('hermes/memory').setMethodCallHandler((call) async {
       if (call.method == 'trimMemory') {
         final level = (call.arguments as Map?)?['level'];
@@ -1720,6 +1792,31 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
     });
     // Al pulsar una notificación del agente, navega a la sesión correcta.
     widget.notifications.onOpenSession = _openSessionFromNotification;
+    // «Te necesita» of Hilos, as the app reads it.
+    WorkFeed.onNeeds = (feed) {
+      final prefs = widget.connManager.prefs;
+      final watch = WorkNeedNotice.watchKey(feed.connection.id);
+      if (prefs.getBool(watch) != true) unawaited(prefs.setBool(watch, true));
+      unawaited(
+        widget.notifications.workNeeds(
+          connId: feed.connection.id,
+          needs: workNeedNotices(
+            feed.needs,
+            feed.agentLabel,
+            creatorOf: (work) => feed.work(work)?.createdBy.label,
+            titleOf: (work) => feed.work(work)?.title,
+          ),
+        ),
+      );
+    };
+    // «Te necesita» of every server while the app is in front, not only the
+    // one on screen (desktop review finding 5).
+    WorkServersWatch.instance?.dispose();
+    WorkServersWatch.instance = WorkServersWatch(
+      connections: widget.connManager.getConnections,
+      hub: () => ConsoleAgentsDirectory.instance?.effectiveHub,
+    )..sync();
+    widget.connManager.connectionsRevision.addListener(_syncWorkServers);
     // Approve / Deny / Stop / Reply tapped on rich notifications or Bot Mode
     // widgets (spec 070): same server calls as the in-app controls.
     if (Platform.isAndroid) {
@@ -1738,6 +1835,10 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
     }
     // Regla 2: avisos discretos de eventos en OTRO chat con la app delante.
     _inAppSub = widget.notifications.inAppNotices.listen(_showInAppNotice);
+    // A need answered or withdrawn takes its banner with it.
+    _inAppRetiredSub = widget.notifications.inAppRetired.listen((key) {
+      if (key == _inAppNoticeRetireKey) _dismissInAppNotice();
+    });
     // Presencia (006): saluda al abrir y reacciona a la actividad de chat.
     companionPresence.onEvent(PresenceEvent.appOpened);
     activeChats.activeIds.addListener(_onActiveChatsChanged);
@@ -1885,10 +1986,7 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
         SharedGatewayPool.instance.parkIdleLeased(
           canPark: ({required connectionId, required chatLane, profile}) =>
               !chatLane ||
-              widget.activeChats.chatSocketIdle(
-                connectionId,
-                profile ?? '',
-              ),
+              widget.activeChats.chatSocketIdle(connectionId, profile ?? ''),
         );
       }
     }
@@ -1910,8 +2008,7 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
       allTransportUp: () => allWorkingChatsConnected(chats),
       enabled: () => notifications.keepAliveWhileWorking,
       // Same rule as the background check: with App Lock nothing runs.
-      appLocked: () =>
-          liveTurnAppLocked(prefs) || widget.appLock.locked.value,
+      appLocked: () => liveTurnAppLocked(prefs) || widget.appLock.locked.value,
       notificationsAllowed: notifications.permissionGranted,
       copy: notifications.keepAliveNoticeCopy,
       onReleasedMidTurn: notifications.restartLiveTurnCheck,
@@ -1989,6 +2086,14 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
     }
     // Solo molestamos con notificaciones cuando la app no está en primer plano.
     widget.notifications.appInForeground = state == AppLifecycleState.resumed;
+    // Hilos of every server: followed live in front; in the background the
+    // background listening (if switched on) reads them instead.
+    if (state == AppLifecycleState.resumed) {
+      WorkServersWatch.instance?.resume();
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      WorkServersWatch.instance?.pause();
+    }
     TrafficCounter.instance.foreground = state == AppLifecycleState.resumed;
     unawaited(
       BackgroundListener.setUiForeground(state == AppLifecycleState.resumed),
@@ -2000,6 +2105,10 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
     GatewayReconnectBackoff.backgroundCadence =
         state != AppLifecycleState.resumed;
     if (state == AppLifecycleState.resumed) {
+      // Unpark chats and their sockets before network/pool wake, recovery, and
+      // staggered reconciliation run (HermesAppState observes lifecycle before
+      // individual ActiveChat instances — CHAT-01).
+      widget.activeChats.prepareForegroundResume();
       _networkAvailabilityListener?.resume();
       _gatewayIdleTimer?.cancel();
       _gatewayIdleTimer = null;
@@ -2018,6 +2127,7 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
       // background (up to 60 s) is forgotten once per holdoff so nobody
       // waits it out in the foreground.
       unawaited(SharedGatewayPool.instance.wakeAfterResume());
+      unawaited(ConsoleAgentsHub.instance.wakeAfterResume());
       widget.activeChats.requestImmediateTransportRecovery();
       widget.activeChats.reconcileAfterResume();
       _resumeHermesUpdates();
@@ -2057,6 +2167,8 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
       });
     }
   }
+
+  void _syncWorkServers() => WorkServersWatch.instance?.sync();
 
   void _syncBackgroundCronConnections() {
     unawaited(
@@ -2172,6 +2284,7 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
     _dismissInAppNotice();
     final dismissDelay = inAppNoticeAutoDismissDelay(notice.kind);
     _inAppNoticeKind = notice.kind;
+    _inAppNoticeRetireKey = notice.retireKey;
     final serial = ++_inAppNoticeSerial;
     _inAppNotice = notices.show(
       noticeKey: ValueKey(
@@ -2198,7 +2311,10 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
       duration: dismissDelay,
       onClosed: () {
         // Solo si sigue siendo el aviso vigente (uno nuevo ya pudo sustituirlo).
-        if (serial == _inAppNoticeSerial) _inAppNoticeKind = null;
+        if (serial == _inAppNoticeSerial) {
+          _inAppNoticeKind = null;
+          _inAppNoticeRetireKey = null;
+        }
       },
     );
   }
@@ -2207,6 +2323,7 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
     final handle = _inAppNotice;
     _inAppNotice = null;
     _inAppNoticeKind = null;
+    _inAppNoticeRetireKey = null;
     handle?.dismiss();
   }
 
@@ -2333,6 +2450,26 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
     }
 
     _appNavigationFence.begin(nav, intent: 'notification:${open.toPayload()}');
+
+    // A thread that waits for the owner, or an agent's conversation that
+    // belongs to none.
+    final workId = open.workId;
+    if (workId != null && workId.isNotEmpty) {
+      if (!NotificationService.threadOnTop(connection.id, workId)) {
+        nav.push(workRoute(connection, workId));
+      }
+      await WidgetsBinding.instance.endOfFrame;
+      return NavigationDeliveryOutcome.delivered;
+    }
+    if (open.agentSessionId != null) {
+      final context = nav.overlay?.context;
+      if (context == null || !context.mounted) {
+        return NavigationDeliveryOutcome.deferred;
+      }
+      unawaited(openServerAgents(context, connection));
+      await WidgetsBinding.instance.endOfFrame;
+      return NavigationDeliveryOutcome.delivered;
+    }
 
     final taskId = open.taskId;
     if (taskId != null && taskId.isNotEmpty) {
@@ -2538,11 +2675,25 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
   }
 
   Future<void> _completeApprovalOpenWhenUnlocked(NotificationOpen open) async {
-    while (mounted && widget.appLock.locked.value) {
-      await Future<void>.delayed(const Duration(milliseconds: 250));
-    }
+    await _whenUnlocked();
     if (!mounted) return;
     widget.notifications.completePendingOpen(open);
+  }
+
+  /// Completes when App Lock opens (at once if it is open): a listener, not
+  /// a poll that would wake every 250 ms while the app sits locked.
+  Future<void> _whenUnlocked() {
+    final locked = widget.appLock.locked;
+    if (!locked.value) return Future<void>.value();
+    final unlocked = Completer<void>();
+    void check() {
+      if (locked.value) return;
+      locked.removeListener(check);
+      if (!unlocked.isCompleted) unlocked.complete();
+    }
+
+    locked.addListener(check);
+    return unlocked.future;
   }
 
   /// Onboarding de primera ejecución (se muestra una sola vez).
@@ -2572,6 +2723,7 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
     _openCatalogLinks();
     unawaited(_openVoiceOwnerChatIfReady());
     unawaited(_startupDestinationRun = _openConfiguredStartupDestination());
+    _whatsNew.start(after: _startupDestinationRun);
     // Well after the launch work: older transcripts still in secure storage
     // move to their sealed files without waiting for their chats to open.
     _legacyTranscriptSweep = Timer(const Duration(seconds: 45), () {
@@ -2725,6 +2877,26 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
     );
   }
 
+  /// The row of [sessionId] in the Home recents or the Chats list saved for
+  /// this scope, read from memory only (`primeHomeRecents` decrypted them
+  /// before runApp); null when neither has it.
+  static Session? _rememberedRow(
+    ColdStartStore store, {
+    required String connectionId,
+    required String profile,
+    required String sessionId,
+  }) {
+    for (final rows in [
+      store.peekRecents(connectionId: connectionId, profile: profile),
+      store.peekList(connectionId: connectionId, profile: profile),
+    ]) {
+      for (final row in rows ?? const <Session>[]) {
+        if (row.identityIds.contains(sessionId)) return row;
+      }
+    }
+    return null;
+  }
+
   /// cs1215: like Desktop's remembered route, a cold start reopens the
   /// surface the user was on for the active connection. A notification,
   /// shortcut or deep link already in flight wins; App Lock defers it until
@@ -2812,15 +2984,25 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
     switch (route.kind) {
       case ColdStartRouteKind.chat:
         final profile = _sessionProfileOwner(target, owner: route.profile);
+        // The route keeps ids only: the title (and the preview it may come
+        // from) are those of the chat's row in the lists the bootstrap
+        // already decrypted, when it is there (the owner, 08-dic: the reopened
+        // chat's header said no title).
+        final saved = _rememberedRow(
+          store,
+          connectionId: target.id,
+          profile: route.profile,
+          sessionId: route.sessionId,
+        );
         final session = Session(
           id: route.sessionId,
-          title: '',
+          title: saved?.title ?? '',
           model: '',
           source: route.source,
           // A remembered chat always had a durable transcript.
           messageCount: 1,
           isActive: false,
-          preview: '',
+          preview: saved?.preview ?? '',
           startedAt: 0,
           profile: profile,
           isDefaultProfile: profile == 'default',
@@ -3167,6 +3349,7 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
     try {
       final links = AppLinks();
       final initial = await links.getInitialLink();
+      if (!mounted) return;
       if (initial != null) _handlePairingUri(initial);
       _linkSub = links.uriLinkStream.listen(_handlePairingUri, onError: (_) {});
     } catch (e) {
@@ -3413,7 +3596,14 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    // The handler holds this state (and its voice service): it goes with it,
+    // unless a newer app root already put its own.
+    if (identical(_memoryChannelOwner, this)) {
+      _memoryChannelOwner = null;
+      const MethodChannel('hermes/memory').setMethodCallHandler(null);
+    }
     _legacyTranscriptSweep?.cancel();
+    _whatsNew.dispose();
     WidgetsBinding.instance.removeObserver(this);
     unawaited(_networkAvailabilityListener?.dispose());
     widget.appLock.locked.removeListener(_releaseHomeOnUnlock);
@@ -3436,6 +3626,8 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
     widget.connManager.connectionsRevision.removeListener(
       _syncBackgroundCronConnections,
     );
+    widget.connManager.connectionsRevision.removeListener(_syncWorkServers);
+    WorkServersWatch.instance?.dispose();
     _shareSub?.cancel();
     unawaited(_shareInbox.dispose());
     widget.connManager.activeConnectionId.removeListener(
@@ -3455,6 +3647,8 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
     _newSessionLaunchSub?.cancel();
     unawaited(_newSessionLaunchInbox.dispose());
     _inAppSub?.cancel();
+    _inAppRetiredSub?.cancel();
+    WorkFeed.onNeeds = null;
     _dismissInAppNotice();
     activeChats.activeIds.removeListener(_onActiveChatsChanged);
     _mascot.dispose();
@@ -3573,72 +3767,77 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
                 // Chats, viewers, dialogs and sheets hide the floating
                 // mascot.
                 MascotRouteWatch.instance,
+                _whatsNew,
               ],
               // El gate orquesta una ruta de bloqueo sobre el Navigator raíz: cubre
               // también las rutas empujadas, sin Overlay casero.
-              builder: (context, navChild) => ListenableBuilder(
-                // Escala global de texto: reconstruye el MediaQuery raíz al cambiar
-                // el nivel, sin reiniciar la app. Envuelve también el AppLockGate
-                // para que la pantalla de bloqueo respete el tamaño elegido.
-                listenable: widget.fontSize,
-                // «Abrir el menú deslizando»: the screens with the menu read it
-                // through this scope, so a change in Settings reaches them at
-                // once, covered routes included.
-                builder: (context, _) => DrawerSwipeScope(
-                  notifier: DrawerSwipePrefs.shared,
-                  child: MediaQuery(
-                  data: MediaQuery.of(context).copyWith(
-                    // Composición, no reemplazo: si el usuario activó texto
-                    // grande en Ajustes del sistema (accesibilidad), esa
-                    // preferencia debe notarse aunque no toque el selector de
-                    // tamaño interno de la app. Multiplicar el factor del
-                    // sistema por el nuestro respeta ambos ajustes a la vez
-                    // (auditoría 2026-07-02, hallazgo C5b).
-                    textScaler: composeAppTextScaler(
-                      MediaQuery.of(context).textScaler,
-                      widget.fontSize.scale,
-                    ),
-                  ),
-                  child: WithForegroundTask(
-                    // Soft hand-off from the native splash: same background
-                    // and mark on the first frame, then the app (or the lock
-                    // screen) fades in. It starts with that frame and never
-                    // waits for data.
-                    child: StartupHandoff(
-                      background: NativeAppearance.splashBackground(
-                        activeTheme.brightness,
+              // #235: the system bars follow this theme on every route.
+              builder: (context, navChild) => ThemedSystemBars(
+                child: ListenableBuilder(
+                  // Escala global de texto: reconstruye el MediaQuery raíz al cambiar
+                  // el nivel, sin reiniciar la app. Envuelve también el AppLockGate
+                  // para que la pantalla de bloqueo respete el tamaño elegido.
+                  listenable: widget.fontSize,
+                  // «Abrir el menú deslizando»: the screens with the menu read it
+                  // through this scope, so a change in Settings reaches them at
+                  // once, covered routes included.
+                  builder: (context, _) => DrawerSwipeScope(
+                    notifier: DrawerSwipePrefs.shared,
+                    child: MediaQuery(
+                      data: MediaQuery.of(context).copyWith(
+                        // Composición, no reemplazo: si el usuario activó texto
+                        // grande en Ajustes del sistema (accesibilidad), esa
+                        // preferencia debe notarse aunque no toque el selector de
+                        // tamaño interno de la app. Multiplicar el factor del
+                        // sistema por el nuestro respeta ambos ajustes a la vez
+                        // (auditoría 2026-07-02, hallazgo C5b).
+                        textScaler: composeAppTextScaler(
+                          MediaQuery.of(context).textScaler,
+                          widget.fontSize.scale,
+                        ),
                       ),
-                      child: AppLockGate(
-                        lock: widget.appLock,
-                        navigatorKey: _navigatorKey,
-                        // Guided tours point at the real widgets of whatever
-                        // the navigator shows; never over the lock screen.
-                        child: GuideLayer(
-                          locked: widget.appLock.locked,
-                          // Every floating chat header draws its mascot with
-                          // the sprite engine.
-                          child: HeaderMascotScope(
-                            builder: buildHeaderMascot,
-                            // The active profile's pet, outside chats,
-                            // while "Presencia" is "En toda la app".
-                            child: MascotOverlayHost(
-                              pet: _mascot.pet,
-                              sources: _mascot.sources,
-                              actions: _mascotActions(),
-                              suspended: _showOnboarding || _homeHeldByLock,
-                              // Pages are transparent over the ambient light:
-                              // this one sits behind the whole navigator, so
-                              // a route that brings none of its own (the
-                              // lock, onboarding) is never a hole.
-                              child: HermesThemeRevealHost(
-                                child: GlassLookScope(
-                                  prefs: GlassLookPrefs.shared,
-                                  child: HermesStyleScope(
-                                    prefs: HermesStylePrefs.shared,
-                                    child: HermesAmbientBackdrop(
-                                      child: BotMotionScope(
-                                        child: HermesTapHaptics(
-                                          child: navChild!,
+                      child: WithForegroundTask(
+                        // Soft hand-off from the native splash: same background
+                        // and mark on the first frame, then the app (or the lock
+                        // screen) fades in. It starts with that frame and never
+                        // waits for data.
+                        child: StartupHandoff(
+                          background: NativeAppearance.splashBackground(
+                            activeTheme.brightness,
+                          ),
+                          child: AppLockGate(
+                            lock: widget.appLock,
+                            navigatorKey: _navigatorKey,
+                            // Guided tours point at the real widgets of whatever
+                            // the navigator shows; never over the lock screen.
+                            child: GuideLayer(
+                              locked: widget.appLock.locked,
+                              // Every floating chat header draws its mascot with
+                              // the sprite engine.
+                              child: HeaderMascotScope(
+                                builder: buildHeaderMascot,
+                                // The active profile's pet, outside chats,
+                                // while "Presencia" is "En toda la app".
+                                child: MascotOverlayHost(
+                                  pet: _mascot.pet,
+                                  sources: _mascot.sources,
+                                  actions: _mascotActions(),
+                                  suspended: _showOnboarding || _homeHeldByLock,
+                                  // Pages are transparent over the ambient light:
+                                  // this one sits behind the whole navigator, so
+                                  // a route that brings none of its own (the
+                                  // lock, onboarding) is never a hole.
+                                  child: HermesThemeRevealHost(
+                                    child: GlassLookScope(
+                                      prefs: GlassLookPrefs.shared,
+                                      child: HermesStyleScope(
+                                        prefs: HermesStylePrefs.shared,
+                                        child: HermesAmbientBackdrop(
+                                          child: BotMotionScope(
+                                            child: HermesTapHaptics(
+                                              child: navChild!,
+                                            ),
+                                          ),
                                         ),
                                       ),
                                     ),
@@ -3651,7 +3850,6 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
                       ),
                     ),
                   ),
-                ),
                 ),
               ),
               home: _showOnboarding

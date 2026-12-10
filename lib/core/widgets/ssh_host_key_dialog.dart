@@ -8,18 +8,50 @@ import '../design/modal.dart' show showHermesDialogRoute;
 
 /// Diálogo de verificación de host key (TOFU). Se muestra solo cuando el
 /// fingerprint es nuevo (primera conexión) o ha cambiado (posible MITM).
-/// Devuelve true si el usuario confía en la clave.
+/// Devuelve true si el usuario confía en la clave. Con [previousFingerprint]
+/// (un equipo de Hilos vuelto a comprobar, §10.27) enseña también la huella
+/// que tenía antes, para compararlas.
 Future<bool> showSshHostKeyDialog(
   BuildContext context,
-  SshHostKeyPrompt prompt,
-) async {
+  SshHostKeyPrompt prompt, {
+  String? previousFingerprint,
+}) async {
   final colors = Theme.of(context).hermes;
   final changed = prompt.changed;
   final tone = changed ? colors.error : colors.warning;
+  Widget fingerprintBox({
+    Key? key,
+    required String label,
+    required String fingerprint,
+    required Color border,
+    required Color ink,
+  }) => Container(
+    key: key,
+    width: double.infinity,
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(
+      color: colors.surfaceVariant,
+      borderRadius: BorderRadius.circular(10),
+      border: Border.all(color: border),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: TextStyle(fontSize: 11, color: colors.textTertiary)),
+        const SizedBox(height: 4),
+        SelectableText(
+          fingerprint,
+          style: TextStyle(fontSize: 12.5, fontFamily: 'monospace', color: ink),
+        ),
+      ],
+    ),
+  );
   final ok = await showHermesDialogRoute<bool>(
     context: context,
     barrierDismissible: false,
     builder: (ctx) => AlertDialog(
+      // Two fingerprints and large text do not fit a phone unscrolled.
+      scrollable: true,
       title: Row(
         children: [
           Icon(
@@ -52,33 +84,22 @@ Future<bool> showSshHostKeyDialog(
               color: colors.textSecondary,
             ),
           ),
+          if (previousFingerprint != null) ...[
+            const SizedBox(height: 14),
+            fingerprintBox(
+              key: const ValueKey('ssh-host-key-previous'),
+              label: Strings.of(ctx).hilHostPreviousFingerprint,
+              fingerprint: previousFingerprint,
+              border: colors.divider,
+              ink: colors.textSecondary,
+            ),
+          ],
           const SizedBox(height: 14),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: colors.surfaceVariant,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: tone.withValues(alpha: 0.4)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  Strings.of(ctx).i18n131P6Fingerprint(prompt.type),
-                  style: TextStyle(fontSize: 11, color: colors.textTertiary),
-                ),
-                const SizedBox(height: 4),
-                SelectableText(
-                  prompt.fingerprint,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontFamily: 'monospace',
-                    color: colors.textPrimary,
-                  ),
-                ),
-              ],
-            ),
+          fingerprintBox(
+            label: Strings.of(ctx).i18n131P6Fingerprint(prompt.type),
+            fingerprint: prompt.fingerprint,
+            border: tone.withValues(alpha: 0.4),
+            ink: colors.textPrimary,
           ),
           const SizedBox(height: 10),
           Text(

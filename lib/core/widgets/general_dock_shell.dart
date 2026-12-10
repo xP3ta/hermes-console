@@ -19,6 +19,7 @@ import 'dock.dart';
 import 'dock_shortcuts.dart';
 import 'dock_style.dart' show dockShowsBack;
 import 'dock_scroll_clearance.dart';
+import 'hermes_app_bar.dart' show HermesRailBesideMark;
 import '../navigation/unsaved_work_guard.dart';
 
 /// Envuelve el `body` de una pantalla de navegación del perfil "General"
@@ -391,21 +392,26 @@ class _AdaptiveDockBody extends StatelessWidget {
     // screens are centred at a readable width; a pane screen in an
     // expanded window lays out its own panes across the rest.
     final constrained = !(paneLayout && sizeClass == WindowSizeClass.expanded);
-    return MediaQuery.removePadding(
-      context: context,
-      removeLeft: true,
-      child: Padding(
-        padding: EdgeInsets.only(left: dockRailFootprint(context)),
-        child: constrained
-            ? Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(
-                    maxWidth: Responsive.maxContentWidth,
+    final footprint = dockRailFootprint(context);
+    // L2: tells the Scaffold's header that its card starts beside the rail.
+    return HermesRailBesideMark(
+      footprint: footprint,
+      child: MediaQuery.removePadding(
+        context: context,
+        removeLeft: true,
+        child: Padding(
+          padding: EdgeInsets.only(left: footprint),
+          child: constrained
+              ? Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      maxWidth: Responsive.maxContentWidth,
+                    ),
+                    child: body(0),
                   ),
-                  child: body(0),
-                ),
-              )
-            : body(0),
+                )
+              : body(0),
+        ),
       ),
     );
   }

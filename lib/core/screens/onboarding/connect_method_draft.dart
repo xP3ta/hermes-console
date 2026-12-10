@@ -44,6 +44,8 @@ class ConnectDraft {
   SshAuthMethod sshAuth = SshAuthMethod.password;
   bool remember = false;
   bool sshRemember = false;
+  bool sshGateway = false;
+  String? sshSavedLoginId;
 
   /// Turns the draft towards one door without touching what was typed.
   void orient(ConnectWay way) {

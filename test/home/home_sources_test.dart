@@ -284,6 +284,52 @@ void main() {
       expect(rooms.single.failed, ['radar', 'Astra']);
     });
 
+    test('a member whose turn waits on Discard needs the user; it is not '
+        'a failure (integration part 1)', () {
+      final base = _groups();
+      final groups = HostedGroupsSnapshot(
+        capabilities: base.capabilities,
+        rooms: base.rooms,
+        logs: base.logs,
+        driverStatuses: {
+          'room-devs': const RoomDriverStatus(
+            running: true,
+            working: false,
+            blocked: false,
+            pendingActions: [
+              RoomDiscardAction(
+                taskId: 't3',
+                memberId: 'member-radar',
+                executionGeneration: 4,
+              ),
+            ],
+          ),
+        },
+      );
+      final room = homeBoardRooms(
+        groups,
+        acksFor: (_) => const RoomAttentionAcks(seenSeq: 2),
+        attention: const AttentionSummary({
+          'room-devs': RoomAttention('room-devs', [
+            AttentionItem(
+              kind: AttentionKind.retry,
+              roomId: 'room-devs',
+              memberId: 'member-astra',
+              taskId: 't2',
+            ),
+            AttentionItem(
+              kind: AttentionKind.retry,
+              roomId: 'room-devs',
+              memberId: 'member-radar',
+              taskId: 't3',
+            ),
+          ]),
+        }),
+      ).single;
+      expect(room.failed, ['Astra']);
+      expect(room.discardPending, ['radar']);
+    });
+
     test('without attention a Sala has no replies and no failures', () {
       final room = homeBoardRooms(
         _groups(),

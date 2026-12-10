@@ -8,6 +8,7 @@ import '../theme/app_theme.dart';
 import 'form_page.dart';
 import 'hermes_ui.dart';
 import '../design/hermes_design.dart' show HermesOption, HermesSelectField;
+import '../design/tokens.dart' show HermesSpace;
 
 const List<String> webhookDeliveryOptions = [
   'log',
@@ -19,7 +20,17 @@ const List<String> webhookDeliveryOptions = [
 ];
 
 class WebhookDraftSurface extends StatefulWidget {
-  const WebhookDraftSurface({super.key});
+  const WebhookDraftSurface({
+    this.initial,
+    this.keepsSecret = false,
+    super.key,
+  });
+
+  /// Editing this webhook: its fields come filled in and its name is fixed.
+  final WebhookRoute? initial;
+
+  /// The edit keeps the secret (said under the title).
+  final bool keepsSecret;
 
   @override
   State<WebhookDraftSurface> createState() => _WebhookDraftSurfaceState();
@@ -36,9 +47,20 @@ class _WebhookDraftSurfaceState extends State<WebhookDraftSurface> {
   bool _deliverOnly = false;
   String? _formError;
 
+  bool get _editing => widget.initial != null;
+
   @override
   void initState() {
     super.initState();
+    if (widget.initial case final route?) {
+      _name.text = route.name;
+      _description.text = route.description;
+      _prompt.text = route.prompt;
+      _events.text = route.events.join(', ');
+      _skills.text = route.skills.join(', ');
+      _deliver = route.deliver;
+      _deliverOnly = route.deliverOnly && route.deliver != 'log';
+    }
     for (final controller in [_name, _description, _prompt, _events, _skills]) {
       controller.addListener(_changed);
     }
@@ -48,16 +70,26 @@ class _WebhookDraftSurfaceState extends State<WebhookDraftSurface> {
     if (mounted) setState(() {});
   }
 
-  bool get _dirty =>
-      [
-        _name,
-        _description,
-        _prompt,
-        _events,
-        _skills,
-      ].any((controller) => controller.text.trim().isNotEmpty) ||
-      _deliver != 'log' ||
-      _deliverOnly;
+  bool get _dirty {
+    final route = widget.initial;
+    if (route != null) {
+      return _description.text.trim() != route.description ||
+          _prompt.text.trim() != route.prompt.trim() ||
+          _commaSeparated(_events.text).join(',') != route.events.join(',') ||
+          _commaSeparated(_skills.text).join(',') != route.skills.join(',') ||
+          _deliver != route.deliver ||
+          _deliverOnly != route.deliverOnly;
+    }
+    return [
+          _name,
+          _description,
+          _prompt,
+          _events,
+          _skills,
+        ].any((controller) => controller.text.trim().isNotEmpty) ||
+        _deliver != 'log' ||
+        _deliverOnly;
+  }
 
   @override
   void dispose() {
@@ -102,20 +134,34 @@ class _WebhookDraftSurfaceState extends State<WebhookDraftSurface> {
     return Form(
       key: _formKey,
       child: HermesFormPage(
-        bodyKey: const ValueKey('webhook-create-surface'),
-        title: copy.webhookFormTitle,
-        submitLabel: copy.createWebhook,
+        bodyKey: ValueKey(
+          _editing ? 'webhook-edit-surface' : 'webhook-create-surface',
+        ),
+        title: _editing ? copy.webhookEditFormTitle : copy.webhookFormTitle,
+        submitLabel: _editing ? copy.saveChanges : copy.createWebhook,
         submitKey: const ValueKey('webhook-draft-submit'),
         onSubmit: _name.text.trim().isEmpty ? null : _submit,
         dirty: _dirty,
         children: [
+          if (_editing)
+            Padding(
+              padding: const EdgeInsets.only(bottom: HermesSpace.x2),
+              child: Text(
+                widget.keepsSecret ? copy.editKeepsSecret : copy.editNewSecret,
+                key: const ValueKey('webhook-edit-secret-note'),
+                style: TextStyle(color: colors.textSecondary),
+              ),
+            ),
           const SizedBox(height: 4),
           LayoutBuilder(
             builder: (context, constraints) {
               final name = TextFormField(
                 key: const ValueKey('webhook-draft-name'),
                 controller: _name,
-                autofocus: true,
+                // A webhook is its name: editing keeps it (the sender's URL).
+                readOnly: _editing,
+                enabled: !_editing,
+                autofocus: !_editing,
                 autocorrect: false,
                 enableSuggestions: false,
                 validator: (value) => value == null || value.trim().isEmpty

@@ -461,6 +461,10 @@ class HermesEmptyStateView extends StatelessWidget {
   final String? actionLabel;
   final VoidCallback? onAction;
 
+  /// The action is running: its button stays, disabled, instead of
+  /// going away.
+  final bool actionBusy;
+
   const HermesEmptyStateView({
     super.key,
     required this.icon,
@@ -468,6 +472,7 @@ class HermesEmptyStateView extends StatelessWidget {
     this.body,
     this.actionLabel,
     this.onAction,
+    this.actionBusy = false,
   });
 
   @override
@@ -496,10 +501,10 @@ class HermesEmptyStateView extends StatelessWidget {
               style: HermesType.text.copyWith(color: colors.textSecondary),
             ),
           ],
-          if (actionLabel != null && onAction != null) ...[
+          if (actionLabel != null && (onAction != null || actionBusy)) ...[
             const SizedBox(height: 18),
             FilledButton.icon(
-              onPressed: onAction,
+              onPressed: actionBusy ? null : onAction,
               icon: const Icon(HIcons.add_rounded, size: 18),
               label: Text(actionLabel!),
             ),

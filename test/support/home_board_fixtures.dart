@@ -317,6 +317,7 @@ HomeBoardData homeData({
   bool chatsLoaded = true,
   bool online = true,
   AccountUsageLimits? limits,
+  HomeThreads? threads,
 }) => HomeBoardData(
   now: homeFixtureNow,
   chats: chats,
@@ -335,6 +336,7 @@ HomeBoardData homeData({
   chatsLoaded: chatsLoaded,
   mainName: 'Hermes',
   server: HomeBoardServer(label: 'Hermes', online: online),
+  threads: threads,
 ).withGlance();
 
 /// What a widget asked the screen to do.

@@ -1,0 +1,101 @@
+{
+  "about": "Bot tools channel (§10.12, change 1.2.0-c1): body of POST /api/plugins/console-agents/v1/bot with Authorization: Bearer <bot secret>. One JSON object each way. Only these four ops (plus hello).",
+  "ops": [
+    "work_create",
+    "work_send",
+    "work_status",
+    "work_stop"
+  ],
+  "request": {
+    "op": "work_status",
+    "args": {
+      "work": "wrk_Lg1nF1xAAAAAAAAAAAAAAA"
+    },
+    "caller": {
+      "profile": "atlas",
+      "home": "/home/me/.hermes/profiles/atlas",
+      "session": "fb4d759a",
+      "session_key": "agent:atlas:local:dm:fb4d759a"
+    }
+  },
+  "response": {
+    "ok": true,
+    "works": [
+      {
+        "id": "wrk_Lg1nF1xAAAAAAAAAAAAAAA",
+        "title": "Arreglar el inicio de sesión",
+        "state": "running",
+        "attention": "approval",
+        "stage": "code",
+        "current": {
+          "kind": "waiting_approval",
+          "task": "Pasar las pruebas",
+          "tool": {
+            "name": "terminal",
+            "detail": "npm test"
+          }
+        },
+        "verdict": null,
+        "changes": {
+          "files": 2,
+          "additions": 31,
+          "deletions": 6
+        },
+        "summary": null,
+        "helpers": {
+          "running": 2,
+          "waiting": 0,
+          "done": 1,
+          "failed": 0,
+          "total": 3
+        }
+      }
+    ]
+  },
+  "refused": {
+    "request": {
+      "op": "approval.respond",
+      "args": {
+        "session": "cas_C0deAAAAAAAAAAAAAAAAAA",
+        "request_id": "apr_AAAAAAAAAAAAAAAAAAAAA7",
+        "choice": "once"
+      },
+      "caller": {
+        "profile": "atlas",
+        "home": "/home/me/.hermes/profiles/atlas",
+        "session": "fb4d759a",
+        "session_key": "agent:atlas:local:dm:fb4d759a"
+      }
+    },
+    "response": {
+      "ok": false,
+      "error": "not an operation of the bot's tools",
+      "reason": "refused"
+    }
+  },
+  "hello": {
+    "request": {
+      "op": "hello",
+      "args": {
+        "process": "gateway",
+        "version": "1.2.0"
+      },
+      "caller": {
+        "profile": "atlas",
+        "home": "/home/me/.hermes/profiles/atlas",
+        "session": null,
+        "session_key": null
+      }
+    },
+    "response": {
+      "ok": true
+    }
+  },
+  "unauthorized": {
+    "http": 401,
+    "response": {
+      "error": "unauthenticated"
+    },
+    "when": "no bearer, another bearer, the hermes serve token, or a token of another provider"
+  }
+}

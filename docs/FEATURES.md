@@ -1,6 +1,7 @@
 # Features
 
-A tour of what Console does in 1.2.15. The README keeps the short version.
+A tour of what Console does in 1.5.0 (the screenshots are from 1.2.15). The
+README keeps the short version.
 
 ## A chat that shows the work
 
@@ -10,6 +11,24 @@ Reasoning, tools and tasks appear in the conversation the way they do in Hermes
 Desktop, in plain words, and fold into one quiet line when the turn ends. A
 small island at the top names the profile and tells you, only when needed, that
 something wants you.
+
+Each chat can hide its tool calls or its memory updates between messages
+(«What's shown» in the chat settings; Settings › Chat sets the default for
+new chats, with both shown). Pending approvals are always shown. These
+choices are kept on this phone only. «Don't stream replies», in the app
+settings, shows each reply once it is complete instead of as it is written.
+
+HTML cards in replies (`::preview`) appear automatically on new installations
+and after upgrading. To require a tap, turn off **Show cards automatically**
+in Settings › Chat. HTML attachments (`MEDIA:`) require a tap. A card may
+connect to the Internet. A tap on a card lets its page send up to 500 UTF-16
+code units directly to that chat. The gateway can keep the turn hidden, or
+accept the text as guidance while busy. If guidance is unavailable, the
+request can wait in the chat queue. Clients without hidden-turn metadata send
+a normal visible message. Console shows an error if it cannot confirm
+delivery. Only two inline HTML views run at once. Known limit: with
+TalkBack, a card's buttons do not send; nothing is sent, and the composer
+still works.
 
 ## Voice
 
@@ -37,6 +56,40 @@ with a colour of your choosing. Talk to one, or to several in a room with
 @mentions. Skills, tools and MCP servers are one row each, with a switch per
 item.
 
+A bot created in Bots introduces itself: Console makes its Bot Chat and sends
+one short greeting, as Hermes Desktop does. Without a model provider ready it
+says so and sends nothing.
+
+Rooms are created from the phone with two to six bots, a lead and a purpose.
+Team settings, continuing or discarding a paused discussion, drafts per thread
+and an unread count in the room list follow Hermes Desktop.
+
+## Projects, Git and agents
+
+The projects center shows the projects of one bot or of all of them, with the
+bot of each thread, and asks which bot runs a new thread or worktree. Git runs
+on your server through the Dashboard, as in Hermes Desktop: changes, commit,
+push and pull requests, and a «Last turn» view of what changed since the last
+turn began.
+
+Agents are a preview: Claude, Codex, OpenCode and others that run on your
+server, through the Hermes Dashboard plugin `console-agents` (a version with
+the personal mode; none is published yet). Settings › Agents installs and
+enables the plugin («Activate», with the source and commit you give), switches
+each agent, sets what they may do without asking and the usual folder, says
+what a missing, old or signed-out agent needs, and updates the plugin (the
+Dashboard then has to be restarted by you). A new chat then offers «Talk to»,
+and agent threads are listed with the chats and among Home's recent ones (they
+cannot be archived or pinned). An agent the server only offers with
+«Everything» starts switched off and says, before it is turned on, that it may
+act without asking. Where an agent has permissions you already granted it
+(Codex's `allow` rules), the app says that those run without asking. Signing an
+agent in happens on the server, with the command the app shows. When the server
+has no room for one more agent or session, the app says to close or delete one
+and takes you to «Server agents».
+Read-only connections only read them; Gateway SSH has none. A shared server can
+run them as a separate system service instead, configured on the server.
+
 ## Cron and Tasks
 
 ![Scheduled Cron jobs](screenshots/1.2.15/cron.png)
@@ -58,11 +111,35 @@ chain, and remove a provider completely when you are done with it.
 An SSH terminal, SFTP, inline viewers for PDFs, images and Markdown, and the
 files Hermes generates, without leaving the app.
 
+**Gateway SSH** is a way to connect, not a terminal: in the manual connection,
+«Gateway SSH» reaches the Hermes gateway through the SSH connection itself,
+with no Dashboard tunnel and no listening port on the phone, and a one-use
+ticket for every request. The server's fingerprint is checked, and a changed
+one asks for your review. It needs a Hermes with `hermes gateway tickets`
+(checked against 0.23.4), the gateway already running for that SSH user, and
+SSH forwarding allowed. Its limits:
+
+- It works only while Console is in the foreground; leaving the app closes the
+  SSH channels.
+- Voice, extensions, Kanban, Console Agents, browser sign-in to the Dashboard
+  and background updates are not available in this mode, and some views that
+  cover all profiles at once may not be either.
+- It has been run once on a computer against an isolated Hermes 0.23.4 and
+  OpenSSH, not on a phone; model replies and changes on a real gateway are
+  unverified.
+
 ## Notifications and widgets
 
 A running turn gets a live notification with Stop. Approvals can be answered
 from it. Launcher widgets (Now, Quick chat, Cron, Bots, Rooms, Tasks and Chats)
 resize to show more of the same thing.
+
+Replies to messages sent from somewhere else (Hermes Desktop, another device)
+have their own choice in Notifications: «Always», «Only when I'm away» (the
+default, and what earlier versions did: a notice unless that chat is on screen)
+or «Never». It only works while Console can follow the chat, in front or
+through its background service; nothing arrives once Android has closed the
+app, and it has not been tested on a device yet.
 
 ## First run
 

@@ -1,5 +1,6 @@
 import '../../l10n/app_localizations.dart';
 import '../services/ssh_dashboard_tunnel.dart';
+import '../services/ssh_gateway_transport.dart';
 import '../services/ssh_manager.dart';
 
 /// Localized, user-facing text for a typed SSH failure.
@@ -47,3 +48,20 @@ String _tunnelSsh(Strings strings, SshFailure? failure) =>
     failure == SshFailure.hostLookup
     ? strings.sshTServerNotFound
     : localizedSshFailure(strings, failure ?? SshFailure.unknown);
+
+/// The ticket protocol never exposes remote command diagnostics in the UI.
+String localizedSshGatewayError(Strings strings, Object error) {
+  if (error is! SshGatewayException) return localizedSshError(strings, error);
+  return switch (error.failure) {
+    SshGatewayFailure.unsupported => strings.sshGatewayUnsupported,
+    SshGatewayFailure.gatewayNotRunning => strings.sshGatewayNotRunning,
+    SshGatewayFailure.invalidEndpoint => strings.sshGatewayEndpoint,
+    SshGatewayFailure.paused => strings.sshGatewayForeground,
+    SshGatewayFailure.unsupportedFeature =>
+      strings.sshGatewayFeatureUnavailable,
+    SshGatewayFailure.profileUnavailable =>
+      strings.sshGatewayProfileUnavailable,
+    SshGatewayFailure.gatewayUnavailable ||
+    SshGatewayFailure.transport => strings.sshGatewayUnavailable,
+  };
+}

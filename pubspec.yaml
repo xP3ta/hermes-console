@@ -1,10 +1,10 @@
 name: hermes_android
 description: "Hermes Agent — chat with your Hermes Gateway API Server over LAN. SSE streaming, Bearer auth, session management."
 publish_to: 'none'
-version: 1.4.4+14036
+version: 1.5.0+14050
 
 environment:
-  sdk: ^3.12.0
+  sdk: ^3.13.0
 
 dependencies:
   flutter:
@@ -105,6 +105,13 @@ dependencies:
   # model. MIT (flutter-webrtc.org). Only imported by the adapter
   # lib/core/services/voice/live/flutter_webrtc_transport.dart.
   flutter_webrtc: ^1.6.2+hotfix.3
+  # A2UI prototype (experimental, FeatureFlags.a2uiCards, off): draws an
+  # agent's ```a2ui fence with Console's own catalog only (never the basic
+  # one). Pure Dart, Apache-2.0 (Google LLC). Pinned: every minor release
+  # so far has broken the API (9 releases between 2026-08 and 2026-12).
+  a2ui_flutter: 0.6.0
+  a2ui_core: 0.10.0
+  json_schema_builder: 0.1.7
 
 dev_dependencies:
   flutter_test:
@@ -140,6 +147,8 @@ flutter:
     # icono completo (Acerca de). Fuentes editables: console_*.svg.
     - assets/branding/console_mark.png
     - assets/branding/console_icon.png
+    # Antigravity's mark, as T3 ships it (ASSET_PROVENANCE.md).
+    - assets/agent_marks/antigravity.png
     # The native splash icon itself: the first Flutter frame paints the same
     # mark so the system splash hands off without a cut (StartupHandoff).
     - android/app/src/main/res/drawable-nodpi/splash_logo.png

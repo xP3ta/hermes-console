@@ -604,6 +604,10 @@ void main() {
       200,
       scrollable: find.byType(Scrollable).first,
     );
+    // L7: Aspecto goes on below the control now (wallpaper, dock, pets…), so
+    // the scroll stops with it at the top edge, under the floating header.
+    // Bring it to the middle, where a finger reaches it.
+    await Scrollable.ensureVisible(tester.element(control), alignment: 0.5);
     await tester.pumpAndSettle();
     expect(control, findsOneWidget);
     expect(find.byKey(const ValueKey('text-size-slider')), findsOneWidget);

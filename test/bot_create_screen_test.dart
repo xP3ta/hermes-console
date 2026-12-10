@@ -303,6 +303,7 @@ Future<void> _pumpCreate(
   Size size = const Size(1000, 2600),
   double textScale = 1,
   double keyboardInset = 0,
+  VoidCallback? onLegacyCreate,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -335,6 +336,7 @@ Future<void> _pumpCreate(
                   imageNormalizer: (_) async =>
                       AgentProfileAvatar.fromDataUri(_imageDataUri),
                   dashboardForTesting: dashboard,
+                  onLegacyCreate: onLegacyCreate,
                 ),
               ),
             ),
@@ -706,12 +708,13 @@ void main() {
       pets: _FakePetGateway(log: log),
       materializer: _FakePetVisualMaterializer(log: log),
       dashboard: dashboard,
+      onLegacyCreate: () => log.add('legacy'),
     );
     await _enterName(tester, 'Infra Lead');
     await tester.tap(find.byKey(const ValueKey('bot-create-submit')));
     await tester.pumpAndSettle();
 
-    expect(log, ['create-native-missing']);
+    expect(log, ['create-native-missing', 'legacy']);
     expect(requests, [
       'POST /api/profiles',
       'PUT /api/profiles/infra-lead/soul',

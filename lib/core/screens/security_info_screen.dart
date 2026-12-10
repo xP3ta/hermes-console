@@ -347,7 +347,7 @@ class _SecurityInfoScreenState extends State<SecurityInfoScreen> {
                   ),
                   title: s.secHideNotificationsTitle,
                   subtitle: s.secHideNotificationsSub,
-                  value: notifications?.hideSensitiveContent ?? true,
+                  value: notifications?.hideSensitiveContentChoice ?? true,
                   onChanged: notifications == null
                       ? null
                       : (value) async {

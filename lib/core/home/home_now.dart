@@ -50,6 +50,11 @@ final class HomeChatItem {
 
   /// The user left text unsent in this chat ([preview] is that text).
   final bool draft;
+
+  /// Name of the coding agent of a server agent's thread; null for Hermes'
+  /// chats. Such a row has no live state on Home (the list is read now and
+  /// then), so it shows its agent and folder and stays out of «Ahora».
+  final String? serverAgent;
   final Object ref;
 
   const HomeChatItem({
@@ -69,6 +74,7 @@ final class HomeChatItem {
     this.profileName,
     this.agentName,
     this.draft = false,
+    this.serverAgent,
   });
 }
 

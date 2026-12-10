@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 // The live row of a chat turn: plain-word phases, the counts a turn has, a
 // rail (one segment per task when there is a list), the lock-screen version,
 // when it is posted, renewed and withdrawn, and its Stop.
@@ -290,6 +291,32 @@ void main() {
       expect(args.containsKey('actionPayload'), isFalse);
     });
 
+    test('a hidden Stop leaves the row as it is, without the action', () {
+      final shown = liveTurnArgs(es, turn(), who: 'Hermes');
+      final hidden = liveTurnArgs(
+        es,
+        turn(),
+        who: 'Hermes',
+        hideStopAction: true,
+      );
+      // No label and no payload: the Kotlin renderer adds no button.
+      expect(hidden.containsKey('stopLabel'), isFalse);
+      expect(hidden.containsKey('actionPayload'), isFalse);
+      // Everything else the row draws is byte for byte what it was.
+      final withoutAction = Map<String, Object?>.of(shown)
+        ..remove('stopLabel')
+        ..remove('actionPayload');
+      expect(jsonEncode(hidden), jsonEncode(withoutAction));
+      // The default is today's row: Stop shown.
+      expect(shown['stopLabel'], 'Parar');
+      expect(
+        jsonEncode(
+          liveTurnArgs(es, turn(), who: 'Hermes', hideStopAction: false),
+        ),
+        jsonEncode(shown),
+      );
+    });
+
     test('a Bot chat uses the address of its Bot', () {
       final args = liveTurnArgs(
         es,
@@ -334,6 +361,30 @@ void main() {
       await live.update('k', turn(), show: true);
       expect(sink.live, hasLength(1));
       expect(live.shownKeys, {'k'});
+    });
+
+    test('hiding Stop reposts the row at once, without the action', () async {
+      var hidden = false;
+      final live = LiveTurnNotifications(
+        sink: sink,
+        strings: () => es,
+        hideStopAction: () => hidden,
+        now: () => now,
+      );
+      await live.update('k', turn(), show: true);
+      expect(sink.live.single['stopLabel'], 'Parar');
+      // The setting flips mid-turn: the same row, no button, and no wait for
+      // the rate window (an action change goes out at once).
+      hidden = true;
+      await live.update('k', turn(), show: true);
+      expect(sink.live, hasLength(2));
+      expect(sink.live.last.containsKey('stopLabel'), isFalse);
+      expect(sink.live.last.containsKey('actionPayload'), isFalse);
+      final withoutAction = Map<String, Object?>.of(sink.live.first)
+        ..remove('stopLabel')
+        ..remove('actionPayload');
+      expect(jsonEncode(sink.live.last), jsonEncode(withoutAction));
+      await live.clear();
     });
 
     test('a change inside the window waits and the newest state goes out', () {

@@ -20,7 +20,32 @@ sealed class RoomPendingAction {
     final kind = raw['kind'];
     final taskId = _id(raw['task_id']);
     if (taskId == null) return null;
-    if (kind == 'retry') return RoomRetryAction(taskId: taskId);
+    // The exact attempt `groups.retry` / `groups.discard` fence on
+    // (`hosted_room_service.py::attempt_action`: member, task, execution
+    // generation). Older gateways send the task alone.
+    final attemptMember = _id(raw['member_id']);
+    final attemptGeneration = raw['execution_generation'];
+    final exactGeneration = attemptGeneration is int && attemptGeneration >= 0
+        ? attemptGeneration
+        : null;
+    if (kind == 'retry') {
+      return RoomRetryAction(
+        taskId: taskId,
+        memberId: attemptMember,
+        executionGeneration: exactGeneration,
+      );
+    }
+    // `discard` rows come from a gateway that owns the room
+    // (`gateway/session_hosted_controls.py`, an indeterminate task). Without
+    // the whole attempt the action cannot be fenced, so the row is dropped.
+    if (kind == 'discard') {
+      if (attemptMember == null || exactGeneration == null) return null;
+      return RoomDiscardAction(
+        taskId: taskId,
+        memberId: attemptMember,
+        executionGeneration: exactGeneration,
+      );
+    }
     if (kind != 'approval') return null;
     final memberId = _id(raw['member_id']);
     final generation = raw['execution_generation'];
@@ -62,14 +87,56 @@ sealed class RoomPendingAction {
 final class RoomRetryAction extends RoomPendingAction {
   @override
   final String taskId;
-  const RoomRetryAction({required this.taskId});
+
+  /// The attempt's member and execution generation, when the gateway names
+  /// them (0.23+). Null on older gateways.
+  final String? memberId;
+  final int? executionGeneration;
+
+  const RoomRetryAction({
+    required this.taskId,
+    this.memberId,
+    this.executionGeneration,
+  });
 
   @override
   bool operator ==(Object other) =>
-      other is RoomRetryAction && other.taskId == taskId;
+      other is RoomRetryAction &&
+      other.taskId == taskId &&
+      other.memberId == memberId &&
+      other.executionGeneration == executionGeneration;
 
   @override
-  int get hashCode => Object.hash('retry', taskId);
+  int get hashCode =>
+      Object.hash('retry', taskId, memberId, executionGeneration);
+}
+
+/// An indeterminate task the owning gateway lets the user drop
+/// (`groups.discard`), named by its exact attempt. Hermes Desktop shows it as
+/// a pending card with a Discard button behind a confirmation
+/// (`canonical-group-details.tsx` `CanonicalPendingCard`).
+final class RoomDiscardAction extends RoomPendingAction {
+  @override
+  final String taskId;
+  final String memberId;
+  final int executionGeneration;
+
+  const RoomDiscardAction({
+    required this.taskId,
+    required this.memberId,
+    required this.executionGeneration,
+  });
+
+  @override
+  bool operator ==(Object other) =>
+      other is RoomDiscardAction &&
+      other.taskId == taskId &&
+      other.memberId == memberId &&
+      other.executionGeneration == executionGeneration;
+
+  @override
+  int get hashCode =>
+      Object.hash('discard', taskId, memberId, executionGeneration);
 }
 
 final class RoomApprovalAction extends RoomPendingAction {
@@ -120,12 +187,28 @@ final class RoomDriverStatus {
   final Map<String, int> counts;
   final List<RoomPendingAction> pendingActions;
 
+  /// `max_rounds`: the discussion cap. Null on older gateways.
+  final int? maxRounds;
+
+  /// `max_continues`: how many times one paused discussion may Continue.
+  /// Null (older gateways) or 0: Continue is not offered (ccode
+  /// `roomGates`, `src/hermes/rooms.ts`).
+  final int? maxContinues;
+
+  /// `routing_modes`: room routings this gateway accepts. Null on older
+  /// gateways, which accept `everyone` and `lead` only
+  /// (`tui_gateway/contracts/groups_bot_relay.py` `RoomDriverStatus`).
+  final List<String>? routingModes;
+
   const RoomDriverStatus({
     required this.running,
     required this.working,
     required this.blocked,
     this.counts = const {},
     this.pendingActions = const [],
+    this.maxRounds,
+    this.maxContinues,
+    this.routingModes,
   });
 
   /// No driver evidence (older gateway or a disbanded room).
@@ -158,20 +241,43 @@ final class RoomDriverStatus {
         if (parsed != null && !actions.contains(parsed)) actions.add(parsed);
       }
     }
+    int? count(Object? value) => value is int && value >= 0 ? value : null;
+    final rawModes = raw['routing_modes'];
     return RoomDriverStatus(
       running: running,
       working: working,
       blocked: blocked,
       counts: Map.unmodifiable(counts),
       pendingActions: List.unmodifiable(actions),
+      maxRounds: count(raw['max_rounds']),
+      maxContinues: count(raw['max_continues']),
+      routingModes: rawModes is List
+          ? List.unmodifiable(rawModes.whereType<String>().toSet())
+          : null,
     );
   }
+
+  /// Whether the gateway accepts [routing] (`everyone`, `lead`, `auto`).
+  /// Without `routing_modes` only `everyone` and `lead` are known.
+  bool acceptsRouting(String routing) =>
+      (routingModes ?? const ['everyone', 'lead']).contains(routing);
 
   Iterable<RoomApprovalAction> get approvals =>
       pendingActions.whereType<RoomApprovalAction>();
 
   Iterable<RoomRetryAction> get retries =>
       pendingActions.whereType<RoomRetryAction>();
+
+  Iterable<RoomDiscardAction> get discards =>
+      pendingActions.whereType<RoomDiscardAction>();
+
+  /// The exact attempt the gateway offers to discard for [taskId], or null.
+  RoomDiscardAction? discardFor(String taskId) {
+    for (final action in discards) {
+      if (action.taskId == taskId) return action;
+    }
+    return null;
+  }
 
   bool get needsUser => pendingActions.isNotEmpty;
 

@@ -10,15 +10,24 @@ final class PromptClientSurface {
   final String? surface;
   final String? voiceContext;
   final bool voiceTurn;
+  final bool hiddenPreview;
 
   const PromptClientSurface({required this.surface, this.voiceContext})
-    : voiceTurn = false;
+    : voiceTurn = false,
+      hiddenPreview = false;
 
   /// Chained STT -> agent -> TTS turn, not a GPT-Live delegation.
   const PromptClientSurface.voiceChat()
     : surface = null,
       voiceContext = null,
-      voiceTurn = true;
+      voiceTurn = true,
+      hiddenPreview = false;
+
+  const PromptClientSurface.hiddenPreview()
+    : surface = null,
+      voiceContext = null,
+      voiceTurn = false,
+      hiddenPreview = true;
 
   const PromptClientSurface.voiceLive({String? voiceContext})
     : this(surface: voiceLiveSurface, voiceContext: voiceContext);
@@ -30,6 +39,7 @@ final class PromptClientSurface {
     return {
       if (surface != null) 'surface': surface,
       if (voiceTurn) 'voice_turn': true,
+      if (hiddenPreview) 'display_kind': 'hidden',
       if (context != null && context.trim().isNotEmpty)
         'voice_context': context.length > maxVoiceContextChars
             ? context.substring(0, maxVoiceContextChars)

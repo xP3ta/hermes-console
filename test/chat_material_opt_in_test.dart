@@ -120,9 +120,12 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  // solido-1459 (the owner: solid surfaces like the official app, the same on
+  // every phone): the shared finish keeps its widgets and the capsules'
+  // bounds and fills, but paints no rim of light, whatever the policy.
   for (final readOnly in [false, true]) {
-    testWidgets('shared finish preserves capsule bounds/fills, '
-        'readOnly=$readOnly', (tester) async {
+    testWidgets('shared finish preserves capsule bounds/fills and paints no '
+        'rim (solido-1459), readOnly=$readOnly', (tester) async {
       final fixture = _Fixture();
       addTearDown(fixture.dispose);
       await tester.pumpWidget(fixture.app(readOnly: readOnly));
@@ -144,8 +147,8 @@ void main() {
       expect(_capsuleFill(tester), capsuleFill);
       expect(_composerFill(tester).a, 1);
       expect(_capsuleFill(tester).a, 1);
-      expect(_rim(tester, 0), isNotNull);
-      expect(_rim(tester, 1), isNotNull);
+      expect(_rim(tester, 0), isNull);
+      expect(_rim(tester, 1), isNull);
       expect(find.byType(BackdropFilter), findsNothing);
       expect(HermesLiquidShader.loadAttempts, attempts);
       expect(tester.takeException(), isNull);
@@ -153,9 +156,8 @@ void main() {
     });
   }
 
-  testWidgets('policy fallback keeps editing state and opaque reading fill', (
-    tester,
-  ) async {
+  testWidgets('a policy flip keeps editing state, the opaque reading fill '
+      'and no rim (solido-1459)', (tester) async {
     final fixture = _Fixture();
     addTearDown(fixture.dispose);
     await tester.pumpWidget(fixture.app(material: HermesLiquid.pill));
@@ -170,8 +172,12 @@ void main() {
     final value = fixture.text.value;
     final composerRect = tester.getRect(find.byKey(_composer));
     final capsuleRect = tester.getRect(find.byKey(_capsule));
-    expect(_rim(tester, 0), isNotNull);
-    expect(_rim(tester, 1), isNotNull);
+    final composerFill = _composerFill(tester);
+    final capsuleFill = _capsuleFill(tester);
+    expect(composerFill.a, 1);
+    expect(capsuleFill.a, 1);
+    expect(_rim(tester, 0), isNull);
+    expect(_rim(tester, 1), isNull);
     FrostedBackdropPolicy.reducedPerformance.value = true;
     await tester.pump();
     expect(_rim(tester, 0), isNull);
@@ -184,13 +190,17 @@ void main() {
     expect(fixture.text.value, value);
     expect(tester.getRect(find.byKey(_composer)), composerRect);
     expect(tester.getRect(find.byKey(_capsule)), capsuleRect);
-    expect(_composerFill(tester).a, 1);
-    expect(_capsuleFill(tester).a, 1);
+    expect(_composerFill(tester), composerFill);
+    expect(_capsuleFill(tester), capsuleFill);
     expect(find.byType(BackdropFilter), findsNothing);
     FrostedBackdropPolicy.reducedPerformance.value = false;
     await tester.pump();
-    expect(_rim(tester, 0), isNotNull);
-    expect(_rim(tester, 1), isNotNull);
+    // Allowed again: still no rim, no filter, the same fills.
+    expect(_rim(tester, 0), isNull);
+    expect(_rim(tester, 1), isNull);
+    expect(_composerFill(tester), composerFill);
+    expect(_capsuleFill(tester), capsuleFill);
+    expect(find.byType(BackdropFilter), findsNothing);
     expect(
       tester.state<EditableTextState>(find.byType(EditableText)),
       editable,

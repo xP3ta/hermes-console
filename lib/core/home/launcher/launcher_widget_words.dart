@@ -85,8 +85,10 @@ class LwWords {
   /// "hace 2 min", "hace 3 h"; for older moments, the day.
   String ago(int atMs) {
     final ms = nowMs - atMs;
-    if (ms < 0) return s.lwpAgoMinutes(0);
     final minutes = ms ~/ 60000;
+    // Zero has its own words: Chinese, Japanese and Korean plurals only take
+    // `other`. A moment ahead of the clock is «just now» too.
+    if (ms < 0 || minutes == 0) return s.lwpAgoNow;
     if (minutes < 60) return s.lwpAgoMinutes(minutes);
     if (minutes < 24 * 60) return s.lwpAgoHours(minutes ~/ 60);
     return day(atMs);

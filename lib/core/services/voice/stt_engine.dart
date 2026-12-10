@@ -8,9 +8,11 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
+import 'package:speech_to_text/speech_recognition_error.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 import 'package:whisper_ggml_plus/whisper_ggml_plus.dart';
 
+import '../../theme/pacing.dart';
 import 'stt_user_error.dart';
 import 'voice_language.dart';
 import 'voice_latency_trace.dart';
@@ -133,7 +135,12 @@ final Map<String, List<String>> kSystemSttLocalePrefs = Map.unmodifiable({
 abstract class SystemSttRuntime {
   Future<bool> hasPermission();
 
-  Future<bool> initialize({required void Function(String message) onError});
+  /// [onStatus] hears the recogniser's session states (`listening`,
+  /// `notListening`, `done`).
+  Future<bool> initialize({
+    required void Function(String message) onError,
+    void Function(String status)? onStatus,
+  });
 
   Future<List<String>> locales();
 
@@ -156,15 +163,42 @@ class _PluginSystemSttRuntime implements SystemSttRuntime {
   final SpeechToText _speech = SpeechToText();
   final AudioRecorder _permissions = AudioRecorder();
 
+  /// `SpeechToText()` is one object for the whole process and keeps the
+  /// listeners of its first successful `initialize()`. The plugin is always
+  /// handed [_dispatchError], and that sends each failure to the runtime that
+  /// prepared or listened last: never to an engine already disposed.
+  static _PluginSystemSttRuntime? _live;
+
+  /// The runtime whose listen opened the plugin's session: only it, or any
+  /// runtime when nobody listened, cancels that session.
+  static _PluginSystemSttRuntime? _sessionOwner;
+  void Function(String message)? _onError;
+  void Function(String status)? _onStatus;
+
+  static void _dispatchError(SpeechRecognitionError error) =>
+      _live?._onError?.call(error.errorMsg);
+
+  static void _dispatchStatus(String status) => _live?._onStatus?.call(status);
+
   @override
   Future<bool> hasPermission() => _permissions.hasPermission();
 
   @override
-  Future<bool> initialize({required void Function(String message) onError}) =>
-      _speech.initialize(
-        onError: (error) => onError(error.errorMsg),
-        onStatus: (_) {},
-      );
+  Future<bool> initialize({
+    required void Function(String message) onError,
+    void Function(String status)? onStatus,
+  }) {
+    _onError = onError;
+    _onStatus = onStatus;
+    _live = this;
+    // Already initialized, the plugin returns before reading the listeners.
+    _speech.errorListener = _dispatchError;
+    _speech.statusListener = _dispatchStatus;
+    return _speech.initialize(
+      onError: _dispatchError,
+      onStatus: _dispatchStatus,
+    );
+  }
 
   @override
   Future<List<String>> locales() async =>
@@ -179,38 +213,72 @@ class _PluginSystemSttRuntime implements SystemSttRuntime {
     required void Function(String text, bool isFinal) onResult,
     required String? localeId,
     required bool continuous,
-  }) => _speech.listen(
-    onResult: (result) => onResult(result.recognizedWords, result.finalResult),
-    listenOptions: SpeechListenOptions(
-      partialResults: true,
-      cancelOnError: true,
-      localeId: localeId,
-      pauseFor: continuous
-          ? const Duration(seconds: 30)
-          : kVoiceTurnSilenceTimeout,
-      listenFor: kVoiceTurnMaxDuration,
-    ),
-  );
+  }) {
+    _live = this;
+    _sessionOwner = this;
+    return _speech.listen(
+      onResult: (result) =>
+          onResult(result.recognizedWords, result.finalResult),
+      listenOptions: SpeechListenOptions(
+        partialResults: true,
+        cancelOnError: true,
+        localeId: localeId,
+        pauseFor: continuous
+            ? const Duration(seconds: 30)
+            : kVoiceTurnSilenceTimeout,
+        listenFor: kVoiceTurnMaxDuration,
+      ),
+    );
+  }
 
   @override
   Future<void> stop() => _speech.stop();
 
+  /// The plugin has one session for the whole process: a runtime must not
+  /// cancel the session another one opened.
   @override
-  Future<void> cancel() => _speech.cancel();
+  Future<void> cancel() {
+    final owner = _sessionOwner;
+    if (owner != null && !identical(owner, this)) return Future<void>.value();
+    _sessionOwner = null;
+    return _speech.cancel();
+  }
 
   @override
-  Future<void> dispose() => _permissions.dispose();
+  Future<void> dispose() {
+    if (identical(_live, this)) _live = null;
+    if (identical(_sessionOwner, this)) _sessionOwner = null;
+    _onError = null;
+    _onStatus = null;
+    return _permissions.dispose();
+  }
 }
 
 class _SystemListenOperation {
-  _SystemListenOperation(this.generation, this.controller, this.latencyTurn);
+  _SystemListenOperation(
+    this.generation,
+    this.controller,
+    this.latencyTurn, {
+    required this.continuous,
+  });
 
   final int generation;
   final StreamController<SttResult> controller;
   final VoiceLatencyTurn? latencyTurn;
+
+  /// The composer's dictation: only the user ends it, so the recogniser
+  /// ending it on its own must close it (see [SystemSttEngine]).
+  final bool continuous;
   bool cancelled = false;
   bool heardSpeech = false;
   bool started = false;
+
+  /// The recogniser said `listening` for this take: a later `done` is its
+  /// end, not the late end of the take before.
+  bool recognizerListening = false;
+
+  /// A `done` waiting for the error the plugin sends right after it.
+  Timer? pendingDone;
 }
 
 /// Reconocedor del sistema (Android SpeechRecognizer). Da parciales en vivo.
@@ -332,20 +400,87 @@ class SystemSttEngine implements SttEngine {
   /// busy microphone, a failing audio input, a missing connection or a missing
   /// language pack end that capture with a failure the user can act on; the
   /// plain "no match" and timeouts stay what they were (an empty take).
+  ///
+  /// The composer's dictation has no silence timer: a no match, a silence or
+  /// a client failure end it through [_endDictation], or it would stay
+  /// recording with nothing.
   void _onRuntimeError(String message) {
     final kind = classifySttCaptureFailure(message);
     final operation = _operation;
-    if (kind == null ||
-        operation == null ||
+    if (operation == null ||
         !_isCurrent(operation) ||
-        operation.heardSpeech ||
         operation.controller.isClosed) {
       return;
     }
+    if (kind == null) {
+      final end = classifySttDictationEnd(message);
+      // Before this take's `listening` it is the late end of the last one.
+      if (end != null &&
+          operation.continuous &&
+          operation.recognizerListening) {
+        _endDictation(operation, end);
+      }
+      return;
+    }
+    if (operation.continuous) {
+      // Before this take's `listening` it is the late end of the last one.
+      if (!operation.recognizerListening) return;
+      // The recogniser stopped after words: they stay, as on a stop.
+      if (operation.heardSpeech) {
+        _endDictation(operation, SttDictationEndKind.nothingHeard);
+        return;
+      }
+    }
+    if (operation.heardSpeech) return;
     _cancelIdleSilenceTimer();
+    operation.pendingDone?.cancel();
     _operation = null;
     operation.cancelled = true;
     operation.controller.addError(SttCaptureFailure(kind));
+    unawaited(operation.controller.close());
+  }
+
+  /// How long a `done` waits for its error. Android posts the error after
+  /// the `notListening`/`doneNoResult` states it sends at once.
+  static const Duration _doneErrorWait = HermesPacing.sttDoneErrorWait;
+
+  /// The recogniser's session states. In the composer's dictation `done`
+  /// with no final result means the recogniser stopped by itself; the error
+  /// that may follow it names the cause better, so it waits a moment.
+  void _onRuntimeStatus(String status) {
+    final operation = _operation;
+    if (operation == null ||
+        !_isCurrent(operation) ||
+        operation.controller.isClosed) {
+      return;
+    }
+    if (status == 'listening') {
+      operation.recognizerListening = true;
+    } else if (status == 'done' &&
+        operation.continuous &&
+        operation.recognizerListening &&
+        operation.pendingDone == null) {
+      operation.pendingDone = _timerFactory(_doneErrorWait, () {
+        if (!_isCurrent(operation) || operation.controller.isClosed) return;
+        _endDictation(operation, SttDictationEndKind.nothingHeard);
+      });
+    }
+  }
+
+  /// The recogniser ended the composer's dictation on its own. With words
+  /// heard the take ends as if stopped (the composer keeps the last partial);
+  /// with none it ends with [SttDictationEnded], which the composer words.
+  void _endDictation(
+    _SystemListenOperation operation,
+    SttDictationEndKind kind,
+  ) {
+    _cancelIdleSilenceTimer();
+    operation.pendingDone?.cancel();
+    _operation = null;
+    operation.cancelled = true;
+    if (!operation.heardSpeech) {
+      operation.controller.addError(SttDictationEnded(kind));
+    }
     unawaited(operation.controller.close());
   }
 
@@ -366,11 +501,14 @@ class SystemSttEngine implements SttEngine {
       lastError = 'Microphone permission denied.';
       return false;
     }
+    // Disposed meanwhile: it must not become the plugin's live runtime.
+    if (_disposed) return false;
     _initialized = await _runtime.initialize(
       onError: (message) {
         if (current()) lastError = 'System speech recognizer failed.';
         _onRuntimeError(message);
       },
+      onStatus: _onRuntimeStatus,
     );
     if (!current()) return false;
     if (!_initialized) {
@@ -403,6 +541,7 @@ class SystemSttEngine implements SttEngine {
       ++_generation,
       controller,
       VoiceLatencyTrace.current.currentTurn,
+      continuous: continuous,
     );
     _operation = operation;
     final stopBeforeStart = _stopTail;
@@ -479,6 +618,7 @@ class SystemSttEngine implements SttEngine {
       if (operation.started) {
         operation.latencyTurn?.mark(VoiceLatencyPoint.speechEndpoint);
       }
+      operation.pendingDone?.cancel();
       operation.cancelled = true;
       if (!operation.controller.isClosed) {
         unawaited(operation.controller.close());
@@ -502,6 +642,7 @@ class SystemSttEngine implements SttEngine {
     _operation = null;
     _generation++;
     if (operation != null) {
+      operation.pendingDone?.cancel();
       operation.cancelled = true;
       if (!operation.controller.isClosed) {
         unawaited(operation.controller.close());

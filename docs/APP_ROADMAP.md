@@ -9,6 +9,8 @@ them to Android without inventing server APIs.
 - Finish physical-device validation of streaming Voice, interruption and audio
   routing.
 - Keep Bots rooms, mentions and task workflows aligned with Hermes Desktop.
+- Validate the 1.5.0 additions (rooms you create, projects across bots, the
+  Git «Last turn» view and Console Agents) against real servers and devices.
 - Improve accessibility, large-text layouts and Android navigation.
 - Maintain reproducible GPL-compatible builds and dependency inventories.
 

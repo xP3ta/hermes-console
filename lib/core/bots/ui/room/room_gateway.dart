@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import '../../../models/attachment_draft.dart';
+import '../../../models/hosted_group_context.dart';
 import '../../../models/hosted_groups.dart';
 import '../../../services/artifact_export_service.dart';
 import '../../../services/attachment_uploader.dart';
@@ -50,6 +51,41 @@ abstract interface class RoomGateway {
   Future<void> retry(HostedGroupRoom room, {required String taskId});
 }
 
+/// Team settings, Continue and Discard of an open room (Hermes 0.23.4
+/// `groups.context`, `groups.continue`, `groups.discard`). Optional: a
+/// [RoomGateway] that does not implement it offers none of them. Every
+/// answer is the `groups.state` read back on the same lease after the
+/// write (`TuiGatewayClient.setGroupContext` and friends); the room view
+/// reads its log again afterwards.
+abstract interface class RoomTeamGateway {
+  /// `groups.state` with the team settings (`context`); null context when
+  /// the gateway keeps none.
+  Future<HostedGroupStateRead> readTeam(HostedGroupRoom room);
+
+  /// `groups.context`. [eventId] stays the same when the same save is
+  /// retried; a null [routing] keeps the room's routing and lead.
+  Future<HostedGroupStateRead> setTeam(
+    HostedGroupRoom room, {
+    required String eventId,
+    required String purpose,
+    required String notes,
+    RoomRouting? routing,
+    String? leadMemberId,
+  });
+
+  /// `groups.continue` of the discussion [discussionEventId] opened.
+  Future<HostedGroupStateRead> continueDiscussion(
+    HostedGroupRoom room, {
+    required String discussionEventId,
+  });
+
+  /// `groups.discard` of the exact attempt the gateway listed.
+  Future<HostedGroupStateRead> discard(
+    HostedGroupRoom room, {
+    required RoomDiscardAction attempt,
+  });
+}
+
 /// Server capabilities as seen by one open room.
 final class RoomCapabilities {
   final bool canSend;
@@ -72,6 +108,17 @@ final class RoomCapabilities {
   /// mutates the session.
   final bool canCompressMembers;
 
+  /// `groups.context` is listed (team settings can be saved). Reading them
+  /// needs only `groups.state`.
+  final bool canEditTeam;
+
+  /// `groups.continue` is listed; the room still needs `max_continues > 0`
+  /// in its driver status before Continue is offered.
+  final bool canContinue;
+
+  /// `groups.discard` is listed (only a gateway that owns the room does).
+  final bool canDiscard;
+
   const RoomCapabilities({
     this.canSend = false,
     this.canRename = false,
@@ -82,6 +129,9 @@ final class RoomCapabilities {
     this.canAnswerPrompts = false,
     this.canEditMembers = false,
     this.canCompressMembers = false,
+    this.canEditTeam = false,
+    this.canContinue = false,
+    this.canDiscard = false,
   });
 
   static const none = RoomCapabilities();
@@ -99,6 +149,9 @@ final class RoomCapabilities {
       canDisband: has(GroupMethod.disband),
       canApprove: has(GroupMethod.approve),
       canRetry: has(GroupMethod.retry),
+      canEditTeam: has(GroupMethod.context),
+      canContinue: has(GroupMethod.continueDiscussion),
+      canDiscard: has(GroupMethod.discard),
     );
   }
 }

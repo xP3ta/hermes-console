@@ -1,0 +1,40 @@
+{
+  "method": "attachments.drop",
+  "request": {
+    "jsonrpc": "2.0",
+    "id": 72,
+    "method": "attachments.drop",
+    "params": {
+      "attachment": "att_Pic0AAAAAAAAAAAAAAAAAA"
+    }
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 72,
+    "result": {}
+  },
+  "errors": [
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 73,
+        "method": "attachments.drop",
+        "params": {
+          "attachment": "att_Gone0AAAAAAAAAAAAAAAAA"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 73,
+        "error": {
+          "code": -32000,
+          "message": "no such attachment",
+          "data": {
+            "reason": "not_found"
+          }
+        }
+      }
+    }
+  ],
+  "notes": "§10.19: the chip removed before sending; its uploaded copy is deleted."
+}

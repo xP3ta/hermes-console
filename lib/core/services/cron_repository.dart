@@ -65,8 +65,8 @@ class CronRepository {
   });
 
   String _query({bool hasQuery = false}) {
-    if (profile.isEmpty) return '';
-    return '${hasQuery ? '&' : '?'}profile=${Uri.encodeQueryComponent(profile)}';
+    if (profile.isEmpty && !client.sshGateway) return '';
+    return '${hasQuery ? '&' : '?'}profile=${Uri.encodeQueryComponent(_ownProfile)}';
   }
 
   Future<List<CronJob>> listJobs() async =>
@@ -133,9 +133,9 @@ class CronRepository {
   /// `?profile=` (or `&profile=`) for an action on [job]: the profile that
   /// owns it, never this repository's screen profile. The default profile
   /// sends no query, the same as every other default-profile call.
-  static String _ownerQuery(CronJob job, {bool hasQuery = false}) {
+  String _ownerQuery(CronJob job, {bool hasQuery = false}) {
     final owner = ownerProfileOf(job);
-    if (owner == 'default') return '';
+    if (owner == 'default' && !client.sshGateway) return '';
     return '${hasQuery ? '&' : '?'}profile=${Uri.encodeQueryComponent(owner)}';
   }
 
@@ -149,7 +149,7 @@ class CronRepository {
 
   /// Runs an action on [job] in its owner profile. A 404 there means the
   /// job is not in that profile: typed, never a success.
-  static Future<CronJob> _onOwner(
+  Future<CronJob> _onOwner(
     CronJob job,
     Future<Map<String, dynamic>> Function(String query) send, {
     bool hasQuery = false,
@@ -177,7 +177,7 @@ class CronRepository {
     final owner = profile?.trim() ?? '';
     final query = owner.isEmpty
         ? _query()
-        : owner == 'default'
+        : owner == 'default' && !client.sshGateway
         ? ''
         : '?profile=${Uri.encodeQueryComponent(owner)}';
     try {

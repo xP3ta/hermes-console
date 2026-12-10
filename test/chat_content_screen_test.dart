@@ -12,9 +12,11 @@ import 'package:hermes_android/core/browser/in_app_browser_screen.dart';
 import 'package:hermes_android/core/screens/chat_content_screen.dart';
 import 'package:hermes_android/core/services/artifact_media.dart';
 import 'package:hermes_android/core/services/chat_content_extractor.dart';
+import 'package:hermes_android/core/services/link_opening_prefs.dart';
 import 'package:hermes_android/core/theme/app_theme.dart';
 import 'package:hermes_android/core/widgets/chat_content_thumbnail.dart';
 import 'package:hermes_android/l10n/app_localizations.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import 'support/fake_webview_platform.dart';
@@ -255,6 +257,54 @@ void main() {
     expect(harness.launched, isEmpty);
   });
 
+  // A link's long press opens the same address in the OTHER browser: the
+  // setting is the default, the gesture the exception.
+  testWidgets('mantener pulsado un enlace lo abre en el otro navegador', (
+    tester,
+  ) async {
+    _phone(tester);
+    WebViewPlatform.instance = FakeWebViewPlatform();
+    SharedPreferences.setMockInitialValues({});
+    await LinkOpeningPrefs.load();
+    addTearDown(() => LinkOpeningPrefs.debugUse(null));
+    final harness = _Harness(transcript: _recent());
+    await tester.pumpWidget(harness.app());
+    await tester.pumpAndSettle();
+
+    await tester.pumpAndSettle();
+    await tester.longPress(_row('guia'));
+    await tester.pumpAndSettle();
+    expect(harness.launched, [Uri.parse('https://example.com/docs/guia')]);
+    expect(harness.inApp, isEmpty);
+
+    // With the setting on, the gesture takes it back inside.
+    SharedPreferences.setMockInitialValues({LinkOpeningPrefs.key: true});
+    await LinkOpeningPrefs.load();
+    await tester.longPress(_row('guia'));
+    await tester.pumpAndSettle();
+    expect(harness.inApp, [Uri.parse('https://example.com/docs/guia')]);
+  });
+
+  // PR #243 sobre 1.5.0: con «Abrir los enlaces fuera» encendido, el TOQUE
+  // en una fila de enlace va al navegador del teléfono, no al de la app.
+  testWidgets('con «Abrir los enlaces fuera», tocar un enlace lo abre fuera', (
+    tester,
+  ) async {
+    _phone(tester);
+    WebViewPlatform.instance = FakeWebViewPlatform();
+    SharedPreferences.setMockInitialValues({LinkOpeningPrefs.key: true});
+    await LinkOpeningPrefs.load();
+    addTearDown(() => LinkOpeningPrefs.debugUse(null));
+    final harness = _Harness(transcript: _recent());
+    await tester.pumpWidget(harness.app());
+    await tester.pumpAndSettle();
+
+    await tester.tap(_row('guia'));
+    await tester.pumpAndSettle();
+    expect(harness.launched, [Uri.parse('https://example.com/docs/guia')]);
+    expect(harness.inApp, isEmpty);
+  });
+
   testWidgets('el navegador de la app se abre de verdad y su notch vuelve a '
       'Artefactos', (tester) async {
     _phone(tester);
@@ -385,15 +435,17 @@ void main() {
       );
     }
 
-    testWidgets('mantener pulsado copia el enlace', (tester) async {
+    // A file's long press copies its path; a link's opens the other browser
+    // (its URL has the copy button).
+    testWidgets('mantener pulsado copia la ruta del archivo', (tester) async {
       _phone(tester);
       await mockClipboard(tester);
       await tester.pumpWidget(_Harness(transcript: _recent()).app());
       await tester.pumpAndSettle();
 
-      await tester.longPress(_row('guia'));
+      await tester.longPress(_row('informe.pdf'));
       await tester.pumpAndSettle();
-      expect(copied, 'https://example.com/docs/guia');
+      expect(copied, '/srv/out/informe.pdf');
       // Android shows its own clipboard confirmation: no app toast.
       expectRoutineFeedback(tester, 'Copiado');
       await tester.pump(const Duration(seconds: 5));

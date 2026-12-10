@@ -1,0 +1,16 @@
+{
+  "method": "hosts.remove",
+  "request": {
+    "jsonrpc": "2.0",
+    "id": 34,
+    "method": "hosts.remove",
+    "params": {
+      "host": "ssh_Lab0AAAAAAAAAAAAAAAAAA"
+    }
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 34,
+    "result": {}
+  }
+}

@@ -121,49 +121,46 @@ Future<File> _png(WidgetTester tester, Directory dir, String name) async {
 
 void main() {
   group('floating header', () {
-    testWidgets('no app bar band: the face stands on a centred island, round '
-        'buttons float at the sides', (tester) async {
+    // barra-1463 ronda 2 (el propietario, v46 A, T3's AndroidScreenHeader): ONE row,
+    // the face inside it left of the name, the buttons bare icons. This
+    // supersedes the face standing on a centred island between round
+    // buttons.
+    testWidgets('no app bar band: one row, the face beside the name, bare '
+        'buttons at the sides', (tester) async {
       _phone(tester);
       var back = 0;
       await tester.pumpWidget(_app(_screen(onBack: () => back++)));
       expect(find.byType(AppBar), findsNothing);
       final face = tester.getRect(find.byKey(const ValueKey('test-face')));
       final pill = tester.getRect(_pill);
-      expect((pill.center.dx - 195).abs(), lessThan(1), reason: 'centred');
-      expect((face.center.dx - pill.center.dx).abs(), lessThan(1));
-      // The face STANDS on the island: above it, its feet on the top edge.
-      expect(face.top, lessThan(pill.top));
-      expect(face.bottom - pill.top, FloatingChatHeader.faceOverlap);
-      expect(face.height, FloatingChatHeader.faceSize);
-      expect(face.height, 48);
+      final extent = FloatingChatHeader.insetFor(tester.element(_pill));
+      // Ronda 150 (v71 C): the 64 dp row and, under it, the notice lane
+      // inside the header's extent: 104 dp.
+      expect(FloatingChatHeader.rowHeight, 64);
+      expect(extent, 24 + 104);
+      // The face is IN the row, left of the name, on the same line.
+      expect(face.right, lessThanOrEqualTo(pill.left));
+      expect((face.center.dy - pill.center.dy).abs(), lessThan(1));
+      expect(face.height, lessThanOrEqualTo(FloatingChatHeader.rowFaceSize));
       expect(face.top, greaterThanOrEqualTo(24), reason: 'below status bar');
+      expect(
+        find.byKey(const ValueKey('floating-header-button-face')),
+        findsNothing,
+        reason: 'no circle',
+      );
       for (final key in ['floating-header-back', 'test-new']) {
-        // Vistas v3: the circle is the button's face, under a bare
-        // IconButton (it may be a strip's glass piece).
-        final circle = find.descendant(
-          of: find.byKey(ValueKey(key)),
-          matching: find.byKey(const ValueKey('floating-header-button-face')),
-        );
-        expect(tester.getSize(circle), const Size.square(44));
-        final face = tester.widget<DecoratedBox>(circle).decoration;
-        expect(face, isA<ShapeDecoration>());
-        face as ShapeDecoration;
-        expect(face.shape, isA<CircleBorder>());
-        expect(face.color!.a, greaterThan(0.5), reason: 'surface tint');
+        final button = find.byKey(ValueKey(key));
+        expect(tester.getSize(button).height, greaterThanOrEqualTo(48));
         expect(
-          tester.getSize(find.byKey(ValueKey(key))).height,
-          greaterThanOrEqualTo(48),
-        );
-        expect(
-          (tester.getCenter(circle).dy - pill.center.dy).abs(),
+          (tester.getCenter(button).dy - pill.center.dy).abs(),
           lessThan(1),
-          reason: 'buttons line up with the island',
+          reason: 'buttons line up with the name',
         );
-        expect(tester.getRect(circle).top, greaterThan(24));
+        expect(tester.getRect(button).top, greaterThanOrEqualTo(24));
       }
       expect(
         tester.getCenter(find.byKey(const ValueKey('floating-header-back'))).dx,
-        lessThan(60),
+        lessThan(face.left),
       );
       expect(
         tester.getCenter(find.byKey(const ValueKey('test-new'))).dx,
@@ -365,31 +362,40 @@ void main() {
     });
 
     // the owner (APK 9708): the reply read through the header and the island.
-    // The band is solid down to the header's extent; only the tail fades.
-    testWidgets('a solid band under the header, a short fade, no blur', (
+    // barra-1463 (the owner, calcar T3): the band is opaque down to the header's
+    // extent and below it there is no fade, only the card's corners.
+    testWidgets('a solid band under the header, no fade, no blur', (
       tester,
     ) async {
       _phone(tester);
       await tester.pumpWidget(_app(_screen()));
-      final scrim = tester.widget<DecoratedBox>(
-        find.byKey(const ValueKey('floating-header-scrim')),
+      final scrim =
+          tester
+                  .widget<CustomPaint>(
+                    find.byKey(const ValueKey('floating-header-scrim')),
+                  )
+                  .painter!
+              as ChatHeaderBandPainter;
+      expect(
+        scrim.color,
+        FloatingChatHeader.bandColor(AppTheme.hermesRedDark.hermes),
       );
-      final gradient =
-          (scrim.decoration as BoxDecoration).gradient! as LinearGradient;
-      final bg = AppTheme.hermesRedDark.hermes.background;
-      expect(gradient.colors.first.a, 1);
-      expect(gradient.colors[1].a, 1);
-      expect(gradient.colors.last.a, 0);
-      expect(gradient.colors.first.r, closeTo(bg.r, 0.01));
+      expect(scrim.color.a, 1);
       final height = tester
           .getSize(find.byKey(const ValueKey('floating-header-scrim')))
           .height;
-      // Opaque down to the header's extent, then the tail.
+      // Opaque down to the header's extent, then the card's corners.
       final inset = FloatingChatHeader.insetFor(tester.element(_pill));
       expect(height, inset + FloatingChatHeader.scrimTail);
-      expect(gradient.stops![1], closeTo(inset / height, 0.001));
-      // The status bar, the 48 dp face, the island and the tail.
-      expect(height, inInclusiveRange(120, 150));
+      // L2 (the owner, 04-dic): the card's edge goes up to the row (24 + 64); the
+      // notice lane under it is the card's. The transcript still keeps the
+      // whole header clear ([insetFor]).
+      expect(scrim.extent, closeTo(24 + FloatingChatHeader.rowHeight, 0.001));
+      // A phone is not split: no side margins.
+      expect(scrim.inset, 0);
+      // One row (v46 A; 64 dp since tramo 10) and, under it, the notice
+      // lane (ronda 150, v71 C): 24 + 104 + the card's 28 corners.
+      expect(height, 24 + 104 + FloatingChatHeader.scrimTail);
       expect(find.byType(BackdropFilter), findsNothing);
       // The scrim never takes a touch: a tap under it reaches the content.
       final hits = tester
@@ -397,10 +403,9 @@ void main() {
           .path
           .map((e) => e.target);
       expect(
-        hits.whereType<RenderDecoratedBox>().any((r) {
-          final d = r.decoration;
-          return d is BoxDecoration && d.gradient != null;
-        }),
+        hits.whereType<RenderCustomPaint>().any(
+          (r) => r.painter is ChatHeaderBandPainter,
+        ),
         isFalse,
       );
     });
@@ -433,7 +438,11 @@ void main() {
       ('phone 360', Size(360, 800)),
       ('tablet', Size(1280, 800)),
     ]) {
-      testWidgets('text scale 2.0 on $label fits, centred', (tester) async {
+      // barra-1463 (the owner, v46 A): the name is the row's title, beside the
+      // face; at text ×2 it still fits between the face and the buttons.
+      testWidgets('text scale 2.0 on $label fits, beside the face', (
+        tester,
+      ) async {
         _phone(tester, size: size);
         await tester.pumpWidget(
           _app(
@@ -445,9 +454,21 @@ void main() {
         );
         expect(tester.takeException(), isNull);
         final pill = tester.getRect(_pill);
+        final face = tester.getRect(
+          find.byKey(const ValueKey('floating-header-faces')),
+        );
+        final add = tester.getRect(find.byKey(const ValueKey('test-new')));
         expect(pill.left, greaterThanOrEqualTo(48));
         expect(pill.right, lessThanOrEqualTo(size.width - 48));
-        expect(pill.center.dx, closeTo(size.width / 2, 1));
+        // Beside the face, at the start of the row (T3's title).
+        expect(
+          pill.left - face.right,
+          closeTo(FloatingChatHeader.rowFaceGap, 0.5),
+        );
+        expect(pill.center.dy, closeTo(face.center.dy, 0.5));
+        // Negative: the long name never runs over the face or the buttons.
+        expect(pill.overlaps(face), isFalse);
+        expect(pill.overlaps(add), isFalse);
         final paragraph = tester.renderObject<RenderParagraph>(
           find.descendant(of: _text, matching: find.byType(RichText)),
         );
@@ -462,22 +483,20 @@ void main() {
       });
     }
 
-    testWidgets('light theme: the scrim follows the background', (
-      tester,
-    ) async {
+    testWidgets('light theme: the band follows the theme', (tester) async {
       _phone(tester);
       await tester.pumpWidget(_app(_screen(), theme: AppTheme.hermesRedLight));
       expect(tester.takeException(), isNull);
-      final scrim = tester.widget<DecoratedBox>(
-        find.byKey(const ValueKey('floating-header-scrim')),
-      );
-      final first =
-          ((scrim.decoration as BoxDecoration).gradient! as LinearGradient)
-              .colors
-              .first;
+      final scrim =
+          tester
+                  .widget<CustomPaint>(
+                    find.byKey(const ValueKey('floating-header-scrim')),
+                  )
+                  .painter!
+              as ChatHeaderBandPainter;
       expect(
-        first.r,
-        closeTo(AppTheme.hermesRedLight.hermes.background.r, 0.01),
+        scrim.color,
+        FloatingChatHeader.bandColor(AppTheme.hermesRedLight.hermes),
       );
     });
   });
@@ -525,9 +544,10 @@ void main() {
       ),
     );
 
-    // Vistas v3 (the owner): [Vistas] [Ajustes], two round buttons apart, each
-    // its own circle as the left one; no shared pill.
-    testWidgets('the right buttons stand apart, each its own circle; the '
+    // Vistas v3 (the owner): [Vistas] [Ajustes], two buttons apart, no
+    // shared pill. barra-1463 (el propietario, v46 A): they are bare icons, as T3's;
+    // the circles do not come back.
+    testWidgets('the right buttons stand apart, each its own bare icon; the '
         'island touches nothing', (tester) async {
       _phone(tester, size: const Size(480, 704));
       await tester.pumpWidget(_app(wide()));
@@ -539,30 +559,30 @@ void main() {
       final pair = tester.getRect(
         find.byKey(const ValueKey('floating-header-trailing-pair')),
       );
-      Rect face(String key) => tester.getRect(
-        find.descendant(
-          of: find.byKey(ValueKey(key)),
-          matching: find.byKey(const ValueKey('floating-header-button-face')),
-        ),
-      );
       final views = tester.getRect(find.byKey(const ValueKey('test-views')));
       final add = tester.getRect(find.byKey(const ValueKey('test-new')));
-      // Each keeps a 48 dp target around its 44 dp circle.
+      // Each keeps a 48 dp target around its icon.
       for (final rect in [views, add]) {
         expect(rect.width, greaterThanOrEqualTo(48));
         expect(rect.height, greaterThanOrEqualTo(48));
       }
       for (final key in ['test-list', 'test-views', 'test-new']) {
         expect(
-          face(key).size,
-          const Size.square(FloatingChatHeader.buttonSize),
+          find.descendant(
+            of: find.byKey(ValueKey(key)),
+            matching: find.byType(Icon),
+          ),
+          findsOneWidget,
+          reason: key,
         );
       }
-      // Apart: at least 8 dp between the two circles.
+      // Negative: no circle under any of them (v46 A).
       expect(
-        face('test-new').left - face('test-views').right,
-        greaterThanOrEqualTo(FloatingChatHeader.pairGap),
+        find.byKey(const ValueKey('floating-header-button-face')),
+        findsNothing,
       );
+      // Apart: the two targets never overlap.
+      expect(views.right, lessThanOrEqualTo(add.left));
       expect(pair.contains(views.center), isTrue);
       expect(pair.contains(add.center), isTrue);
       final list = tester.getRect(find.byKey(const ValueKey('test-list')));
@@ -589,39 +609,45 @@ void main() {
         inset,
         24 + FloatingChatHeader.heightFor(TextScaler.noScaling, compact: true),
       );
-      // One row: the island as tall as an event, 4 dp of air above it and
-      // the 4 below, no face. The full header keeps only 1 dp above its
-      // face since the face stands on the island (62c19919); the row keeps
-      // 4 above the island so the 44 dp side buttons, centred on it, stay
-      // below the status bar. So it is the full header less the face and
-      // those 3 dp, not less the whole face.
+      // One row: the island as tall as an event, 8 dp of air above it and
+      // the 8 below (tramo 10, the owner: 64 dp). barra-1463 (v46 A): the full
+      // header is that same row with the face inside it, so compact only
+      // drops the face and keeps the height. Ronda 150 (v71 C): the header
+      // is that row and the notice lane under it, compact or not.
+      expect(FloatingChatHeader.rowHeight, 8 + IslandMetrics.eventHeight + 8);
+      // Negative: never the old 56 dp row.
+      expect(
+        FloatingChatHeader.rowHeight,
+        isNot(4 + IslandMetrics.eventHeight + 4),
+      );
       expect(
         FloatingChatHeader.heightFor(TextScaler.noScaling, compact: true),
-        4 + IslandMetrics.eventHeight + 4,
+        104,
       );
       expect(
         FloatingChatHeader.heightFor(TextScaler.noScaling) -
             FloatingChatHeader.heightFor(TextScaler.noScaling, compact: true),
-        // The face's overlap never moves the island's top edge, so it adds
-        // nothing to the header's extent.
-        FloatingChatHeader.faceSize - 3,
+        0,
       );
-      expect(pill.top, lessThan(24 + 8));
+      expect(pill.top, greaterThanOrEqualTo(24), reason: 'below status bar');
+      expect(
+        pill.center.dy,
+        closeTo(24 + FloatingChatHeader.rowHeight / 2, 0.5),
+      );
       expect(pill.bottom, lessThanOrEqualTo(inset));
       final list = tester.getRect(find.byKey(const ValueKey('test-list')));
       expect((list.center.dy - pill.center.dy).abs(), lessThan(1));
+      // Negative: compact is never taller than the full row.
+      expect(
+        inset,
+        lessThanOrEqualTo(FloatingChatHeader.insetFor(tester.element(_pill))),
+      );
     });
 
     test('compact below 560 dp above the keyboard', () {
-      expect(
-        FloatingChatHeader.compactFor(height: 704, keyboard: 0),
-        isFalse,
-      );
+      expect(FloatingChatHeader.compactFor(height: 704, keyboard: 0), isFalse);
       // The open Fold with an 800 px keyboard at 2.625: 305 dp.
-      expect(
-        FloatingChatHeader.compactFor(height: 704, keyboard: 305),
-        isTrue,
-      );
+      expect(FloatingChatHeader.compactFor(height: 704, keyboard: 305), isTrue);
       // A phone keeps its face.
       expect(
         FloatingChatHeader.compactFor(height: 915, keyboard: 320),

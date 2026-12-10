@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:hermes_android/core/design/hicons.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -14,7 +16,7 @@ import '../screens/gateway_manager_screen.dart';
 import '../screens/herdr_agents_screen.dart';
 import '../screens/mission_control_screen.dart';
 import '../screens/profiles_screen.dart';
-import '../screens/projects_center_screen.dart';
+import 'projects/projects_center_with_agents.dart';
 import '../screens/session_list_screen.dart';
 import '../screens/voice_settings_screen.dart';
 import '../screens/tasks_screen.dart';
@@ -22,13 +24,13 @@ import '../services/active_profile_scope.dart';
 import '../services/connection_manager.dart';
 import '../services/connection_status.dart';
 import '../services/drawer_swipe_prefs.dart';
+import '../services/screen_read_timing.dart';
 import '../services/new_session_factory.dart';
 import '../services/session_archive.dart';
 import '../services/tui_gateway_client.dart';
 import '../navigation/chat_route.dart';
 import '../navigation/instance_route_guard.dart';
-import '../design/glass_strip.dart';
-import '../design/tokens.dart' show HermesRadius;
+import '../design/tokens.dart' show HermesChrome, HermesRadius;
 import '../theme/app_theme.dart';
 import '../utils/home_recent_sessions.dart';
 import '../utils/session_timestamp.dart';
@@ -65,6 +67,7 @@ enum DrawerSection {
   profiles,
   agents,
   capabilities,
+  connectors,
   memory,
   soul,
   cron,
@@ -103,6 +106,26 @@ CapabilitiesHub buildCapabilitiesHub({
     profile: profile,
     learnLauncher: lasChatFor(connection, profile),
     runtimeSessionId: runtimeSessionId,
+  );
+}
+
+/// «Conectores» for [connection]: the Nous apps, the server's GitHub/GitLab,
+/// the agents' sign-ins and messaging. Its own page, apart from Extensions'
+/// MCP tab, as the official app keeps Connections apart from MCP. Shared by
+/// the drawer, Ajustes, the profile hub and Hilos ⋯ → Conexiones.
+CapabilitiesHub buildConnectorsHub({
+  required SavedConnection connection,
+  required ConnectionManager connManager,
+  String? profileOverride,
+}) {
+  final fixedProfile = profileOverride?.trim();
+  final profile = fixedProfile != null && fixedProfile.isNotEmpty
+      ? fixedProfile
+      : connManager.activeProfileFor(connection.id);
+  return CapabilitiesHub(
+    connection: connection,
+    profile: profile,
+    connectors: true,
   );
 }
 
@@ -185,6 +208,8 @@ class HermesDrawer extends StatelessWidget {
     }
     Navigator.pop(context); // close drawer
     if (section == current) return;
+    // `[lecturas]`: what the section reads from here on is its own.
+    ScreenReadTiming.opened(section.name);
     // The root navigator, not the nearest one: inside a tablet detail pane the
     // nearest navigator is the pane's, and a section pushed there nests a whole
     // second screen (app bar, rail, drawer) inside the first.
@@ -205,6 +230,7 @@ class HermesDrawer extends StatelessWidget {
     }
     Navigator.pop(context);
     if (current == DrawerSection.home) return;
+    ScreenReadTiming.opened(DrawerSection.home.name);
     Navigator.of(context, rootNavigator: true).popUntil((r) => r.isFirst);
   }
 
@@ -250,7 +276,7 @@ class HermesDrawer extends StatelessWidget {
       OwnedResourceHost<TuiGatewayClient>(
         create: () => gatewayFactory(active),
         release: (gateway) => gateway.close(),
-        builder: (_, gateway) => ProjectsCenterScreen(
+        builder: (_, gateway) => projectsCenterWithAgents(
           connection: active,
           connectionManager: connManager,
           gateway: gateway,
@@ -311,27 +337,15 @@ class HermesDrawer extends StatelessWidget {
   static Color _selectedTint(HermesThemeColors colors) =>
       colors.surfaceVariant.withValues(alpha: 0.58);
 
-  /// The drawer is real glass (the smoked tone of a text-heavy panel, one
-  /// blur) where its inks read on it, for every ink of the panel and the
-  /// selected row; otherwise, and without blur, the opaque surface of
-  /// before.
+  /// Carril M (barrido de cristal líquido): el cajón lateral es superficie
+  /// sólida opaca (`colors.surface`) sin `HermesGlassPanel` ni cristal ahumado.
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).hermes;
-    final tint = _selectedTint(colors);
-    return HermesGlassPanel(
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.horizontal(
-          right: Radius.circular(HermesRadius.card),
-        ),
-      ),
-      fallbackFill: colors.surface,
-      overs: [(colors.textPrimary, tint), (colors.accentHover, tint)],
-      builder: (context, fill, glass) => _buildDrawer(context, fill, glass),
-    );
+    return _buildDrawer(context, colors.surface);
   }
 
-  Widget _buildDrawer(BuildContext context, Color fill, bool glass) {
+  Widget _buildDrawer(BuildContext context, Color fill) {
     final colors = Theme.of(context).hermes;
     final strings = Strings.of(context);
     final conn = connection;
@@ -343,10 +357,11 @@ class HermesDrawer extends StatelessWidget {
 
     bool supports(CapState state) => hasConn && !state.isNo;
 
+    // Sin elevación a mano (L3b): en Material 3 el cajón no pinta sombra
+    // (medido); lo separa de la página el velo de detrás.
     return Drawer(
       backgroundColor: fill,
       surfaceTintColor: Colors.transparent,
-      elevation: glass ? 0 : 12,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.horizontal(
           right: Radius.circular(HermesRadius.card),
@@ -517,12 +532,8 @@ class HermesDrawer extends StatelessWidget {
                     selected: current == DrawerSection.missionControl,
                     enabled: hasConn,
                     disabledHint: strings.drawerNeedInstance,
-                    // `connected` es la misma señal de salud de gateway que ya
-                    // muestra la cabecera; no es un estado por-bot, pero es la
-                    // mejor aproximación disponible sin datos nuevos.
-                    trailing: hasConn && connected
-                        ? _StatusDot(color: colors.success)
-                        : null,
+                    // L2 (el propietario, 04-dic): sin punto verde. Era la salud del
+                    // gateway, que ya dice la cabecera; no la de cada bot.
                     onTap: () => !hasConn
                         ? _showNeedsGateway(context)
                         : _go(
@@ -583,6 +594,27 @@ class HermesDrawer extends StatelessWidget {
                       _profileHub,
                     ),
                   ),
+                  // «Conectores» beside the profile, where Skills · Plugins ·
+                  // MCP are reached: the official app lists Connections as a
+                  // section of its own right after MCP (op9: … Plugins, MCP,
+                  // ConnectedAccounts).
+                  _DrawerItem(
+                    key: const ValueKey('drawer-connectors'),
+                    // Not Bots' hub mark, right above it.
+                    icon: HIcons.link_rounded,
+                    label: strings.connTitle,
+                    selected: current == DrawerSection.connectors,
+                    enabled: hasConn,
+                    disabledHint: strings.drawerNeedInstance,
+                    onTap: () => _goWithConnection(
+                      context,
+                      DrawerSection.connectors,
+                      (active) => buildConnectorsHub(
+                        connection: active,
+                        connManager: connManager,
+                      ),
+                    ),
+                  ),
                   if (conn != null && supports(capabilities.sessionsRead))
                     // Recents follow the active profile, even when it is
                     // switched while the drawer is open.
@@ -620,7 +652,7 @@ class HermesDrawer extends StatelessWidget {
             // como un problema real tras probar el rediseño en el Pixel.
             DecoratedBox(
               decoration: BoxDecoration(
-                color: glass ? Colors.transparent : colors.surface,
+                color: colors.surface,
                 border: Border(
                   top: BorderSide(
                     color: colors.divider.withValues(alpha: 0.44),
@@ -894,16 +926,18 @@ class _DrawerHeader extends StatelessWidget {
         animated: !reduceMotion,
         crossAxisUnconstrained: false,
         alignmentOffset: const Offset(-10, 0),
+        // Un menú como los del tema (L3b): sin sombra de elevación, la
+        // línea del chrome lo recorta.
         style: MenuStyle(
           backgroundColor: WidgetStatePropertyAll(colors.surface),
           surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
-          elevation: const WidgetStatePropertyAll(10),
+          elevation: const WidgetStatePropertyAll(0),
           minimumSize: const WidgetStatePropertyAll(Size(240, 0)),
           maximumSize: const WidgetStatePropertyAll(Size(280, double.infinity)),
           shape: WidgetStatePropertyAll(
             RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(16),
-              side: BorderSide(color: colors.divider.withValues(alpha: 0.72)),
+              side: BorderSide(color: HermesChrome.of(colors).line),
             ),
           ),
           padding: const WidgetStatePropertyAll(

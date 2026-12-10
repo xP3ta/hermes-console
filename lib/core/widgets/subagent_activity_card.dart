@@ -1,9 +1,11 @@
 import 'package:hermes_android/core/design/hicons.dart';
+
 import 'dart:async';
 
-import 'package:flutter/cupertino.dart'
-    show CupertinoSlidingSegmentedControl;
+import 'package:flutter/cupertino.dart' show CupertinoSlidingSegmentedControl;
 import 'package:flutter/material.dart';
+
+import 'hermes_stop_circle.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../design/hermes_design.dart';
@@ -21,11 +23,16 @@ import '../services/delegation_control.dart';
 import '../theme/app_theme.dart';
 import '../utils/plain_preview.dart';
 import 'activity_pill.dart' show ActivityTicker, formatTurnElapsed;
+import 'chat_status_pill.dart' show ChatStatusPill;
 import 'delegation_pause_menu.dart';
 import 'subagent_work_pill.dart';
 import 'chat/delegated_child_cards.dart' show delegatedChildState;
 import 'chat/delegated_icons.dart';
+import 'chat/chat_live_work.dart';
 import 'chat/delegated_work_pill.dart';
+import 'chat/chat_turn_agents.dart';
+import 'chat/console_work_pill.dart';
+import 'chat/work_provider_logos.dart' show workProviderOf;
 
 /// Display-safe result returned by the owner-scoped tail callback.
 final class SubagentTailView {
@@ -49,27 +56,20 @@ final class SubagentSteerView {
   bool get queued => status == 'queued';
 }
 
-typedef SubagentTailLoader = Future<SubagentTailView> Function(
-  SubagentActivity activity,
-);
-typedef SubagentSteerSender = Future<SubagentSteerView> Function(
-  SubagentActivity activity,
-  String text,
-);
-typedef SubagentStopRequester = Future<bool> Function(
-  SubagentActivity activity,
-);
-typedef SubagentTailScheduler = VoidCallback Function(
-  Duration delay,
-  VoidCallback callback,
-);
+typedef SubagentTailLoader =
+    Future<SubagentTailView> Function(SubagentActivity activity);
+typedef SubagentSteerSender =
+    Future<SubagentSteerView> Function(SubagentActivity activity, String text);
+typedef SubagentStopRequester =
+    Future<bool> Function(SubagentActivity activity);
+typedef SubagentTailScheduler =
+    VoidCallback Function(Duration delay, VoidCallback callback);
 
 /// Opens a live watch of the child, or null when none can be offered (no
 /// child session, no watch-capable gateway). The detail page owns the result
 /// and closes it when it is covered or left.
-typedef SubagentLiveWatchOpener = SubagentLiveWatch? Function(
-  SubagentActivity activity,
-);
+typedef SubagentLiveWatchOpener =
+    SubagentLiveWatch? Function(SubagentActivity activity);
 
 /// Lets the unified activity panel open a subagent (detail page, or the
 /// floating list when several and none is preselected).
@@ -77,6 +77,12 @@ class SubagentActivityController {
   void Function(SubagentActivity? selected)? _opener;
 
   void open([SubagentActivity? activity]) => _opener?.call(activity);
+
+  /// What opens a subagent while this controller's card is mounted; null
+  /// while there is none, so a surface offers no «›» that would do nothing
+  /// (L9: the subagent cards in the chat's turn).
+  void Function(SubagentActivity activity)? get opener =>
+      _opener == null ? null : open;
 
   /// Finished / total subagents of the card this controller serves, kept up
   /// to date (after the frame, never during a build) whether the card is
@@ -90,9 +96,29 @@ class SubagentActivityController {
 
 /// Owns the roster, detail lease and controls; its sole chat surface is the
 /// compact work pill. The sheet and open detail follow this same roster.
+///
+/// Given [live] (a chat, since the owner's «una sola píldora», 29 nov) it
+/// draws nothing of its own: the one pill above the input counts its work
+/// and shows [liveSection] in its sheet.
 class SubagentActivityCard extends StatefulWidget {
   final List<SubagentActivity> activities;
   final String? headerName;
+
+  /// The chat's live work, fed by this card: its counts after each frame and
+  /// its part of the one pill's sheet (agent › subagents, the processes).
+  final ChatLiveWork? live;
+
+  /// Opens the chat's queue (the one pill's «N en cola»).
+  final VoidCallback? onOpenQueue;
+
+  /// The turn each agent appeared in, the running turn (null: none runs)
+  /// and the last started one: the one pill counts the agents of the turn.
+  final int? Function(SubagentActivity agent)? turnOf;
+  final int? activeTurn;
+  final int? latestTurn;
+
+  /// The agent the subagents hang from in that sheet («xPeta»).
+  final String? liveName;
 
   /// Design B: this card is the capsule above the composer, not the header's
   /// pill. The header stays identity only; this one draws nothing at rest and
@@ -181,6 +207,12 @@ class SubagentActivityCard extends StatefulWidget {
   const SubagentActivityCard({
     required this.activities,
     this.headerName,
+    this.live,
+    this.liveName,
+    this.onOpenQueue,
+    this.turnOf,
+    this.activeTurn,
+    this.latestTurn,
     this.headerIdle,
     this.headerPriority = false,
     this.capsule = false,
@@ -254,16 +286,21 @@ class _SubagentActivityCardState extends State<SubagentActivityCard> {
   bool get _hasAgents => _presentation.isNotEmpty || _genericRowCount > 0;
   bool get _hasBackground {
     final turn = widget.turnSnapshot;
+    // What rests (a goal paused or ended, a loop ended) is listed there too,
+    // to be resumed or cleared, though it is not counted.
     return widget.backgroundSectionBuilder != null &&
         turn != null &&
-        turn.backgroundCount > 0;
+        (turn.backgroundCount > 0 || turn.hasRestingWork);
   }
 
-  List<int> get _sheetTabs => [
-    if (_hasTasks) 0,
-    if (_hasAgents) 1,
-    if (_hasBackground) 2,
-  ];
+  /// Opened from the pill's «N de M tareas»: the tasks alone, as the
+  /// maqueta of 08-dic (no tabs repeating the count). The agents keep their
+  /// own segment of the pill.
+  bool _tasksOnly = false;
+
+  List<int> get _sheetTabs => _tasksOnly && _hasTasks
+      ? const [0]
+      : [if (_hasTasks) 0, if (_hasAgents) 1, if (_hasBackground) 2];
   bool get _tabbed => _sheetTabs.length > 1;
   int get _activeTab {
     final tabs = _sheetTabs;
@@ -272,13 +309,17 @@ class _SubagentActivityCardState extends State<SubagentActivityCard> {
   }
 
   bool get _showTasks => _hasTasks && (!_tabbed || _activeTab == 0);
-  bool get _showAgents => !_tabbed || _activeTab == 1;
+  bool get _showAgents => !_tasksOnly && (!_tabbed || _activeTab == 1);
   bool get _showBackground =>
-      !_tabbed || _activeTab == (_hasBackground ? 2 : _sheetTabs.last);
+      !_tasksOnly &&
+      (!_tabbed || _activeTab == (_hasBackground ? 2 : _sheetTabs.last));
   String _tabLabel(Strings s, int tab) => switch (tab) {
     0 => s.agentTasksPillTitle(widget.tasks!.done, widget.tasks!.total),
     1 => s.subagentPillAgents,
-    _ => s.activityProcessCount(widget.turnSnapshot?.backgroundCount ?? 0),
+    _ => s.activityProcessCount(
+      (widget.turnSnapshot?.backgroundCount ?? 0) +
+          (widget.turnSnapshot?.restingCount ?? 0),
+    ),
   };
   late final ValueNotifier<List<SubagentActivity>> _roster = ValueNotifier(
     _reachable,
@@ -391,8 +432,10 @@ class _SubagentActivityCardState extends State<SubagentActivityCard> {
     _reopenableSignature = ActivitySnapshot(subagents: widget.reopenable);
     _sheetSignature = _activitySheetSignature();
     widget.controller?._opener = _openFromController;
+    widget.live?.addListener(_onLiveThreads);
     _observeSteps();
     _publishCounts();
+    _publishLive();
   }
 
   void _observeSteps() {
@@ -426,6 +469,12 @@ class _SubagentActivityCardState extends State<SubagentActivityCard> {
       _observeSteps();
     }
     _publishCounts();
+    if (oldWidget.live != widget.live) {
+      oldWidget.live?.detach(_liveSection);
+      oldWidget.live?.removeListener(_onLiveThreads);
+      widget.live?.addListener(_onLiveThreads);
+    }
+    _publishLive();
     final signature = _activitySheetSignature();
     if (signature != _sheetSignature) {
       _sheetSignature = signature;
@@ -441,6 +490,8 @@ class _SubagentActivityCardState extends State<SubagentActivityCard> {
     if (widget.controller?._opener == _openFromController) {
       widget.controller?._opener = null;
     }
+    widget.live?.removeListener(_onLiveThreads);
+    widget.live?.detach(_liveSection);
     _roster.dispose();
     _sheetRevision.dispose();
     _steps.dispose();
@@ -463,12 +514,261 @@ class _SubagentActivityCardState extends State<SubagentActivityCard> {
     });
   }
 
+  /// The one pill's drawn face: «Agentes» grows from it.
+  final GlobalKey _chipFace = GlobalKey(debugLabel: 'chat-work-chip-face');
+
+  /// The one pill: this chat's work (and its threads', told by the band)
+  /// as the T3 chip. Its tap opens the threads' sheet when there are
+  /// threads, else this chat's own sheet (tabs, pause, stops).
+  Widget _chip(
+    BuildContext context,
+    String label,
+    VoidCallback open, {
+    required bool failed,
+  }) {
+    final live = widget.live!;
+    final own = _liveState();
+    final threads = _drawnThreads = live.threads;
+    // The threads' band shows what waits for the owner: it takes the place
+    // — but the queue keeps its entry (its only one): the pill then shows
+    // its queue alone. A group the person closed keeps queue and threads.
+    final bandBusy = live.bandBusy;
+    final queueOnly = bandBusy || _groupHidden;
+    if (bandBusy && widget.queuedCount == 0) return const SizedBox.shrink();
+    final threadsShown = !bandBusy && threads.active > 0;
+    // Only ended threads (v30): the pill stays, to reopen them in
+    // «Agentes»; those removed from «Terminados» are not counted.
+    final threadsEnded = !bandBusy && threads.active == 0 && threads.ended > 0;
+    final turnOf = widget.turnOf;
+    final latest = widget.latestTurn;
+    final mine = queueOnly
+        ? null
+        : chatTurnAgents(
+            [
+              for (final a in widget.activities)
+                if (!widget.closedIds.contains(a.key.stableId)) a,
+            ],
+            activeEpoch: widget.activeTurn,
+            latestEpoch: latest,
+            // Never seen by this chat (hydrated): an earlier turn.
+            turnOf: (a) => turnOf?.call(a) ?? -1,
+          );
+    // Threads at work count; ended ones only while nothing is at work and
+    // until they are removed from «Terminados» (the band tells that count).
+    final counted = mine == null && !threadsShown
+        ? null
+        : ConsoleWorkPillAgents(
+            providers: [
+              ...?mine?.providers,
+              if (threadsShown)
+                for (final id in threads.agents)
+                  if (!(mine?.providers.contains(workProviderOf(id)) ?? false))
+                    workProviderOf(id),
+            ],
+            live: (mine?.live ?? 0) + (threadsShown ? threads.active : 0),
+            total: (mine?.total ?? 0) + (threadsShown ? threads.total : 0),
+            settled:
+                (mine?.settled ?? 0) +
+                (threadsShown ? threads.total - threads.active : 0),
+            turnActive: (mine?.turnActive ?? false) || threadsShown,
+            latestTurn: mine?.latestTurn ?? true,
+          );
+    // The ended threads say «N terminados» only where nothing else of the
+    // agents was said: what the pill showed otherwise stays as it was.
+    final agents = threadsEnded && counted?.segment == null
+        ? ConsoleWorkPillAgents(
+            providers: const [],
+            live: 0,
+            total: threads.ended,
+            settled: threads.ended,
+            turnActive: true,
+            latestTurn: true,
+          )
+        : counted;
+    final locked = widget.interactionsLocked;
+    return Padding(
+      key: const ValueKey('chat-work-chip'),
+      padding: widget.capsulePadding,
+      child: Center(
+        child: KeyedSubtree(
+          key: _chipFace,
+          child: ConsoleWorkPill(
+            working:
+                (!queueOnly && own.working) ||
+                (threadsShown && threads.working > 0),
+            agents: agents,
+            queued: widget.queuedCount,
+            // What the capsule showed (owner: nothing is lost): processes
+            // at work, the unfinished plan, and its words for a reader.
+            // Alive in the background: counted as active (the owner, 14060).
+            processes: queueOnly
+                ? 0
+                : widget.turnSnapshot?.backgroundCount ?? 0,
+            tasksDone: queueOnly ? null : widget.tasks?.done,
+            tasksTotal: queueOnly ? null : widget.tasks?.total,
+            detail: queueOnly ? null : label,
+            failed: !queueOnly && failed,
+            onTap: locked ? null : open,
+            onQueueTap: locked ? null : widget.onOpenQueue,
+            // «1 de 7 tareas» opens this chat's own sheet on its tasks: the
+            // threads' sheet has none, and the own one opens on its agents.
+            onTasksTap: locked || queueOnly || !_hasTasks
+                ? null
+                : () => unawaited(_openList(tab: 0, tasksOnly: true)),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// The person closed the group (or it has nothing left): its agents
+  /// are hidden; the chat's queue and threads at work keep the pill.
+  bool _groupHidden = false;
+
+  /// The threads' counts (told by the band) the chip last drew.
+  ChatThreadsCount _drawnThreads = ChatThreadsCount.none;
+
+  bool _drawnBusy = false;
+
+  /// Whether the band had heard this chip claim the place when it drew.
+  bool _drawnClaimed = false;
+
+  void _onLiveThreads() {
+    final live = widget.live;
+    final threads = live?.threads ?? ChatThreadsCount.none;
+    final busy = live?.bandBusy ?? false;
+    final claimed = live?.state.shown ?? false;
+    if ((threads != _drawnThreads ||
+            busy != _drawnBusy ||
+            claimed != _drawnClaimed) &&
+        mounted) {
+      final busyChanged = busy != _drawnBusy;
+      setState(() {
+        _drawnThreads = threads;
+        _drawnBusy = busy;
+        _drawnClaimed = claimed;
+      });
+      // The band's strip came or went: the chip's place changes with it
+      // even if the capsule's own rules did not.
+      if (busyChanged) {
+        _liveShown = _chipShown && !busy;
+        _publishLive(now: true);
+      }
+    }
+  }
+
+  Future<void> _openFromChip() async {
+    if (widget.live?.openThreads(_chipFace) ?? false) return;
+    await _openList();
+  }
+
+  bool _livePublishScheduled = false;
+
+  /// Whether the capsule, by its rules, would show now.
+  bool _chipShown = false;
+
+  /// Whether the chip is drawn now: the capsule's rules, unless the band's
+  /// strip (a permission, a key…) takes its place.
+  bool _liveShown = false;
+
+  /// Tells the one pill what is alive. [now] only from a listener or a
+  /// post-frame callback (never inside a build): from there a callback
+  /// registered for after the frame would wait for a frame nobody asked
+  /// for. initState, didUpdateWidget and build always defer (they run
+  /// inside a build, where telling the band would rebuild it mid-build).
+  void _publishLive({bool now = false}) {
+    final live = widget.live;
+    if (live == null) return;
+    if (now) {
+      if (!mounted) return;
+      live.publish(
+        _liveState(),
+        section: _liveSection,
+        openOwn: () => unawaited(_openList()),
+      );
+      return;
+    }
+    if (_livePublishScheduled) return;
+    _livePublishScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _livePublishScheduled = false;
+      final live = widget.live;
+      if (!mounted || live == null) return;
+      live.publish(
+        _liveState(),
+        section: _liveSection,
+        openOwn: () => unawaited(_openList()),
+      );
+    });
+  }
+
+  /// The pill's count, as the capsule read it: the agents not closed from
+  /// the chat and the processes. One confirmed not active is counted but
+  /// never active; one of unknown state is active but never «working».
+  ChatLiveWorkState _liveState() {
+    final turn = widget.turnSnapshot;
+    final shown = [
+      for (final a in widget.activities)
+        if (!widget.closedIds.contains(a.key.stableId)) a,
+    ];
+    bool absent(SubagentActivity a) => widget.absentConfirmed.contains(a.key);
+    final count = SubagentGroupCount.of(
+      shown,
+      genericTotal: widget.safeChildCount.clamp(0, 6),
+    );
+    final generic = (count.total - shown.length).clamp(0, 6);
+    final agents =
+        shown.where((a) => !a.isTerminal && !absent(a)).length + generic;
+    final stale = widget.unconfirmed || (turn?.subagentsStale ?? false);
+    final sure = !stale && shown.any((a) => subagentIsLive(a) && !absent(a));
+    final processes = turn?.backgroundCount ?? 0;
+    final processesSure = processes > 0 && !(turn?.processesStale ?? false);
+    // What rests is in the total, never active: «0/1», and it does not spin.
+    final resting = turn?.restingCount ?? 0;
+    return ChatLiveWorkState(
+      active: agents + processes,
+      total: count.total + processes + resting,
+      working: sure || processesSure,
+      locked: widget.interactionsLocked,
+      shown: _liveShown,
+      background: processes,
+    );
+  }
+
+  /// The chat's part of the one pill's sheet.
+  Widget _liveSection(BuildContext context, VoidCallback close) =>
+      _LiveWorkSection(owner: this, close: close);
+
+  /// The sheet shows [_liveSection]: what changes reaches it, the detail
+  /// lease is held and the finished rows are read, as for the old list.
+  VoidCallback _attachLive() {
+    _surfaceOpen = true;
+    _sheetDirty = false;
+    VoidCallback? release;
+    var attached = true;
+    // The lease may tell the chat at once: never mid-build.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !attached) return;
+      release = widget.acquirePresentation?.call();
+      _readFinishedRecords();
+    });
+    return () {
+      attached = false;
+      _surfaceOpen = false;
+      release?.call();
+    };
+  }
+
   void _openFromController(SubagentActivity? activity) {
     if (!mounted || widget.interactionsLocked) return;
     final reachable = _reachable;
     if (activity != null &&
         reachable.any((candidate) => candidate.key == activity.key)) {
       unawaited(_openDetail(activity));
+    } else if (_liveShown && (widget.live?.openThreads(_chipFace) ?? false)) {
+      // The one pill shows threads too: their sheet, with this chat's part.
+    } else if (widget.live?.open() ?? false) {
+      // The band's pill shows this work: its sheet.
     } else {
       unawaited(_openList());
     }
@@ -533,7 +833,7 @@ class _SubagentActivityCardState extends State<SubagentActivityCard> {
   /// approved video: «En segundo plano · 0:04» while work runs, «Delegado ·
   /// 0:06» once it ended. Other surfaces keep the plain «Actividad».
   String _sheetTitle(Strings s, DateTime now) {
-    if (widget.headerName == null && !widget.capsule) {
+    if (widget.headerName == null && !widget.capsule && widget.live == null) {
       return s.activitySheetTitle;
     }
     Duration? longest;
@@ -550,11 +850,22 @@ class _SubagentActivityCardState extends State<SubagentActivityCard> {
         : s.chatDelegatesSheetDone(clock);
   }
 
-  Future<void> _openList() async {
+  /// Where the sheet hangs from: the pill's face when it is drawn, else
+  /// this card.
+  Rect? _sheetOrigin() {
+    final face = _chipFace.currentContext;
+    return (face == null ? null : hermesOriginOf(face)) ??
+        hermesOriginOf(context);
+  }
+
+  /// [tab]: the section to open on (0 tasks, 1 agents, 2 processes); null,
+  /// the usual one.
+  Future<void> _openList({int? tab, bool tasksOnly = false}) async {
     if (_surfaceOpen || !mounted || widget.interactionsLocked) return;
     _surfaceOpen = true;
     _sheetDirty = false;
-    _sheetTab = null;
+    _sheetTab = tab;
+    _tasksOnly = tasksOnly;
     final releasePresentation = widget.acquirePresentation?.call();
     final s = Strings.of(context);
     _roster.value = _reachable;
@@ -585,9 +896,14 @@ class _SubagentActivityCardState extends State<SubagentActivityCard> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       HermesSurfaceHeader(
-                        title: _sheetTitle(s, now),
+                        // The tasks (maqueta of 08-dic): «Tareas · 1 de 5».
+                        title: _tasksOnly
+                            ? agentTaskSheetTitle(s, widget.tasks!)
+                            : _sheetTitle(s, now),
                         actions: [
-                          if (_presentation.isNotEmpty)
+                          // The agents' marks and their «⋯» are not the
+                          // tasks': the tasks' own sheet has none of them.
+                          if (_presentation.isNotEmpty && !_tasksOnly)
                             ExcludeSemantics(
                               child: delegatedSheetIcon(
                                 context,
@@ -615,7 +931,8 @@ class _SubagentActivityCardState extends State<SubagentActivityCard> {
                               child: Text(s.activityStop),
                             ),
                           if (widget.delegationControl != null &&
-                              !_delegationUnsupported)
+                              !_delegationUnsupported &&
+                              !_tasksOnly)
                             IconButton(
                               key: _listMoreKey,
                               tooltip: s.cphMore,
@@ -631,7 +948,8 @@ class _SubagentActivityCardState extends State<SubagentActivityCard> {
                                     ),
                             ),
                           if (widget.onDismiss != null &&
-                              _presentation.isNotEmpty)
+                              _presentation.isNotEmpty &&
+                              !_tasksOnly)
                             IconButton(
                               key: const ValueKey('subagent-group-dismiss'),
                               tooltip: s.sv2CloseHint,
@@ -653,14 +971,12 @@ class _SubagentActivityCardState extends State<SubagentActivityCard> {
                           child: CupertinoSlidingSegmentedControl<int>(
                             key: const ValueKey('delegates-tabs'),
                             groupValue: _activeTab,
-                            backgroundColor: Theme.of(context)
-                                .hermes
-                                .textPrimary
-                                .withValues(alpha: 0.07),
-                            thumbColor: Theme.of(context)
-                                .hermes
-                                .textPrimary
-                                .withValues(alpha: 0.16),
+                            backgroundColor: Theme.of(
+                              context,
+                            ).hermes.textPrimary.withValues(alpha: 0.07),
+                            thumbColor: Theme.of(
+                              context,
+                            ).hermes.textPrimary.withValues(alpha: 0.16),
                             children: {
                               for (final tab in _sheetTabs)
                                 tab: Padding(
@@ -688,6 +1004,13 @@ class _SubagentActivityCardState extends State<SubagentActivityCard> {
                             },
                           ),
                         ),
+                      // The tasks' bar stays under the title while the
+                      // list scrolls (20 tasks scroll inside the sheet).
+                      if (_showTasks)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+                          child: AgentTaskSheetProgress(tasks: widget.tasks!),
+                        ),
                       Flexible(
                         child: ListView(
                           shrinkWrap: true,
@@ -698,65 +1021,42 @@ class _SubagentActivityCardState extends State<SubagentActivityCard> {
                             if (_showTasks)
                               Padding(
                                 padding: const EdgeInsets.fromLTRB(
-                                  20,
+                                  14,
+                                  0,
+                                  14,
                                   8,
-                                  20,
-                                  12,
                                 ),
-                                child: AgentTaskChecklist(tasks: widget.tasks!),
+                                child: AgentTaskSheetList(tasks: widget.tasks!),
                               ),
-                            if (_hasAgents && !_tabbed)
+                            if (_hasAgents && !_tabbed && !_tasksOnly)
                               HermesSurfaceHeader(title: s.subagentPillAgents),
-                            if (_genericRowCount > 0 && _showAgents)
-                              Padding(
-                                padding: const EdgeInsets.all(HermesSpace.x4),
-                                child: Text(
-                                  '${s.activityAgentCount(_genericRowCount)} · ${s.subagentUiStatusUnconfirmed}',
-                                  style: HermesType.support.copyWith(
-                                    color: Theme.of(context)
-                                        .hermes
-                                        .textSecondary,
-                                  ),
-                                ),
-                              ),
                             if (_showAgents)
-                              for (final (index, activity)
-                                  in _presentation.indexed)
-                              _SubagentListRow(
-                                key: ValueKey(activity.key),
-                                activity: activity,
-                                absentConfirmed: widget.absentConfirmed
-                                    .contains(activity.key),
-                                level: subagentNestingLevels(_presentation)[activity.key] ?? 0,
-                                ordinal: _presentation.length > 1
-                                    ? index + 1
-                                    : null,
-                                now: now,
-                                showGoal: _ownerWired,
-                                record: _records[activity.key.stableId],
-                                stopping:
-                                    (widget.isInterruptPending?.call(
-                                          activity,
-                                        ) ??
-                                        false) ||
-                                    _stopping.contains(activity.key),
-                                onStop:
-                                    subagentIsLive(activity) &&
-                                        (widget.canInterrupt?.call(activity) ??
-                                            false) &&
-                                        _stopRequester != null
-                                    ? () => _stopFromList(activity)
-                                    : null,
-                                onTap: () =>
+                              ..._agentRows(
+                                context,
+                                now,
+                                onPick: (activity) =>
                                     Navigator.of(surfaceContext).pop(activity),
+                              ),
+                            // Hoja A (the owner, v41): the processes under the
+                            // one small label, here as in the pill's sheet.
+                            if (_showBackground &&
+                                widget.backgroundSectionBuilder != null &&
+                                _hasBackground)
+                              _BackgroundLabel(
+                                key: const ValueKey(
+                                  'activity-background-label',
+                                ),
+                                label: s.activityBackgroundLabel,
+                                count: widget.turnSnapshot?.backgroundCount,
+                                actions: const [],
                               ),
                             if (_showBackground)
                               if (widget.backgroundSectionBuilder
                                   case final builder?)
-                              builder(
-                                context,
-                                () => Navigator.of(surfaceContext).pop(),
-                              ),
+                                builder(
+                                  context,
+                                  () => Navigator.of(surfaceContext).pop(),
+                                ),
                             if (widget.headerName == null &&
                                 !widget.capsule &&
                                 widget.queuedCount > 0 &&
@@ -777,7 +1077,10 @@ class _SubagentActivityCardState extends State<SubagentActivityCard> {
           ? await showHermesSurface<SubagentActivity>(
               context: context,
               coversPage: false,
-              originRect: hermesOriginOf(context),
+              // Anchored on the pill itself, centred over it: the card's own
+              // box spans the whole width, and a surface anchored on it
+              // hung from its left edge (the owner, Fold, 08-dic).
+              originRect: _sheetOrigin(),
               surfaceKey: const ValueKey('delegates-sheet'),
               maxWidth: 480,
               builder: panel,
@@ -795,8 +1098,148 @@ class _SubagentActivityCardState extends State<SubagentActivityCard> {
     } finally {
       releasePresentation?.call();
       _surfaceOpen = false;
+      _tasksOnly = false;
     }
   }
+
+  /// The rows of the agents: those known only by their number, then one
+  /// per child, [indent] levels in; a tap [onPick]s it (its detail).
+  List<Widget> _agentRows(
+    BuildContext context,
+    DateTime now, {
+    required ValueChanged<SubagentActivity> onPick,
+    int indent = 0,
+  }) {
+    final s = Strings.of(context);
+    final levels = subagentNestingLevels(_presentation);
+    return [
+      if (_genericRowCount > 0)
+        Padding(
+          padding: const EdgeInsets.all(HermesSpace.x4),
+          child: Text(
+            '${s.activityAgentCount(_genericRowCount)} · ${s.subagentUiStatusUnconfirmed}',
+            style: HermesType.support.copyWith(
+              color: Theme.of(context).hermes.textSecondary,
+            ),
+          ),
+        ),
+      for (final (index, activity) in _presentation.indexed)
+        _SubagentListRow(
+          key: ValueKey(activity.key),
+          activity: activity,
+          absentConfirmed: widget.absentConfirmed.contains(activity.key),
+          level: (levels[activity.key] ?? 0) + indent,
+          ordinal: _presentation.length > 1 ? index + 1 : null,
+          now: now,
+          showGoal: _ownerWired,
+          record: _records[activity.key.stableId],
+          stopping:
+              (widget.isInterruptPending?.call(activity) ?? false) ||
+              _stopping.contains(activity.key),
+          onStop:
+              subagentIsLive(activity) &&
+                  (widget.canInterrupt?.call(activity) ?? false) &&
+                  _stopRequester != null
+              ? () => _stopFromList(activity)
+              : null,
+          onTap: () => onPick(activity),
+        ),
+    ];
+  }
+
+  /// The chat's part of the one pill's sheet (owner, 29 nov): the agent
+  /// with «Parar todo», its subagents hanging from it, then «Procesos en
+  /// segundo plano» with their own actions. A subagent's row opens its
+  /// detail over the chat (the sheet closes first).
+  Widget _buildLiveSection(
+    BuildContext context,
+    VoidCallback close,
+  ) => ValueListenableBuilder<int>(
+    valueListenable: _sheetRevision,
+    builder: (context, _, _) {
+      final background = _hasBackground
+          ? widget.backgroundSectionBuilder
+          : null;
+      if (!_hasAgents && background == null) {
+        return const SizedBox.shrink();
+      }
+      final s = Strings.of(context);
+      final stop = widget.onStop;
+      return IgnorePointer(
+        ignoring: widget.interactionsLocked,
+        child: ExcludeSemantics(
+          excluding: widget.interactionsLocked,
+          child: ActivityTicker(
+            active: widget.appForeground && _presentation.any(subagentIsLive),
+            clock:
+                widget.clock ?? (widget.now == null ? null : () => widget.now!),
+            builder: (context, now) => Column(
+              key: const ValueKey('subagent-panel'),
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ..._agentRows(
+                  context,
+                  now,
+                  indent: 1,
+                  onPick: (activity) {
+                    close();
+                    unawaited(_openDetail(activity));
+                  },
+                ),
+                // Hoja A (el propietario, v41): one small label, «EN SEGUNDO PLANO»,
+                // after the agents' cards, with «Parar todo» beside it,
+                // instead of the agent's name and a second title.
+                _BackgroundLabel(
+                  key: const ValueKey('activity-background-label'),
+                  label: s.activityBackgroundLabel,
+                  count: widget.turnSnapshot?.backgroundCount,
+                  actions: [
+                    if (stop != null && _sheetCanStop)
+                      _StopAllPill(
+                        key: const ValueKey('delegates-stop'),
+                        label: s.hilOneStopAll,
+                        onPressed: stop,
+                      ),
+                    if (widget.delegationControl != null &&
+                        !_delegationUnsupported &&
+                        _hasAgents)
+                      IconButton(
+                        key: _listMoreKey,
+                        tooltip: s.cphMore,
+                        constraints: const BoxConstraints(
+                          minWidth: HermesSpace.tap,
+                          minHeight: HermesSpace.tap,
+                        ),
+                        icon: const Icon(HIcons.more_horiz_rounded),
+                        onPressed: _delegationBusy
+                            ? null
+                            : () => unawaited(_openListDelegationMenu(context)),
+                      ),
+                    if (widget.onDismiss != null && _presentation.isNotEmpty)
+                      IconButton(
+                        key: const ValueKey('subagent-group-dismiss'),
+                        tooltip: s.sv2CloseHint,
+                        constraints: const BoxConstraints(
+                          minWidth: HermesSpace.tap,
+                          minHeight: HermesSpace.tap,
+                        ),
+                        icon: const Icon(HIcons.visibility_off_outlined),
+                        onPressed: () {
+                          widget.onDismiss?.call();
+                          close();
+                        },
+                      ),
+                  ],
+                ),
+                ?background?.call(context, close),
+              ],
+            ),
+          ),
+        ),
+      );
+    },
+  );
 
   final Set<SubagentActivityKey> _stopping = {};
 
@@ -837,6 +1280,7 @@ class _SubagentActivityCardState extends State<SubagentActivityCard> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.live != null) _publishLive();
     final count = SubagentGroupCount.of(
       _presentation,
       genericTotal: widget.safeChildCount.clamp(0, 6),
@@ -864,6 +1308,16 @@ class _SubagentActivityCardState extends State<SubagentActivityCard> {
         !widget.activities.any(
           (a) => !widget.closedIds.contains(a.key.stableId),
         );
+    _groupHidden =
+        widget.hidden ||
+        (agentsClosed &&
+            processes == 0 &&
+            !(turn?.hasRestingWork ?? false) &&
+            widget.tasks == null);
+    // Threads at work, or only ended ones (to reopen them), keep it too.
+    final threads = widget.live?.threads ?? ChatThreadsCount.none;
+    final keepsPill =
+        widget.queuedCount > 0 || threads.active > 0 || threads.ended > 0;
     final supplemental =
         pending > 0 || processes > 0 || widget.queuedCount > 0 || waiting;
     final label = waiting
@@ -877,18 +1331,31 @@ class _SubagentActivityCardState extends State<SubagentActivityCard> {
         : s.queuePillCount(widget.queuedCount);
     if (widget.capsule || widget.headerName != null) {
       return DelegatedWorkPill(
+        // Over the input it is the one pill (owner, 29 nov): drawn here, by
+        // the capsule's rules, in the same frame; never the capsule's face.
+        chip: widget.live == null ? null : _chip,
+        alsoShown: keepsPill,
+        onChipShown: widget.live == null
+            ? null
+            : (shown) {
+                _chipShown = shown;
+                _liveShown = shown && !(widget.live?.bandBusy ?? false);
+                _publishLive(now: true);
+              },
         name: widget.headerName ?? '',
-        capsule: widget.capsule,
+        capsule: widget.capsule && widget.live == null,
         parentTurnEnded: turn != null && !turn.turnActive,
         padding: widget.capsulePadding,
         idle: widget.headerIdle,
         showIdle: widget.headerPriority,
-        hidden:
-            widget.hidden ||
-            (agentsClosed && processes == 0 && widget.tasks == null),
+        // A closed group hides its agents, never the chat's queue or its
+        // threads at work (the pill then keeps those).
+        hidden: _groupHidden && !(widget.live != null && keepsPill),
         tasks: widget.capsule ? widget.tasks : null,
         clock: widget.clock ?? (widget.now == null ? null : () => widget.now!),
-        onOpen: _openList,
+        // From the one pill: the threads' sheet when it has threads (with
+        // this chat's part), else this chat's own.
+        onOpen: widget.live == null ? _openList : _openFromChip,
         snapshot: ActivitySnapshot(
           subagents: widget.activities
               .where((a) => !widget.closedIds.contains(a.key.stableId))
@@ -934,6 +1401,39 @@ class _SubagentActivityCardState extends State<SubagentActivityCard> {
       ),
     );
   }
+}
+
+/// The chat's part of the one pill's sheet, while it is shown: the card
+/// keeps it up to date and holds the detail lease meanwhile.
+class _LiveWorkSection extends StatefulWidget {
+  const _LiveWorkSection({required this.owner, required this.close});
+
+  final _SubagentActivityCardState owner;
+  final VoidCallback close;
+
+  @override
+  State<_LiveWorkSection> createState() => _LiveWorkSectionState();
+}
+
+class _LiveWorkSectionState extends State<_LiveWorkSection> {
+  late final VoidCallback _release;
+
+  @override
+  void initState() {
+    super.initState();
+    _release = widget.owner._attachLive();
+  }
+
+  @override
+  void dispose() {
+    _release();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.owner.mounted
+      ? widget.owner._buildLiveSection(context, widget.close)
+      : const SizedBox.shrink();
 }
 
 /// How deep each child sits under another child of the same list, by
@@ -1125,15 +1625,11 @@ class _SubagentListRow extends StatelessWidget {
                   ),
                 ),
                 if (onStop != null)
-                  IconButton(
+                  // Hoja v58: the sheet's one stop.
+                  HermesStopCircle(
                     key: ValueKey('subagent-stop-${activity.key.stableId}'),
-                    constraints: const BoxConstraints(
-                      minWidth: HermesSpace.tap,
-                      minHeight: HermesSpace.tap,
-                    ),
-                    tooltip: s.subagentUiStop,
+                    label: s.subagentUiStop,
                     onPressed: stopping ? null : onStop,
-                    icon: Icon(HIcons.stop_rounded, color: colors.textSecondary),
                   ),
                 Icon(
                   HIcons.chevron_right_rounded,
@@ -1257,6 +1753,97 @@ class SubagentCompletionCard extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// The sheet's one label (hoja A, v41): small capitals in the secondary
+/// ink, the same caption size as today, with its actions at the end.
+class _BackgroundLabel extends StatelessWidget {
+  const _BackgroundLabel({
+    required this.label,
+    required this.actions,
+    this.count,
+    super.key,
+  });
+
+  final String label;
+  final List<Widget> actions;
+
+  /// How many are in the group (hoja v58: «EN SEGUNDO PLANO · 2»).
+  final int? count;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).hermes;
+    // When actions sit in the row, their 48 dp transparent touch target
+    // already wraps a 30 dp drawing with 9 dp of air above and below, so x1
+    // (4 dp) below leaves 13 dp (~12 dp) before the list without inflating
+    // the row. Without actions, x3 (12 dp) keeps the same air under the label.
+    final hasActions = actions.isNotEmpty;
+    final endsWithPill = hasActions && actions.last is _StopAllPill;
+    return Padding(
+      padding: EdgeInsetsDirectional.fromSTEB(
+        HermesSpace.x4,
+        hasActions ? 0 : HermesSpace.x2,
+        endsWithPill || !hasActions ? HermesSpace.x4 : HermesSpace.x2,
+        hasActions ? HermesSpace.x1 : HermesSpace.x3,
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Semantics(
+              header: true,
+              child: Text(
+                [
+                  label.toUpperCase(),
+                  if ((count ?? 0) > 0) '$count',
+                ].join(' · '),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: HermesType.caption.copyWith(color: colors.textSecondary),
+              ),
+            ),
+          ),
+          ...actions,
+        ],
+      ),
+    );
+  }
+}
+
+/// «Parar todo» (hoja A, v41 / v71): a slim red pill (30 dp drawn, as
+/// [ChatStatusPill]) inside a transparent 48 dp touch target.
+class _StopAllPill extends StatelessWidget {
+  const _StopAllPill({required this.label, required this.onPressed, super.key});
+
+  final String label;
+  final VoidCallback onPressed;
+
+  /// The error ink's alpha behind the pill's words.
+  static const double tint = 0.16;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).hermes;
+    final visible = ChatStatusPill.visibleHeight(
+      MediaQuery.textScalerOf(context),
+    );
+    return TextButton(
+      onPressed: onPressed,
+      style: TextButton.styleFrom(
+        minimumSize: Size(HermesSpace.tap, visible),
+        tapTargetSize: MaterialTapTargetSize.padded,
+        visualDensity: VisualDensity.standard,
+        padding: const EdgeInsets.symmetric(horizontal: HermesSpace.x3),
+        shape: const StadiumBorder(),
+        backgroundColor: colors.error.withValues(alpha: tint),
+        foregroundColor: colors.error,
+        textStyle: (Theme.of(context).textTheme.labelLarge ?? const TextStyle())
+            .merge(ChatStatusPill.labelStyle)
+            .copyWith(fontWeight: FontWeight.w600, letterSpacing: 0),
+      ),
+      child: Text(label, maxLines: 1),
     );
   }
 }

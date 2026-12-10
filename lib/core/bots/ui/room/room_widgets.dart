@@ -364,7 +364,8 @@ class RoomMessageTile extends StatelessWidget {
     return MessageQuickReactScope(
       copyText: () => entry.event.publicText ?? '',
       onReply: onReplyInThread,
-      replyLabel: entry.isUser
+      // A job (issue #238) cannot be @mentioned: a plain thread reply.
+      replyLabel: entry.isUser || entry.isScheduled
           ? s.roomReplyInThread
           : s.roomReplyTo(
               entry.member?.handle ?? entry.event.actor.publicLabel,
@@ -451,7 +452,7 @@ class RoomMessageTile extends StatelessWidget {
           ChatMessageActionButton(
             key: ValueKey('room-reply-${entry.event.eventId}'),
             icon: HIcons.reply_rounded,
-            label: entry.isUser
+            label: entry.isUser || entry.isScheduled
                 ? s.roomReplyInThread
                 : s.roomReplyTo(
                     entry.member?.handle ?? entry.event.actor.publicLabel,
@@ -571,7 +572,7 @@ class RoomMessageTile extends StatelessWidget {
                   if (last != null)
                     TextSpan(
                       text:
-                          ' ${s.roomThreadLastBy(last.kind == 'user' ? s.roomYou : last.publicLabel)}',
+                          ' ${s.roomThreadLastBy(last.isOwner ? s.roomYou : last.publicLabel)}',
                       style: TextStyle(color: colors.textSecondary),
                     ),
                 ],
@@ -590,9 +591,12 @@ class RoomMessageTile extends StatelessWidget {
     final event = entry.event;
     final time = roomClock(roomEventTime(event));
     final summary = _threadSummary(context);
+    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    // rp1215: how long the wash of a message a quote chip opened takes.
+    final washFor = reduceMotion
+        ? Duration.zero
+        : const Duration(milliseconds: 220);
     if (entry.isUser) {
-      final reduceMotion =
-          MediaQuery.maybeDisableAnimationsOf(context) ?? false;
       return _withMessageActions(
         context,
         Padding(
@@ -607,9 +611,7 @@ class RoomMessageTile extends StatelessWidget {
           // here. Always mounted, so marking it never remounts the bubble.
           child: AnimatedContainer(
             key: ValueKey('room-highlight-${event.eventId}'),
-            duration: reduceMotion
-                ? Duration.zero
-                : const Duration(milliseconds: 220),
+            duration: washFor,
             decoration: BoxDecoration(
               color: highlighted
                   ? colors.accent.withValues(alpha: 0.14)
@@ -666,20 +668,39 @@ class RoomMessageTile extends StatelessWidget {
       );
     }
     final member = entry.member;
-    final name = roomSpeakerName(member, event.actor, profile);
+    // Issue #238: a cron job's post is its own sender, named after the job
+    // (never a Bot's face or the owner's bubble).
+    final scheduled = entry.isScheduled;
+    final notice = entry.isScheduledNotice;
+    final name = scheduled
+        ? (event.actor.displayName ?? Strings.of(context).roomScheduledSender)
+        : roomSpeakerName(member, event.actor, profile);
     final identity = roomMemberColor(
       member?.handle ?? name,
       profile: profile,
       avatarCache: avatarCache,
     );
+    final cardRadius = BorderRadius.circular(14);
     final card = Container(
-      key: ValueKey('room-member-card-${event.eventId}'),
+      // A job's notice takes the room's notice look (the waiting and stall
+      // banners): warning wash and border.
+      key: ValueKey(
+        notice
+            ? 'room-scheduled-notice-${event.eventId}'
+            : 'room-member-card-${event.eventId}',
+      ),
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(HermesSpace.x3, 9, HermesSpace.x3, 10),
       decoration: BoxDecoration(
-        color: colors.surface.withValues(alpha: 0.9),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: colors.divider.withValues(alpha: 0.35)),
+        color: notice
+            ? colors.warning.withValues(alpha: 0.08)
+            : colors.surface.withValues(alpha: 0.9),
+        borderRadius: cardRadius,
+        border: Border.all(
+          color: notice
+              ? colors.warning.withValues(alpha: 0.3)
+              : colors.divider.withValues(alpha: 0.35),
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -713,14 +734,21 @@ class RoomMessageTile extends StatelessWidget {
                     Expanded(
                       child: Row(
                         children: [
-                          RoomMemberFace(
-                            key: ValueKey('room-face-${event.eventId}'),
-                            member: member,
-                            fallbackName: name,
-                            profile: profile,
-                            avatarCache: avatarCache,
-                            size: faceSize,
-                          ),
+                          if (scheduled)
+                            _ScheduledFace(
+                              key: ValueKey('room-face-${event.eventId}'),
+                              size: faceSize,
+                              notice: notice,
+                            )
+                          else
+                            RoomMemberFace(
+                              key: ValueKey('room-face-${event.eventId}'),
+                              member: member,
+                              fallbackName: name,
+                              profile: profile,
+                              avatarCache: avatarCache,
+                              size: faceSize,
+                            ),
                           const SizedBox(width: 8),
                           Flexible(
                             child: Text(
@@ -734,6 +762,14 @@ class RoomMessageTile extends StatelessWidget {
                               ),
                             ),
                           ),
+                          if (scheduled) ...[
+                            const SizedBox(width: 6),
+                            _ScheduledBadge(
+                              key: ValueKey(
+                                'room-scheduled-badge-${event.eventId}',
+                              ),
+                            ),
+                          ],
                           const SizedBox(width: 6),
                           Text(
                             time,
@@ -754,9 +790,76 @@ class RoomMessageTile extends StatelessWidget {
             if (!entry.firstOfRun)
               Align(alignment: Alignment.centerRight, child: _actions(context)),
             ?_quoteChip(context),
-            card,
+            // A scheduled post can be quoted (it opens a discussion), so a
+            // quote chip that brings the reader here washes it as it does
+            // the owner's bubble (rp1215).
+            if (scheduled)
+              AnimatedContainer(
+                key: ValueKey('room-highlight-${event.eventId}'),
+                duration: washFor,
+                // Over the card: behind it, its nearly opaque surface hid
+                // the wash.
+                foregroundDecoration: BoxDecoration(
+                  color: highlighted
+                      ? colors.accent.withValues(alpha: 0.14)
+                      : colors.accent.withValues(alpha: 0),
+                  borderRadius: cardRadius,
+                ),
+                child: card,
+              )
+            else
+              card,
             ?summary,
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The face of a scheduled sender (issue #238): a quiet clock disc, never
+/// a Bot avatar; a notice tints it with the room's warning colour.
+class _ScheduledFace extends StatelessWidget {
+  final double size;
+  final bool notice;
+
+  const _ScheduledFace({super.key, required this.size, required this.notice});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).hermes;
+    final tint = notice ? colors.warning : colors.textSecondary;
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: tint.withValues(alpha: 0.14),
+      ),
+      child: Icon(HIcons.schedule_rounded, size: size * 0.55, color: tint),
+    );
+  }
+}
+
+/// «Scheduled» next to a job's name: subtle, never louder than the name.
+class _ScheduledBadge extends StatelessWidget {
+  const _ScheduledBadge({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).hermes;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: HermesSpace.x1),
+      decoration: BoxDecoration(
+        color: colors.textSecondary.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(HermesRadius.chip),
+      ),
+      child: Text(
+        Strings.of(context).roomScheduledBadge,
+        maxLines: 1,
+        style: TextStyle(
+          fontSize: HermesType.captionSize,
+          color: colors.textSecondary,
         ),
       ),
     );
@@ -1528,10 +1631,10 @@ class RoomNewPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = Strings.of(context);
     final colors = Theme.of(context).hermes;
+    // Píldora de acento: se lee sin sombra de elevación (L3b).
     return Material(
       key: const ValueKey('room-new-pill'),
       color: colors.accent,
-      elevation: 4,
       shape: const StadiumBorder(),
       child: InkWell(
         customBorder: const StadiumBorder(),

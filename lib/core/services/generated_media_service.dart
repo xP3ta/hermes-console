@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../models/hosted_groups.dart' show HostedGroupAttachment;
+import 'tool_result_scan_memo.dart';
 import 'transcript_directive_parser.dart';
 
 enum GeneratedMediaKind { image, video, audio, file }
@@ -84,10 +85,14 @@ class GeneratedMediaReference {
   final int? sizeBytes;
   final DateTime? modifiedAt;
 
-  /// True for a `::preview{file="….html"}` directive: Console renders it as a
-  /// downloadable file card labelled as an HTML preview (no live iframe yet),
-  /// never as an inline source-text preview.
+  /// True for a `::preview{file="….html"}` directive: Console draws the page
+  /// live inside the reply (`HtmlPreviewFrame`, Desktop's sandboxed inline
+  /// frame), never as an inline source-text preview.
   final bool htmlPreview;
+
+  /// The directive's raw `height="…"`: only the preview's starting height
+  /// (the page's measured height wins, as on Desktop). Null without one.
+  final String? previewHeight;
 
   const GeneratedMediaReference({
     required this.source,
@@ -98,6 +103,7 @@ class GeneratedMediaReference {
     this.sizeBytes,
     this.modifiedAt,
     this.htmlPreview = false,
+    this.previewHeight,
   });
 }
 
@@ -454,6 +460,8 @@ class GeneratedMediaService {
     String? fenceMarker;
     var fenceWidth = 0;
     var withheldDirective = false;
+    // One file, one piece: index in [segments] of each file already placed.
+    final placed = <String, int>{};
 
     void flushText() {
       if (text.isEmpty) return;
@@ -498,7 +506,21 @@ class GeneratedMediaService {
         continue;
       }
 
+      final identity = _fileIdentity(reference);
+      final earlier = placed[identity];
+      if (earlier != null) {
+        // Same file named again (`MEDIA:` and `::preview`, in either order):
+        // it keeps its first place; a live HTML preview wins over a plain
+        // file so its frame and height are not lost.
+        final kept = (segments[earlier] as GeneratedMediaFileSegment).reference;
+        if (reference.htmlPreview && !kept.htmlPreview) {
+          segments[earlier] = GeneratedMediaFileSegment(reference);
+        }
+        if (hasNewline) text.write('\n');
+        continue;
+      }
       flushText();
+      placed[identity] = segments.length;
       segments.add(GeneratedMediaFileSegment(reference));
       if (hasNewline) text.write('\n');
     }
@@ -507,6 +529,26 @@ class GeneratedMediaService {
     return <GeneratedMediaSegment>[
       GeneratedMediaTextSegment(withheldDirective ? '' : content),
     ];
+  }
+
+  /// What makes two directives the same file: the source kind and its
+  /// normalized source. A server path has each segment percent-decoded (the
+  /// parser already refused empty, `.` and `..` segments); an https source
+  /// is already `Uri`-canonical without its fragment.
+  static String _fileIdentity(GeneratedMediaReference reference) {
+    final source = reference.source;
+    String decoded(String segment) {
+      try {
+        return decodeMediaSegment(segment);
+      } on FormatException {
+        return segment;
+      }
+    }
+
+    final normalized = reference.sourceKind == GeneratedMediaSourceKind.https
+        ? source
+        : source.split('/').map(decoded).join('/');
+    return '${reference.sourceKind.name}\u0000$normalized';
   }
 
   static GeneratedMediaReference? referenceFromSource(String rawSource) {
@@ -573,8 +615,9 @@ class GeneratedMediaService {
   static const Set<String> _htmlExtensions = {'.html', '.htm', '.xhtml'};
 
   /// `::preview{file="X"}`: X is handled exactly like `MEDIA:X` (same path
-  /// and URL protections). An `.html` target becomes a downloadable file card
-  /// flagged [GeneratedMediaReference.htmlPreview]; `height` is ignored.
+  /// and URL protections). An `.html` target is flagged
+  /// [GeneratedMediaReference.htmlPreview] (a live preview) and keeps its
+  /// `height` as [GeneratedMediaReference.previewHeight].
   static GeneratedMediaReference? _parsePreviewDirective(String line) {
     final directive = parseTranscriptDirective(line);
     if (directive == null || directive.name != 'preview') return null;
@@ -593,6 +636,7 @@ class GeneratedMediaService {
       sizeBytes: reference.sizeBytes,
       modifiedAt: reference.modifiedAt,
       htmlPreview: true,
+      previewHeight: directive.attrs['height'],
     );
   }
 
@@ -616,6 +660,19 @@ class GeneratedMediaService {
         normalizedName != 'video_generate') {
       return const [];
     }
+    return ToolResultScanMemo.scan(
+      normalizedName == 'image_generate'
+          ? ToolResultScan.imageProducer
+          : ToolResultScan.videoProducer,
+      rawResult,
+      () => _referencesFromProducerResult(normalizedName!, rawResult),
+    );
+  }
+
+  static List<GeneratedMediaReference> _referencesFromProducerResult(
+    String normalizedName,
+    Object? rawResult,
+  ) {
     Object? decoded = rawResult;
     if (decoded is String) {
       try {
@@ -650,7 +707,16 @@ class GeneratedMediaService {
   /// count, exactly like assistant text; the cheap `MEDIA:` probe keeps
   /// ordinary tool output off the parser.
   static List<GeneratedMediaReference> referencesFromToolText(Object? raw) {
-    if (raw is! String || !raw.contains('MEDIA:')) return const [];
+    if (raw is! String) return const [];
+    return ToolResultScanMemo.scan(
+      ToolResultScan.toolText,
+      raw,
+      () => _referencesFromToolText(raw),
+    );
+  }
+
+  static List<GeneratedMediaReference> _referencesFromToolText(String raw) {
+    if (!raw.contains('MEDIA:')) return const [];
     final references = <GeneratedMediaReference>[];
     final seen = <String>{};
     void collect(String text) {

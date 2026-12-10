@@ -1,8 +1,11 @@
 # Privacy Policy — Hermes Console
 
-**Last updated:** 2026-11-10
+**Last updated:** 2026-11-26
 
-**Release scope:** `1.4.0 (9812)`. This file is the canonical policy for the
+**Status:** draft for the next release. The owner has not approved it and it
+has not been published to the public pages.
+
+**Release scope:** `1.5.0 (14050)`, not released yet. This file is the canonical policy for the
 current source. The deployed Spanish and English pages must match this revision
 and identify the same date; a responding URL alone is not release evidence.
 
@@ -32,9 +35,9 @@ Public pages are hosted in
 | Microphone | When you start dictation or voice conversation mode. Continuing a conversation outside the app is a separate choice and is off by default | Convert speech to text or continue a voice conversation you started | Processing depends on the speech engine you choose: on this device, by Android's speech provider, or by the speech server you configure. Background capture always has a persistent notification with controls |
 | Camera | Only while scanning a QR or taking a chat attachment | Read a connection QR, or capture a photo you choose to send | QR frames and decoded content stay on-device in the open-source ZXing scanner. A captured attachment is sent to your configured server when you send it |
 | Photos and documents | Only after you choose an attachment | Add selected content to a conversation | Sent to your configured server when you send the message |
-| Notifications | App-generated, local | Show agent events and controls for voice or Read Aloud you explicitly keep active | No |
+| Notifications | App-generated, local | Show agent events, including message text when «Hide notification details» is off, and controls for voice or Read Aloud you explicitly keep active | No |
 | Local storage / Keystore | Always | Store your connection settings and encrypted credentials | No |
-| Network (internet/LAN) | When you connect or use an optional online feature | Talk to the Dashboard of your Hermes server and fetch optional catalog/model content | See “Optional external services” below |
+| Network (internet/LAN) | When you connect or use an optional online feature | Talk to the Dashboard of your Hermes server (or, with Gateway SSH, to its gateway) and fetch optional catalog/model content | See “Optional external services” below |
 
 ## Data we collect
 
@@ -87,6 +90,28 @@ service under that provider's terms:
   the browser you have installed.
 - SSH and SFTP: if you add an SSH host, Console connects directly to the host
   you enter; the host, user and credentials you save stay on the device.
+- Gateway SSH (a connection type you choose): Console signs in to that SSH
+  host, asks Hermes there for one-use tickets and sends your chat and
+  requests to the Hermes gateway inside the SSH connection. It works only while
+  the app is in the foreground.
+- HTML cards created by your agent run automatically in replies. To require a
+  tap first, turn off **Show cards automatically** in Settings › Chat.
+  Attached HTML files still require a tap. Pages can contact other sites,
+  which may see your IP address and any data the page transmits, including
+  text you enter. Tapping anywhere on a card can also let it send text
+  directly to your chat and its configured model provider. Supported
+  gateways can keep that turn in the conversation history without a visible
+  user bubble.
+  Opening HTML full screen uses weaker network blocking. A link tapped
+  there opens in your browser only after you confirm its address.
+- Agents (Console Agents, optional): what you send to those agents goes to
+  your server. Your Dashboard sign-in and the one-use ticket obtained with it
+  go to the Dashboard you added; to an agents address instead if you type one
+  under Advanced; or, without the Dashboard plugin, to port 9131 of an `http`
+  Dashboard reached over Tailscale. «Activate» sends your Dashboard the address
+  and commit of the plugin you confirm, and your server downloads it from
+  there. The agents run on your server and may send content to the providers
+  they are configured with there.
 - Signing in with your account: if your Dashboard uses an account sign-in,
   Console opens the system browser on the sign-in page and stores the resulting
   token only in secure storage.
@@ -102,11 +127,21 @@ service under that provider's terms:
   Notifications; up to 30 minutes while a turn you started is running); and a
   bounded check (up to 10 minutes) that announces when that turn finishes. The
   last two need no opt-in and do not run under App Lock. Console uses no Firebase, push relay or other third-party service
-  for notifications.
+  for notifications. A Gateway SSH connection has no background updates.
+  With «Hide notification details» off, a notification can carry the text of a
+  reply (up to about 1,000 characters). Code and common keys, tokens and
+  passwords are left out on a best-effort basis. The lock screen version is
+  meant to show only who and the state; Android's own lock-screen setting
+  decides whether the full notification is shown there.
 
 Petdex assets and optional speech/AI models are downloaded from Petdex,
 Hugging Face, or GitHub. These downloads do not contain conversation content,
 attachments, or credentials.
+In «Connectors», a Nous managed app without a bundled mark shows its vendor's
+public logo, read from `logos.composio.dev` (as Hermes Desktop does). That
+request carries only the app's public name; that service sees your device's IP
+address. It carries no cookies, credentials, conversation content or account
+data.
 
 ## Security
 
@@ -133,7 +168,10 @@ queued-turn recovery state, privacy-minimized notification delivery state,
 downloaded voice models and credentials remain on your device until you remove
 them in the app, clear the app's Android storage, or uninstall it. Notification
 delivery state contains technical identifiers, statuses and cursors, not chat
-text, notification previews or credentials. Credentials are stored in Android
+text, notification previews or credentials. To recognise replies to messages
+sent from this phone, the app also stores digests of technical identifiers,
+never the message. Your choices of what a chat shows stay on the device too.
+Credentials are stored in Android
 Keystore-backed secure storage.
 
 Conversations and attachments stored by the Hermes server follow the retention

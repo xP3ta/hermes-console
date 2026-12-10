@@ -6,7 +6,8 @@ import 'package:flutter/material.dart';
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 
-import 'package:hermes_android/core/design/modal.dart' show releaseTextFocusIfKeyboardHidden;
+import 'package:hermes_android/core/design/modal.dart'
+    show releaseTextFocusIfKeyboardHidden;
 import 'package:hermes_android/core/design/tokens.dart';
 import 'package:hermes_android/core/models/activity_snapshot.dart';
 import 'package:hermes_android/core/theme/app_theme.dart';
@@ -67,10 +68,13 @@ Future<void> showIslandCard({
           edge: PillMorphEdge.top,
           // Over the pill it grows out of, not under it: the card's first
           // line is the island's.
+          // Tramo 8 (the owner, v46 A): from the island's left edge, so the
+          // face beside it in the row stays in view; no wider than the
+          // room to the screen's right edge.
           target: (pill, screen, size) => Rect.fromLTWH(
-            (screen.width - size.width) / 2,
+            pill.left,
             pill.top,
-            size.width,
+            math.min(size.width, screen.width - pill.left - HermesSpace.x2),
             size.height,
           ),
           color: chrome.opaque,
@@ -83,6 +87,11 @@ Future<void> showIslandCard({
           dismissLabel: dismissLabel,
           surfaceKey: surfaceKey,
           onDismiss: close,
+          // As wide as the room it opens into, from the island's left edge.
+          maxWidth: math.max(
+            0.0,
+            media.size.width - pill.left - HermesSpace.x2,
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,

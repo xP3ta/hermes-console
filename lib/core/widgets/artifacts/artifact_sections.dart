@@ -78,6 +78,7 @@ List<Widget Function()> buildArtifactSections({
   required ChatContentThumbnailLoader? thumbnails,
   required void Function(ChatContentItem item) onOpen,
   required void Function(ChatContentItem item) onCopy,
+  void Function(ChatContentItem item)? onOpenElsewhere,
   String? Function(ChatContentItem item)? knownTitle,
   ArtifactOrigin? Function(ChatContentItem item)? originOf,
   String Function(ChatContentItem item)? keyOf,
@@ -129,6 +130,9 @@ List<Widget Function()> buildArtifactSections({
           isLast: i == group.length - 1,
           onTap: () => onOpen(item),
           onCopy: () => onCopy(item),
+          onOpenElsewhere: onOpenElsewhere == null
+              ? null
+              : () => onOpenElsewhere(item),
           origin: originOf?.call(item),
         ),
       );
@@ -543,8 +547,14 @@ class _ContentRow extends StatelessWidget {
     required this.isLast,
     required this.onTap,
     required this.onCopy,
+    this.onOpenElsewhere,
     this.origin,
   });
+
+  /// A link row's long press: the same address in the OTHER browser (the one
+  /// Settings did not pick). Files and images keep their long press for
+  /// copying their path, which is what [onCopy] does there.
+  final VoidCallback? onOpenElsewhere;
 
   @override
   Widget build(BuildContext context) {
@@ -552,6 +562,7 @@ class _ContentRow extends StatelessWidget {
     final strings = Strings.of(context);
     const radius = Radius.circular(HermesRadius.group);
     final isLink = item.kind == ChatContentKind.link;
+    final elsewhere = isLink ? onOpenElsewhere : null;
     final tag = _kindTag(strings, item);
     final location = chatContentLocation(item);
     final from = origin;
@@ -592,11 +603,13 @@ class _ContentRow extends StatelessWidget {
               children: [
                 Expanded(
                   child: Semantics(
-                    hint: strings.sa1215CopyHint,
+                    hint: elsewhere == null
+                        ? strings.sa1215CopyHint
+                        : strings.sa1215LinkLongHint,
                     child: GestureDetector(
                       key: ValueKey('sa1215-item-$itemKey'),
                       behavior: HitTestBehavior.opaque,
-                      onLongPress: onCopy,
+                      onLongPress: elsewhere ?? onCopy,
                       child: HermesListRow(
                         leading: leading,
                         title: title,

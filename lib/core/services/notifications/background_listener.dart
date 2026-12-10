@@ -19,6 +19,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart' as sqflite;
 
 import '../../../l10n/app_localizations.dart';
+import '../../console_agents/console_agents_hub.dart';
+import '../../console_agents/work_notices.dart';
 import '../../models/cron_job.dart';
 import '../../models/kanban.dart';
 import '../connection_manager.dart';
@@ -40,6 +42,7 @@ import 'notification_service.dart';
 import 'rich_notifications.dart';
 import 'notification_strings.dart';
 import 'voice_notification_card_adapter.dart';
+import 'work_need_notices.dart';
 
 /// La notificación de automatización/audio pertenece al servicio Flutter
 /// compartido. La UI del listener solo puede declararlo activo cuando además
@@ -226,12 +229,19 @@ class BackgroundWatchTransactionMutex {
     this.databaseFactory,
     this.retryDelay = const Duration(milliseconds: 20),
     this.busyTimeout = const Duration(milliseconds: 250),
+    this.maxWait = const Duration(seconds: 15),
   });
 
   final String databasePath;
   final sqflite.DatabaseFactory? databaseFactory;
   final Duration retryDelay;
   final Duration busyTimeout;
+
+  /// How long a busy lock is retried before its error is passed on. The
+  /// lock only ever guards a few preference reads and writes, so this is
+  /// far beyond any healthy owner; one that holds it longer (a frozen
+  /// process) must not stall every later caller queued behind this one.
+  final Duration maxWait;
 
   /// SQLite es la autoridad de exclusión entre engines, isolates y procesos.
   /// `BEGIN EXCLUSIVE` se adquiere de forma atómica y el SO revierte/libera la
@@ -248,6 +258,7 @@ class BackgroundWatchTransactionMutex {
         ),
       ),
     );
+    final waited = Stopwatch()..start();
     try {
       while (true) {
         try {
@@ -258,6 +269,7 @@ class BackgroundWatchTransactionMutex {
         } on sqflite.DatabaseException catch (error) {
           final primaryCode = (error.getResultCode() ?? -1) & 0xff;
           if (primaryCode != 5 && primaryCode != 6) rethrow;
+          if (waited.elapsed >= maxWait) rethrow;
           await Future<void>.delayed(retryDelay);
         }
       }
@@ -979,6 +991,7 @@ class BackgroundCronWatch {
         }
         final safe = <Map<String, dynamic>>[];
         for (final connection in connections) {
+          if (connection.sshGateway) continue;
           try {
             TransportPrivacy.requireAllowed(connection.effectiveDashboardUrl);
             safe.add(connection.toMap());
@@ -1007,6 +1020,7 @@ class BackgroundCronWatch {
           .map(
             (value) => SavedConnection.fromMap(value.cast<String, dynamic>()),
           )
+          .where((connection) => !connection.sshGateway)
           .toList(growable: false);
       return (connections: connections, revision: revision);
     } catch (error) {
@@ -1317,8 +1331,8 @@ class BackgroundSignInWatch {
 }
 
 /// Listener cadence without watched runs (spec 028 + 070 P1-6): 30 s only
-/// while a watched room works or waits for an approval, 60 s while Cron or
-/// Kanban are watched, otherwise the 180 s base. Configured connections
+/// while a watched room works or waits for an approval, 60 s while Cron,
+/// Kanban or Hilos are watched, otherwise the 180 s base. Configured connections
 /// alone never force a faster cadence.
 ///
 /// [quietTicks] counts consecutive ticks in which discovery saw nothing in
@@ -1329,10 +1343,11 @@ int listenerIdleIntervalMs({
   required bool roomsActive,
   required bool watchesCron,
   required bool watchesKanban,
+  bool watchesWork = false,
   int quietTicks = 0,
 }) {
   if (roomsActive) return 30000;
-  if (!(watchesCron || watchesKanban)) return 180000;
+  if (!(watchesCron || watchesKanban || watchesWork)) return 180000;
   if (quietTicks >= 6) return 180000;
   if (quietTicks >= 3) return 120000;
   return 60000;
@@ -1461,7 +1476,7 @@ class BackgroundDashboardClientCache {
   }
 }
 
-enum BackgroundDiscoveryCapability { cron, kanban }
+enum BackgroundDiscoveryCapability { cron, kanban, work }
 
 /// Backoff sin timers para el discovery que ejecuta el tick ya existente del
 /// foreground service. Cada capacidad falla y se recupera de forma aislada por
@@ -1780,6 +1795,11 @@ class _HermesTaskHandler extends TaskHandler {
         prefs,
         cronTargets,
       );
+      final watchesWork = await _discovery.discoverWorkNeeds(
+        notif,
+        prefs,
+        cronTargets,
+      );
       // True only while a watched room works or waits for an approval.
       var roomsWorking = false;
       try {
@@ -1806,6 +1826,7 @@ class _HermesTaskHandler extends TaskHandler {
             roomsActive: roomsWorking,
             watchesCron: watchesCron,
             watchesKanban: watchesKanban,
+            watchesWork: watchesWork,
             quietTicks: _quietTicks,
           ),
           persistentAutomation: true,
@@ -1987,7 +2008,10 @@ class BackgroundAutomationDiscovery {
     KanbanEventsFollower? kanbanEvents,
     TuiGatewayClient? Function(String connectionId)? keptGateway,
     GatewayChangeFollower? cronChanges,
-  }) : _sendToMain = sendToMain ?? FlutterForegroundTask.sendDataToMain,
+    Future<List<WorkNeedNotice>?> Function(SavedConnection connection)?
+    readWorkNeeds,
+  }) : _readWorkNeedsForTest = readWorkNeeds,
+       _sendToMain = sendToMain ?? FlutterForegroundTask.sendDataToMain,
        _kanbanEvents = kanbanEvents ?? KanbanEventsFollower(),
        _keptGateway = keptGateway ?? _noKeptGateway,
        _cronChanges = cronChanges ?? _cronFollower();
@@ -2042,6 +2066,84 @@ class BackgroundAutomationDiscovery {
   /// What the last read of each watched board showed, for the cadence of
   /// the ticks that skip the read.
   final Map<String, ({String signature, bool inFlight})> _kanbanSeen = {};
+
+  final Future<List<WorkNeedNotice>?> Function(SavedConnection connection)?
+  _readWorkNeedsForTest;
+
+  /// Reuses this listener's Dashboard clients (one sign-in per connection);
+  /// each read opens its own socket and closes it.
+  late final ConsoleAgentsHub _workHub = ConsoleAgentsHub(
+    dashboardSource: (connection) => ConsoleAgentsHub.dashboardSourceOf(
+      _dashboardClients.clientFor(connection),
+      owned: false,
+    ),
+  );
+
+  Future<List<WorkNeedNotice>?> _readWorkNeeds(SavedConnection connection) =>
+      _readWorkNeedsForTest?.call(connection) ??
+      readWorkNeedNotices(_workHub, connection);
+
+  /// Hilos: reads «Te necesita» of each watched server so it is told with the
+  /// app closed. Only servers where the app has seen Hilos are asked, and one
+  /// that no longer has them is not asked again until the app sees them. True
+  /// while some server has them.
+  Future<bool> discoverWorkNeeds(
+    NotificationService notif,
+    SharedPreferences prefs,
+    List<SavedConnection> targets,
+  ) async {
+    if (!(notif.notifyApprovals || notif.notifyQuestions)) return false;
+    final uiForeground =
+        prefs.getBool(BackgroundListener.uiForegroundKey) == true;
+    var watching = false;
+    for (final connection in targets) {
+      final watch = WorkNeedNotice.watchKey(connection.id);
+      if (connection.sshGateway || prefs.getBool(watch) != true) continue;
+      if (!_discoveryBackoff.allowsBackgroundAttempt(
+        connection.id,
+        BackgroundDiscoveryCapability.work,
+      )) {
+        // Still watched: the cadence does not drop while it is retried.
+        watching = true;
+        continue;
+      }
+      try {
+        final needs = await _readWorkNeeds(connection);
+        if (needs == null) {
+          await prefs.remove(watch);
+          continue;
+        }
+        _discoveryBackoff.recordSuccess(
+          connection.id,
+          BackgroundDiscoveryCapability.work,
+        );
+        watching = true;
+        _noteActivity(
+          '${connection.id}/work',
+          ([for (final n in needs) '${n.needId}@${n.since}']..sort()).join('|'),
+          inFlight: false,
+        );
+        await notif.workNeeds(
+          connId: connection.id,
+          needs: needs,
+          uiForeground: uiForeground,
+          onForeground: (events) =>
+              _forwardForegroundNotices(connection.id, events),
+        );
+      } catch (error) {
+        _discoveryBackoff.recordFailure(
+          connection.id,
+          BackgroundDiscoveryCapability.work,
+        );
+        if (kDebugMode) {
+          debugPrint(
+            '[hermes-notif] hilos discovery falló (${error.runtimeType})',
+          );
+        }
+      }
+    }
+    return watching;
+  }
 
   /// The service is going away: no socket outlives it.
   void close() {
@@ -2895,17 +2997,25 @@ class BackgroundListener {
       (k) => k.name == data['kind'],
       orElse: () => NotificationKind.run,
     );
+    // A thread's need: its ids name the thread, not a task or a chat.
+    final work = data['source'] == 'work';
     return InAppNotice(
       kind: kind,
       title: title,
       body: (data['body'] ?? '').toString(),
-      open: NotificationOpen(
-        connId: conn,
-        sessionId: opt('sid') ?? '',
-        jobId: opt('jid'),
-        taskId: opt('tid'),
-        profile: opt('profile'),
-      ),
+      open: work
+          ? NotificationOpen(
+              connId: conn,
+              workId: opt('tid'),
+              agentSessionId: opt('tid') == null ? opt('sid') : null,
+            )
+          : NotificationOpen(
+              connId: conn,
+              sessionId: opt('sid') ?? '',
+              jobId: opt('jid'),
+              taskId: opt('tid'),
+              profile: opt('profile'),
+            ),
     );
   }
 

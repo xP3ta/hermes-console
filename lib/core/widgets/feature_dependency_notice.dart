@@ -91,8 +91,7 @@ class _FeatureDependencyNoticeState extends State<FeatureDependencyNotice> {
           colors.surface,
         ),
         surfaceTintColor: Colors.transparent,
-        elevation: 3,
-        shadowColor: Colors.black.withValues(alpha: 0.32),
+        // Sin sombra de elevación (L3b): lo recorta su borde de acento.
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
           side: BorderSide(color: colors.accent.withValues(alpha: 0.2)),

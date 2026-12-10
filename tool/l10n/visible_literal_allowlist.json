@@ -7,5 +7,8 @@
   {"file": "lib/core/services/active_chat_service.dart", "literal": "'[bg $taskId]\\n$text'", "reason": "Background task protocol marker plus server-authored answer."},
   {"file": "lib/core/widgets/chat/turn_changes_sheet.dart", "literal": "'Δ $label · '", "reason": "Mathematical delta symbol composed with an already localized label."},
   {"file": "lib/core/widgets/ssh_host_key_dialog.dart", "literal": "'ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub -E sha256'", "reason": "Executable host-key verification command; preserve exact syntax."},
-  {"file": "lib/core/widgets/webhook_admin_surfaces.dart", "literal": "'github-push'", "reason": "Example webhook event identifier, not UI prose."}
+  {"file": "lib/core/console_agents/ui/work/work_hosts_screen.dart", "literal": "'ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub -E sha256'", "reason": "Executable host-key verification command (the fingerprint sheet of a changed key); preserve exact syntax."},
+  {"file": "lib/core/widgets/webhook_admin_surfaces.dart", "literal": "'github-push'", "reason": "Example webhook event identifier, not UI prose."},
+  {"file": "lib/core/console_agents/work_proposals.dart", "literal": "'title'", "reason": "Wire field name of a bot's proposal, never shown."},
+  {"file": "lib/core/widgets/chat/a2ui/console_a2ui_catalog.dart", "literal": "'Hermes Console'", "reason": "Brand in the A2UI catalog metadata (CatalogImplementation.title, as a2ui_core's 'A2UI Basic Catalog'): describes the catalog to the protocol, never painted."}
 ]

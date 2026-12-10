@@ -238,6 +238,9 @@ final class CapabilityItem {
   });
 
   CapabilityItem copyWith({
+    String? id,
+    String? name,
+    String? description,
     bool? installed,
     bool? stateUnknown,
     bool? enabled,
@@ -251,9 +254,9 @@ final class CapabilityItem {
     CapabilityDisclosure? disclosure,
   }) => CapabilityItem(
     kind: kind,
-    id: id,
-    name: name,
-    description: description,
+    id: id ?? this.id,
+    name: name ?? this.name,
+    description: description ?? this.description,
     category: category,
     source: source,
     trust: trust,
@@ -422,6 +425,38 @@ final class CapabilityItem {
     );
   }
 
+  /// An installed plugin of the hub profile from its `plugins.manage` list
+  /// row, the only source that carries the canonical key. [local] is the
+  /// dashboard's row of the same plugin, for what the list row lacks. A name
+  /// shared by two plugins (`image_gen/fal`, `video_gen/fal`) is shown and
+  /// identified by its key, so each row is its own and switches its own.
+  static CapabilityItem fromPluginRow(
+    InstalledPluginRow row, {
+    CapabilityItem? local,
+    bool sharedName = false,
+  }) {
+    final byKey = sharedName && row.key.isNotEmpty;
+    final source = row.source.isNotEmpty ? row.source : (local?.source ?? '');
+    return CapabilityItem(
+      kind: CapabilityKind.plugin,
+      id: 'plugin:installed:${byKey ? row.key : row.name}',
+      name: byKey ? row.key : row.name,
+      description: row.description.isNotEmpty
+          ? row.description
+          : (local?.description ?? ''),
+      source: source,
+      trust: _trustOf(source),
+      version: row.version.isNotEmpty ? row.version : (local?.version ?? ''),
+      installedName: row.name,
+      installedKey: row.key,
+      installed: true,
+      enabled: row.enabled,
+      origin: source.toLowerCase(),
+      canRemove: local?.canRemove ?? false,
+      updateAvailable: row.updateAvailable,
+    );
+  }
+
   /// `GET /api/mcp/catalog` entry.
   static CapabilityItem? catalogMcp(Map<String, dynamic> json) {
     final name = _text(json['name'], max: 160);
@@ -503,6 +538,12 @@ final class CapabilityItem {
       description: _text(json['auth'], max: 40).toLowerCase() == 'oauth'
           ? 'oauth'
           : '',
+      // The server says only that a header is set, never its value.
+      disclosure: CapabilityDisclosure(
+        authType: _text(json['auth'], max: 40).toLowerCase() == 'header'
+            ? 'header'
+            : '',
+      ),
     );
   }
 }
@@ -911,6 +952,7 @@ final class InstalledPluginRow {
   /// Installed version and origin when the row states them.
   final String version;
   final String source;
+  final String description;
 
   const InstalledPluginRow({
     required this.name,
@@ -921,7 +963,13 @@ final class InstalledPluginRow {
     this.updateAvailable = false,
     this.version = '',
     this.source = '',
+    this.description = '',
   });
+
+  /// States that mean off. The server says «not enabled» for an installed
+  /// plugin nobody switched on (`_plugin_status`); the dashboard says
+  /// «inactive» for the same thing. Neither is on.
+  static const _off = {'disabled', 'off', 'not enabled', 'inactive'};
 
   static InstalledPluginRow? tryParse(Map<String, dynamic> json) {
     final name = _text(json['name'], max: 120);
@@ -932,10 +980,11 @@ final class InstalledPluginRow {
       key: _text(json['key'], max: 120),
       catalogName: _text(json['catalog_name'], max: 120),
       installedSha: _text(json['installed_sha'], max: 64),
-      enabled: status != 'disabled' && status != 'off',
+      enabled: !_off.contains(status),
       updateAvailable: json['update_available'] == true,
       version: _text(json['version'], max: 60),
       source: _text(json['source'], max: 40).toLowerCase(),
+      description: _text(json['description']),
     );
   }
 }

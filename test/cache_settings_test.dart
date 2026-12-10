@@ -349,6 +349,20 @@ void main() {
           profile: '',
           sessions: [_row('a')],
         );
+        // What a screen read last (Projects, Home…) goes too.
+        await store.saveScreen(
+          'projects',
+          connectionId: 'c',
+          profile: '',
+          endpoint: 'e',
+          data: const ['a'],
+        );
+        expect(
+          storage.values.keys.where(
+            (k) => k.startsWith('cold_start_screen_v1.'),
+          ),
+          isNotEmpty,
+        );
       });
       await pumpScreen(tester);
       await tester.tap(find.byKey(const ValueKey('cache-clear')));

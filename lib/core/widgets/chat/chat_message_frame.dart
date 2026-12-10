@@ -1,5 +1,6 @@
 import 'package:hermes_android/core/design/hicons.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import '../../../l10n/app_localizations.dart';
@@ -23,6 +24,7 @@ class ChatMessageFrame extends StatelessWidget {
     required this.children,
     this.header,
     this.time,
+    this.reserveTime = false,
     this.selectable = true,
     this.selectionIdentity,
     this.askable = false,
@@ -44,6 +46,12 @@ class ChatMessageFrame extends StatelessWidget {
 
   /// Hora ya formateada (ver [formatChatMessageTime]); `null` omite el pie.
   final String? time;
+
+  /// Sin [time], ocupa ya la altura del pie de hora sin pintarlo: una
+  /// respuesta recién terminada en esta pantalla recibe su hora con la copia
+  /// guardada, y esa lectura no debe hacer crecer la burbuja bajo el lector
+  /// (QA 14041). Invisible, fuera de la semántica y de la selección.
+  final bool reserveTime;
 
   /// Habilita la selección parcial (se deshabilita durante el streaming).
   final bool selectable;
@@ -76,14 +84,41 @@ class ChatMessageFrame extends StatelessWidget {
             if (header != null)
               Padding(
                 padding: EdgeInsets.only(bottom: headerSpacing),
-                child: header,
+                child: ChatMessageHeaderSlot(child: header),
               ),
             ...children,
-            if (time != null) ChatMessageTimestamp(time),
+            if (time != null)
+              ChatMessageTimestamp(time)
+            else if (reserveTime)
+              const ChatMessageTimestampReserve(),
           ],
         ),
       ),
     );
+  }
+}
+
+/// Marca la cabecera de un mensaje sin cambiar su layout: el chat ancla al
+/// lector en el borde superior del cuerpo (bajo la cabecera) cuando la
+/// cabecera cambia de altura encima del texto que se lee (QA 14042: la
+/// tarjeta de actividad se pliega al terminar el turno).
+class ChatMessageHeaderSlot extends SingleChildRenderObjectWidget {
+  const ChatMessageHeaderSlot({super.key, required super.child});
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      ChatMessageHeaderSlotRenderBox();
+}
+
+/// Guarda su propia altura al terminar su layout, para leerla desde el
+/// viewport sin tocar `size` fuera de su ámbito.
+class ChatMessageHeaderSlotRenderBox extends RenderProxyBox {
+  double? laidOutHeight;
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    laidOutHeight = size.height;
   }
 }
 
@@ -148,6 +183,23 @@ class ChatMessageTimestamp extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Hueco del pie de hora: la misma [ChatMessageTimestamp] (misma altura con
+/// cualquier escala de texto), invisible, sin semántica ni selección.
+class ChatMessageTimestampReserve extends StatelessWidget {
+  const ChatMessageTimestampReserve({super.key});
+
+  @override
+  Widget build(BuildContext context) => const SelectionContainer.disabled(
+    child: Visibility(
+      visible: false,
+      maintainSize: true,
+      maintainAnimation: true,
+      maintainState: true,
+      child: ChatMessageTimestamp('00:00'),
+    ),
+  );
 }
 
 /// Acción de icono de la cabecera (48×48, tooltip y etiqueta accesible).

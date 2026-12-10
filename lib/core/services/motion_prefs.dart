@@ -26,9 +26,11 @@ enum StreamingCursorStyle {
 /// ya no se lee). Solo «reducir movimiento» del sistema lo omite.
 class MotionPrefs extends ChangeNotifier {
   MotionPrefs._(this._prefs)
-    : _cursor = StreamingCursorStyle.fromName(_prefs?.getString(cursorKey));
+    : _cursor = StreamingCursorStyle.fromName(_prefs?.getString(cursorKey)),
+      _holdReplies = _prefs?.getBool(holdRepliesKey) ?? false;
 
   static const String cursorKey = 'motion_streaming_cursor';
+  static const String holdRepliesKey = 'chat_hold_replies';
 
   final SharedPreferences? _prefs;
   StreamingCursorStyle _cursor;
@@ -49,7 +51,21 @@ class MotionPrefs extends ChangeNotifier {
   @visibleForTesting
   static void debugUse(MotionPrefs? store) => _shared = store;
 
+  bool _holdReplies;
+
   StreamingCursorStyle get cursor => _cursor;
+
+  /// «Do not stream replies»: the chat paints a reply once it is complete.
+  /// Only presentation: the stream is received and kept as always. Off by
+  /// default.
+  bool get holdReplies => _holdReplies;
+
+  Future<void> setHoldReplies(bool value) async {
+    if (_holdReplies == value) return;
+    _holdReplies = value;
+    notifyListeners();
+    await _prefs?.setBool(holdRepliesKey, value);
+  }
 
   Future<void> setCursor(StreamingCursorStyle value) async {
     if (_cursor == value) return;

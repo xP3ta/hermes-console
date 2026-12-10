@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../console_agents/console_agents_directory.dart';
+import '../console_agents/ui/work/work_bot_ask_tile.dart';
 import '../utils/enum_labels.dart';
 import '../../main.dart';
 import '../services/app_lock.dart';
@@ -136,6 +138,22 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
                     onTap: () => _selectMode(m),
                   ),
                 ),
+                // L14 (the owner, 05-dic): the threads' permissions beside the
+                // chats', the same control as the profile's page; shown only
+                // where the server has Hilos and can say them. Opening a
+                // thread still asks nothing.
+                if (ConsoleAgentsDirectory.instance case final agents?)
+                  WorkAskBeforeStartTile(
+                    key: const ValueKey('permissions-threads'),
+                    connection: widget.connection,
+                    profile: Session.profileOwner(
+                      context
+                          .findAncestorStateOfType<HermesAppState>()
+                          ?.connManager
+                          .activeProfileFor(widget.connection.id),
+                    ),
+                    hub: agents.effectiveHub,
+                  ),
                 const SizedBox(height: 8),
                 HermesSectionHeader(Strings.of(context).permOptions),
                 _flag(

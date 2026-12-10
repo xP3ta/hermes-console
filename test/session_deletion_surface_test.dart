@@ -86,6 +86,7 @@ Future<void> pumpOfflineCronList(
   await tester.pumpWidget(
     _host(
       SessionListScreen(
+        clockOverride: _listNow,
         connection: connection,
         connManager: manager,
         clientOverride: client,
@@ -207,3 +208,7 @@ void main() {
     expect(client.deleteRequests, 1);
   });
 }
+
+/// L11: the list's clock at its fixtures' time. Closed chats older than a
+/// week on that clock fold into «Terminados»; these rows are recent there.
+DateTime _listNow() => DateTime.fromMillisecondsSinceEpoch(3600 * 1000);

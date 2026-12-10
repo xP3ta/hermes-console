@@ -17,6 +17,7 @@ import '../../../l10n/app_localizations.dart';
 import '../../models/session_live_status.dart';
 import '../../models/tool_label.dart';
 import 'notification_service.dart';
+import 'followed_reply.dart';
 import 'notification_strings.dart';
 import 'rich_notifications.dart';
 
@@ -146,6 +147,8 @@ class LiveTurnSnapshot {
     this.runId,
     this.readOnly = false,
     this.detailed = true,
+    this.turn,
+    this.notifyOnFinish = true,
   });
 
   final String connId;
@@ -173,6 +176,8 @@ class LiveTurnSnapshot {
 
   /// False when only the fact that the turn runs is known.
   final bool detailed;
+  final ReplyNoticeTurn? turn;
+  final bool notifyOnFinish;
 
   bool get hasTasks => tasksTotal > 0;
 
@@ -195,7 +200,9 @@ class LiveTurnSnapshot {
           startedAtMs == other.startedAtMs &&
           runId == other.runId &&
           readOnly == other.readOnly &&
-          detailed == other.detailed;
+          detailed == other.detailed &&
+          identical(turn, other.turn) &&
+          notifyOnFinish == other.notifyOnFinish;
 
   @override
   int get hashCode => Object.hash(
@@ -215,6 +222,8 @@ class LiveTurnSnapshot {
     runId,
     readOnly,
     detailed,
+    turn,
+    notifyOnFinish,
   );
 }
 
@@ -240,12 +249,15 @@ String liveTurnTag(LiveTurnSnapshot turn) {
 /// says so instead of repeating the last phase. A check that is only
 /// pending (the socket was cut, the next read is due) keeps the last real
 /// state: the phase, the counts and the elapsed time.
+/// [hideStopAction]: the user removed the Stop action from running rows; the
+/// row is otherwise the same one.
 Map<String, Object?> liveTurnArgs(
   NotifL10n t,
   LiveTurnSnapshot turn, {
   required String who,
   String? iconPath,
   bool hideSensitive = false,
+  bool hideStopAction = false,
   bool offline = false,
   Duration timeout = LiveTurnNotifications.rowLifetime,
 }) {
@@ -282,7 +294,9 @@ Map<String, Object?> liveTurnArgs(
         : turn.profile,
     surface: turn.surface,
   );
-  final stop = turn.readOnly
+  // Stop is drawn only when both the label and the payload exist, so a null
+  // here is the whole button gone: no Kotlin change needed.
+  final stop = turn.readOnly || hideStopAction
       ? null
       : NotificationActionPayload(
           route: NotificationActionRoute.session,
@@ -339,6 +353,7 @@ class LiveTurnNotifications {
   LiveTurnNotifications({
     required this.sink,
     required this.strings,
+    this.hideStopAction = _neverHideStopAction,
     this.whoFor,
     this.iconFor,
     Duration minInterval = const Duration(seconds: 5),
@@ -367,6 +382,14 @@ class LiveTurnNotifications {
 
   final RichNotificationSink sink;
   final NotifL10n Function() strings;
+
+  /// Whether the Stop action is to be left out of running rows. Read on every
+  /// post, so flipping the setting reaches the row's next update.
+  final bool Function() hideStopAction;
+
+  /// The default: the row carries Stop (unless the connection is read-only,
+  /// which [liveTurnArgs] gates on its own).
+  static bool _neverHideStopAction() => false;
 
   /// Display name of the agent of a turn (the Bot, or the brand).
   final String Function(LiveTurnSnapshot turn)? whoFor;
@@ -471,13 +494,21 @@ class LiveTurnNotifications {
   /// unaware, reports it unchanged. [endedAtMs] (when the end was stamped)
   /// keeps a late notice from ending a turn that began after it. Returns
   /// how many rows were withdrawn.
-  Future<int> settle(String sessionId, {int? endedAtMs}) async {
+  Future<int> settle(
+    String sessionId, {
+    int? endedAtMs,
+    ReplyNoticeTurn? expectedTurn,
+  }) async {
     final id = sessionId.trim();
     if (id.isEmpty) return 0;
     var withdrawn = 0;
     for (final row in _rows.values.toList()) {
       final turn = row.turn;
-      if (turn == null || turn.sessionId != id) continue;
+      if (turn == null ||
+          turn.sessionId != id ||
+          (expectedTurn != null && !identical(turn.turn, expectedTurn))) {
+        continue;
+      }
       final started = turn.startedAtMs;
       // Only a turn that began before the end: no tolerance, so the end of
       // one turn never takes the row of the next one, even a second later
@@ -569,6 +600,7 @@ class LiveTurnNotifications {
       turn,
       who: who,
       hideSensitive: row.hideSensitive,
+      hideStopAction: hideStopAction(),
       offline: row.offline,
       timeout: row.background ? backgroundRowLifetime : rowLifetime,
     );

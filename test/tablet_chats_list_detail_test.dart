@@ -132,6 +132,10 @@ void main() {
     WidgetTester tester,
     Size size, {
     String firstTitle = 'Firma del keystore en CI',
+    bool unread = false,
+    int olderRead = 0,
+    String? oldestUnread,
+    bool failOlderPages = false,
   }) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = size;
@@ -143,18 +147,39 @@ void main() {
       _row('s-1', firstTitle, now - 60),
       _row('s-2', 'Notas de la release', now - 120),
     ];
+    if (unread) {
+      for (final row in rows) {
+        row['unread'] = true;
+      }
+    }
+    // Older chats, read, so the list reads more than one page; the oldest
+    // may be an unread one, on the last page.
+    for (var i = 0; i < olderRead; i++) {
+      rows.add(_row('old-$i', 'Antigua $i', now - 3600 - i * 60));
+    }
+    if (oldestUnread != null) {
+      rows.add(
+        _row('oldest', oldestUnread, now - 3600 - olderRead * 60)
+          ..['unread'] = true,
+      );
+    }
     final dashboard = DashboardClient(
       host: '127.0.0.1',
       port: 9119,
       manualToken: 'dashboard-token',
       httpClientOverride: MockClient((request) async {
         if (request.method == 'GET' && request.url.path == '/api/sessions') {
+          final query = request.url.queryParameters;
+          final limit = int.tryParse(query['limit'] ?? '') ?? 50;
+          final offset = int.tryParse(query['offset'] ?? '') ?? 0;
+          if (failOlderPages && offset > 0) return http.Response('{}', 500);
+          final page = rows.skip(offset).take(limit).toList();
           return http.Response(
             jsonEncode({
-              'sessions': rows,
+              'sessions': page,
               'total': rows.length,
-              'limit': 50,
-              'offset': 0,
+              'limit': limit,
+              'offset': offset,
             }),
             200,
           );
@@ -268,6 +293,81 @@ void main() {
     });
   }
 
+  testWidgets('expanded 1280x800, «Unread»: the chat open beside the list '
+      'keeps its row, and the count says the rows that say «New»', (
+    tester,
+  ) async {
+    await pump(tester, const Size(1280, 800), unread: true);
+    await settle(tester);
+    final chip = find.byKey(const ValueKey('session-quick-unread'));
+    Finder count(String n) => find.descendant(
+      of: chip,
+      matching: find.textContaining(RegExp('· $n\$')),
+    );
+    expect(count('2'), findsOneWidget);
+    await tester.tap(chip);
+    await settle(tester);
+
+    await tester.tap(find.text('Firma del keystore en CI'));
+    await settle(tester);
+    expect(find.descendant(of: pane(), matching: probe('s-1')), findsOneWidget);
+    // Read beside the list: its row stays under the filter, says no «New»
+    // and is no longer counted; the other one still is.
+    expect(find.text('Firma del keystore en CI'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('session-status-new-s-1')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey('session-status-new-s-2')),
+      findsOneWidget,
+    );
+    expect(count('1'), findsOneWidget);
+  });
+
+  testWidgets('phone 411x915, «Unread» with no match on the first page: the '
+      'list reads the next pages instead of saying «No results»', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      const Size(411, 915),
+      olderRead: 70,
+      oldestUnread: 'La antigua sin leer',
+    );
+    await settle(tester);
+    expect(find.text('La antigua sin leer'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('session-quick-unread')));
+    await settle(tester);
+    await settle(tester);
+    expect(find.text('La antigua sin leer'), findsOneWidget);
+    expect(find.byKey(const ValueKey('session-quick-empty')), findsNothing);
+
+    // The list's safety refresh reads the first page again: the filtered
+    // list reads ahead once more instead of going blank.
+    await tester.pump(const Duration(seconds: 61));
+    await settle(tester);
+    await settle(tester);
+    expect(find.text('La antigua sin leer'), findsOneWidget);
+  });
+
+  testWidgets('phone 411x915, «Unread» when the next page cannot be read: '
+      '«No results», not a blank list', (tester) async {
+    await pump(
+      tester,
+      const Size(411, 915),
+      olderRead: 70,
+      oldestUnread: 'La antigua sin leer',
+      failOlderPages: true,
+    );
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('session-quick-unread')));
+    await settle(tester);
+    await settle(tester);
+    expect(find.text('La antigua sin leer'), findsNothing);
+    expect(find.byKey(const ValueKey('session-quick-empty')), findsOneWidget);
+  });
+
   testWidgets('compact 411x915: the phone flow is unchanged', (tester) async {
     final recorder = await pump(tester, const Size(411, 915));
     await settle(tester);
@@ -354,13 +454,14 @@ void main() {
     expect(chatPane.left, ChatWorkspaceController.listWidth + 1);
     final title = tester.getRect(find.text('Conversations').first);
     expect(title.right, lessThan(chatPane.left));
-    // Ola 4 (mock 134-A, audit 2.1): beside the chat the time closes the
-    // preview line under the title (here the row has no preview, so it is
-    // the line), not a column of its own that took the title's width.
+    // v3 (T3's row): beside the chat too the age goes on the right, under
+    // the state, past the title's end; a chat in no folder writes none.
     final time = tester.getRect(find.byKey(const ValueKey('session-time-s-2')));
+    expect(find.byKey(const ValueKey('session-folder-s-2')), findsNothing);
     final rowTitle = tester.getRect(listRow());
     expect(time.top, greaterThanOrEqualTo(rowTitle.bottom - 0.5));
-    expect(time.left, closeTo(rowTitle.left, 0.5));
+    expect(time.left, greaterThanOrEqualTo(rowTitle.right));
+    expect(time.right, lessThan(chatPane.left));
 
     // State C: a tab opened with the list showing folds the list.
     final c = views(tester, 's-1');
@@ -574,10 +675,11 @@ void main() {
       findsOneWidget,
     );
 
-    // Long titles take a second line instead of being cut at once.
+    // L11 (T3, v73 móvil 2): a title is one grey line, beside the chat too
+    // (it used to take a second line there).
     final title = tester.widget<Text>(find.text(longTitle));
-    expect(title.maxLines, 2);
-    expect(tester.getSize(find.text(longTitle)).height, greaterThan(15 * 1.5));
+    expect(title.maxLines, 1);
+    expect(title.overflow, TextOverflow.ellipsis);
   });
 
   testWidgets('phone 412x915: the list rows stay as they were', (tester) async {

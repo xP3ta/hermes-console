@@ -101,8 +101,8 @@ _ATTACHMENT_KINDS = frozenset({"image", "pdf", "file"})
 '''
 
 METHODS = (
-    "groups.capabilities", "groups.create", "groups.list", "groups.log", "groups.send",
-    "groups.state")
+    "groups.capabilities", "groups.context", "groups.continue", "groups.create", "groups.list",
+    "groups.log", "groups.send", "groups.state")
 
 
 def contract() -> str:

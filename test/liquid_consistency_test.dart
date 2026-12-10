@@ -1,4 +1,3 @@
-import 'package:hermes_android/core/design/floating.dart';
 // The chat and the lists wear the same liquid material as the buttons that
 // already had it: the gel (rims, sheen, press) over the theme's own grey,
 // never over a smoked or darker one. And the segmented control is a pill
@@ -10,7 +9,6 @@ import 'package:hermes_android/core/design/gel_surface.dart';
 import 'package:hermes_android/core/design/tokens.dart';
 import 'package:hermes_android/core/theme/app_theme.dart';
 import 'package:hermes_android/core/theme/theme_contrast.dart';
-import 'package:hermes_android/core/widgets/chat/chat_pinned_prompt_header.dart';
 import 'package:hermes_android/core/widgets/chat/console_composer.dart';
 import 'package:hermes_android/core/widgets/chat_status_pill.dart';
 import 'package:hermes_android/core/widgets/floating_chat_header.dart';
@@ -155,27 +153,16 @@ void main() {
         expect(taps, 1);
       });
 
-      testWidgets('the name pill and the round prompt arrow share the chrome', (
-        tester,
-      ) async {
+      testWidgets('the name pill keeps the chrome', (tester) async {
         await tester.pumpWidget(
           _host(
-            Column(
+            const Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const IslandSurface(child: SizedBox(height: 32, width: 120)),
-                const IslandSurface(
+                IslandSurface(child: SizedBox(height: 32, width: 120)),
+                IslandSurface(
                   behind: true,
                   child: SizedBox(height: 32, width: 120),
-                ),
-                ChatPinnedPromptHeader(
-                  youLabel: 'Tú',
-                  text: 'Gracias',
-                  attachmentCount: 0,
-                  semanticLabel: 'Prompt',
-                  hideLabel: 'Ocultar',
-                  onTap: () {},
-                  onHide: () {},
                 ),
               ],
             ),
@@ -184,24 +171,6 @@ void main() {
         );
         // The one waiting behind stays quieter: no gel.
         expect(_gel('island-gel'), findsOneWidget);
-        final arrow = find.byKey(const ValueKey('chat-jump-to-prompt'));
-        expect(tester.getSize(arrow), const Size(48, 48));
-        final floating = find.descendant(
-          of: arrow,
-          matching: find.byType(HermesFloatingSurface),
-        );
-        expect(floating, findsOneWidget);
-        expect(
-          tester.widget<HermesFloatingSurface>(floating).shape,
-          isA<StadiumBorder>(),
-        );
-        final face = tester.widget<Material>(
-          find.descendant(of: floating, matching: find.byType(Material)).first,
-        );
-        expect(
-          face.color,
-          HermesChrome.of(AppTheme.fromId(themeId).hermes).fill,
-        );
         // Still the solid chrome underneath: nothing translucent over the
         // transcript.
         final chrome = HermesChrome.of(AppTheme.fromId(themeId).hermes);

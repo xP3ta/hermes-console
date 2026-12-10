@@ -1,0 +1,104 @@
+{
+  "method": "session.create",
+  "request": {
+    "jsonrpc": "2.0",
+    "id": 22,
+    "method": "session.create",
+    "params": {
+      "agent": "claude",
+      "cwd": "/home/me/work/tienda",
+      "permissions": "ask",
+      "resume": "3f2b0c9e-0000-4000-8000-0000000000aa"
+    }
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 22,
+    "result": {
+      "session": {
+        "id": "cas_Ad0ptedAAAAAAAAAAAAAAA",
+        "agent": "claude",
+        "cwd": "/home/me/work/tienda",
+        "title": "",
+        "agent_session": "3f2b0c9e-0000-4000-8000-0000000000aa",
+        "model": "",
+        "state": "starting",
+        "created_at": 1795800300.0,
+        "updated_at": 1795800300.0,
+        "last_seq": 0,
+        "work": null,
+        "role": null,
+        "permissions": "ask",
+        "host": "local",
+        "account": null
+      },
+      "events": []
+    }
+  },
+  "notes": "§10.6/§10.14: optional permissions, confirm_full and resume; without them it is §3's session.create. §10.20: `account` (feature `accounts`): the session runs as that Console Code account, also after a restart or a resume (`Session.account`); if its folder is gone it does not start (`not_found`), never with another sign-in.",
+  "examples": [
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 73,
+        "method": "session.create",
+        "params": {
+          "agent": "codex",
+          "cwd": "/home/me/work/tienda",
+          "permissions": "ask",
+          "account": "personal"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 73,
+        "result": {
+          "session": {
+            "id": "cas_AccountAAAAAAAAAAAAAAA",
+            "agent": "codex",
+            "cwd": "/home/me/work/tienda",
+            "title": "",
+            "agent_session": "",
+            "model": "",
+            "state": "starting",
+            "created_at": 1795800300.0,
+            "updated_at": 1795800300.0,
+            "last_seq": 0,
+            "work": null,
+            "role": null,
+            "permissions": "ask",
+            "host": "local",
+            "account": "personal"
+          },
+          "events": []
+        }
+      }
+    }
+  ],
+  "errors": [
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 74,
+        "method": "session.create",
+        "params": {
+          "agent": "claude",
+          "cwd": "/home/me/work/tienda",
+          "resume": "3f2b0c9e-0000-4000-8000-0000000000aa",
+          "account": "trabajo"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 74,
+        "error": {
+          "code": -32000,
+          "message": "a conversation from outside continues only with the dashboard's own sign-in",
+          "data": {
+            "reason": "refused"
+          }
+        }
+      }
+    }
+  ]
+}

@@ -113,6 +113,31 @@ void main() {
   );
 
   test(
+    'a room notice still posts when a member identity cannot be read',
+    () async {
+      final prefs = await SharedPreferences.getInstance();
+      final sink = _Sink();
+      final presenter = RichRoomNoticePresenter(
+        sink: sink,
+        prefs: prefs,
+        faces: BotFaceBitmapCache(directory: () async => dir),
+        identityFor: (connId, profile) =>
+            throw StateError('profile store unavailable'),
+      );
+      await presenter.present('c1', buildRoom(), [
+        RoomApprovalNotice(
+          driver(pending: [approvalAction()]).approvals.single,
+        ),
+      ]);
+      final approval = sink.posts.firstWhere(
+        (p) => p['channel'] == 'approvals',
+      );
+      expect(approval['title'], 'Console Devs');
+      expect(approval['shortcutIconPath'], isNotNull);
+    },
+  );
+
+  test(
     'a cleared approval is not claimed to be answered on another device',
     () async {
       // The watcher only sees the request leave pending_actions: it may have
@@ -192,9 +217,10 @@ void main() {
     ]);
     final messages = (sink.posts.single['messages'] as List).cast<Map>();
     expect(messages.map((m) => m['senderName']), ['Radar', 'Builder']);
-    expect(messages[0]['text'], 'Teide verses line two');
-    expect((messages[1]['text'] as String).length, lessThanOrEqualTo(240));
-    expect((messages[1]['text'] as String).endsWith('…'), isTrue);
+    // #233: each reply whole, line by line (the expanded card shows it), up
+    // to the expanded-text bound; no longer a 240-character excerpt.
+    expect(messages[0]['text'], 'Teide verses\nline two');
+    expect(messages[1]['text'], 'x' * 400);
     expect(
       sink.posts.single['subText'],
       'Round done · Radar and Builder replied',

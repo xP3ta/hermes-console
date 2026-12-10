@@ -24,26 +24,33 @@ final _now = _start.add(const Duration(seconds: 75));
 
 const _names = ['terminal', 'read_file', 'skill_view', 'web_search'];
 
-Widget _host(Widget child, {bool reduced = true, double scale = 1, double width = 380}) =>
-    MaterialApp(
-      locale: const Locale('es'),
-      localizationsDelegates: Strings.localizationsDelegates,
-      supportedLocales: Strings.supportedLocales,
-      theme: AppTheme.fromMode(AppThemeMode.dark),
-      builder: (context, body) => MediaQuery(
-        data: MediaQuery.of(context).copyWith(
-          disableAnimations: reduced,
-          textScaler: TextScaler.linear(scale),
-        ),
-        child: body!,
+Widget _host(
+  Widget child, {
+  bool reduced = true,
+  double scale = 1,
+  double width = 380,
+}) => MaterialApp(
+  locale: const Locale('es'),
+  localizationsDelegates: Strings.localizationsDelegates,
+  supportedLocales: Strings.supportedLocales,
+  theme: AppTheme.fromMode(AppThemeMode.dark),
+  builder: (context, body) => MediaQuery(
+    data: MediaQuery.of(context).copyWith(
+      disableAnimations: reduced,
+      textScaler: TextScaler.linear(scale),
+    ),
+    child: body!,
+  ),
+  home: Scaffold(
+    body: Align(
+      alignment: Alignment.topLeft,
+      child: SizedBox(
+        width: width,
+        child: SingleChildScrollView(child: child),
       ),
-      home: Scaffold(
-        body: Align(
-          alignment: Alignment.topLeft,
-          child: SizedBox(width: width, child: SingleChildScrollView(child: child)),
-        ),
-      ),
-    );
+    ),
+  ),
+);
 
 /// [done] finished tools of alternating names (never two alike in a row, so
 /// nothing folds) and, when [running], one more in hand.
@@ -94,21 +101,22 @@ Finder _keyed(String prefix) => find.byWidgetPredicate(
       (widget.key! as ValueKey<String>).value.startsWith(prefix),
 );
 
-AgentTaskList _plan(int done, int total, {bool current = true}) => AgentTaskList(
-  revision: 1,
-  items: [
-    for (var i = 0; i < total; i++)
-      AgentTaskItem(
-        id: '${i + 1}',
-        content: 'Tarea ${i + 1}',
-        status: i < done
-            ? AgentTaskStatus.completed
-            : i == done && current
-            ? AgentTaskStatus.inProgress
-            : AgentTaskStatus.pending,
-      ),
-  ],
-);
+AgentTaskList _plan(int done, int total, {bool current = true}) =>
+    AgentTaskList(
+      revision: 1,
+      items: [
+        for (var i = 0; i < total; i++)
+          AgentTaskItem(
+            id: '${i + 1}',
+            content: 'Tarea ${i + 1}',
+            status: i < done
+                ? AgentTaskStatus.completed
+                : i == done && current
+                ? AgentTaskStatus.inProgress
+                : AgentTaskStatus.pending,
+          ),
+      ],
+    );
 
 void main() {
   group('the window of actions', () {
@@ -117,7 +125,10 @@ void main() {
     ) async {
       await tester.pumpWidget(_host(_turn(_events(10))));
       await tester.pump(const Duration(seconds: 1));
-      expect(_keyed('live-turn-row-'), findsNWidgets(HermesLiveTurn.windowRows));
+      expect(
+        _keyed('live-turn-row-'),
+        findsNWidgets(HermesLiveTurn.windowRows),
+      );
       // The newest four: t7 (done) .. t10 (in hand); t0..t6 are gone.
       expect(find.byKey(const ValueKey('live-turn-row-t10')), findsOneWidget);
       expect(find.byKey(const ValueKey('live-turn-row-t7')), findsOneWidget);
@@ -149,7 +160,10 @@ void main() {
       // Mid-flight the leaving row may still be painted; once over, not.
       await tester.pump(const Duration(seconds: 1));
       await tester.pump(const Duration(milliseconds: 50));
-      expect(_keyed('live-turn-row-'), findsNWidgets(HermesLiveTurn.windowRows));
+      expect(
+        _keyed('live-turn-row-'),
+        findsNWidgets(HermesLiveTurn.windowRows),
+      );
       expect(find.byKey(const ValueKey('live-turn-row-t0')), findsNothing);
       expect(find.byKey(const ValueKey('live-turn-row-t4')), findsOneWidget);
     });
@@ -204,23 +218,31 @@ void main() {
       );
     });
 
-    testWidgets('rows are 30 dp tall with 5 dp between them', (tester) async {
+    // Ronda 1 (the owner, captura 01): no pill nor outline in the live turn;
+    // each action is the flat line the opened «Trabajó» list draws.
+    testWidgets('rows are flat lines, as the opened list draws them', (
+      tester,
+    ) async {
       await tester.pumpWidget(_host(_turn(_events(3))));
       await tester.pump(const Duration(seconds: 1));
-      final first = tester.getRect(
-        find.descendant(
-          of: find.byKey(const ValueKey('live-turn-row-t0')),
-          matching: find.byType(DecoratedBox),
-        ).first,
+      final pills = find.descendant(
+        of: find.byKey(const ValueKey('live-turn-window')),
+        matching: find.byType(LiveTurnRowPill),
       );
-      final second = tester.getRect(
-        find.descendant(
-          of: find.byKey(const ValueKey('live-turn-row-t1')),
-          matching: find.byType(DecoratedBox),
-        ).first,
+      expect(pills, findsNWidgets(4));
+      for (final pill in tester.widgetList<LiveTurnRowPill>(pills)) {
+        expect(pill.plain, isTrue, reason: pill.row.id);
+      }
+      final outlined = find.descendant(
+        of: find.byKey(const ValueKey('live-turn-window')),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is DecoratedBox &&
+              widget.decoration is BoxDecoration &&
+              (widget.decoration as BoxDecoration).border != null,
+        ),
       );
-      expect(first.height, HermesLiveTurn.rowHeight);
-      expect(second.top - first.bottom, HermesLiveTurn.rowGap);
+      expect(outlined, findsNothing);
     });
 
     test('consecutive steps of one tool fold into one row «×N»', () {
@@ -284,36 +306,49 @@ void main() {
             failed: failed,
             semanticsLabel: id,
           );
-      final rows = liveTurnRows([step('a'), step('b', failed: true), step('c')]);
+      final rows = liveTurnRows([
+        step('a'),
+        step('b', failed: true),
+        step('c'),
+      ]);
       expect(rows, hasLength(3));
     });
   });
 
   group('the «Trabajando» card', () {
-    testWidgets('says Trabajando, the clock and the tool count, folded', (
-      tester,
-    ) async {
+    // v34 (T3 real-08, threadExecution.ts:845-871): «Trabajando 1:15» in
+    // one line over a 1 dp line; no card, ring nor tool count.
+    testWidgets('says «Trabajando 1:15» in one line over a line, no card, '
+        'ring nor count', (tester) async {
       await tester.pumpWidget(_host(_turn(_events(4))));
       await tester.pump(const Duration(seconds: 1));
+      final text = find.byKey(const ValueKey('chat-inline-activity-text'));
+      final clock = find.byKey(const ValueKey('chat-inline-activity-clock'));
+      expect(tester.widget<Text>(text).data, 'Trabajando');
+      expect(tester.widget<Text>(clock).data, '1:15');
       expect(
-        tester
-            .widget<Text>(find.byKey(const ValueKey('chat-inline-activity-text')))
-            .data,
-        'Trabajando',
+        find.byKey(const ValueKey('chat-inline-activity-count')),
+        findsNothing,
       );
+      final head = find.byKey(const ValueKey('live-turn-card'));
+      expect(head, findsOneWidget);
       expect(
-        tester
-            .widget<Text>(find.byKey(const ValueKey('chat-inline-activity-clock')))
-            .data,
-        '1:15',
+        find.descendant(
+          of: find.byKey(const ValueKey('chat-inline-activity')),
+          matching: find.byType(LiveSpinnerRing),
+        ),
+        findsNothing,
       );
-      expect(
-        tester
-            .widget<Text>(find.byKey(const ValueKey('chat-inline-activity-count')))
-            .data,
-        '5 herramientas',
-      );
-      expect(find.byKey(const ValueKey('live-turn-card')), findsOneWidget);
+      final box = tester.widget<Container>(head).decoration! as BoxDecoration;
+      expect(box.color, isNull, reason: 'no card fill');
+      final colors = Theme.of(tester.element(head)).hermes;
+      final border = box.border! as Border;
+      expect(border.bottom.color, colors.divider);
+      expect(border.top, BorderSide.none);
+      final word = tester.getRect(text);
+      final time = tester.getRect(clock);
+      expect(time.left - word.right, lessThan(12), reason: 'one line');
+      expect(time.center.dy, closeTo(word.center.dy, 1));
     });
 
     testWidgets('a tap opens the whole list and the window steps aside', (
@@ -353,35 +388,39 @@ void main() {
       final long = 'palabra ' * 40;
       final fragment = LiveReasoningSnippet.fragment('x\n$long');
       expect(fragment.startsWith('…'), isTrue);
-      expect(fragment.length, lessThanOrEqualTo(HermesLiveTurn.thoughtChars + 1));
+      expect(
+        fragment.length,
+        lessThanOrEqualTo(HermesLiveTurn.thoughtChars + 1),
+      );
     });
 
-    testWidgets('live fragment: italic, 12.5 sp, no bar, with a cursor', (
-      tester,
-    ) async {
+    // Ronda 1 (the owner): the thinking stays hidden by default. Reescrito en
+    // L9 (coordinador, punto 2: razonamiento plegado como T3): el fragmento
+    // en cursiva sigue sin salir; la fila plegada de T3 enseña la primera
+    // línea, en gris, y nada más.
+    testWidgets('by default no fragment of the thought shows; only the T3 '
+        'folded row says its first line', (tester) async {
       final events = [
         ChatTraceEvent(
           id: 'r',
           label: 'Razonamiento',
           status: 'running',
           kind: ChatTraceEventKind.reasoning,
-          preview: '**Reviso el relay**\nMiro la configuración del relay aislado',
+          preview: 'Miro la configuración del relay aislado',
         ),
         ..._events(1),
       ];
       await tester.pumpWidget(_host(_turn(events)));
       await tester.pump(const Duration(seconds: 1));
-      final finder = find.descendant(
-        of: find.byKey(const ValueKey('live-turn-fragment')),
-        matching: find.byType(RichText),
+      expect(find.byKey(const ValueKey('live-turn-fragment')), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('turn-thought-t3')),
+          matching: find.textContaining('Miro la configuración'),
+        ),
+        findsOneWidget,
       );
-      final text = tester.widget<RichText>(finder.first);
-      expect(text.text.toPlainText(), contains('Miro la configuración'));
-      expect(text.text.style!.fontSize, 12.5);
-      expect(text.text.style!.fontStyle, FontStyle.italic);
-      expect(text.text.style!.fontWeight, isNot(FontWeight.w700));
-      expect(text.maxLines, 2);
-      expect(find.byKey(const ValueKey('live-turn-cursor')), findsOneWidget);
+      expect(find.textContaining('Miro la configuración'), findsOneWidget);
     });
   });
 
@@ -430,7 +469,10 @@ void main() {
       tester,
     ) async {
       await pumpTasks(tester, _plan(0, 3));
-      expect(find.byKey(const ValueKey('turn-tasks-done-toggle')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('turn-tasks-done-toggle')),
+        findsNothing,
+      );
       expect(find.byKey(const ValueKey('turn-task-1')), findsOneWidget);
       await pumpTasks(tester, _plan(3, 3, current: false));
       expect(find.byKey(const ValueKey('turn-task-3')), findsOneWidget);
@@ -489,69 +531,81 @@ void main() {
   // in the test font); otherwise the actions go above it. The row used to be
   // decided by a fixed width, which squeezed the summary into two lines.
   for (final (width, scale) in [(900.0, 1.0), (360.0, 2.0)]) {
-    testWidgets('the footer keeps summary and history aligned at $width / $scale',
-        (tester) async {
-      tester.view
-        ..physicalSize = Size(width, 840)
-        ..devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
-      await tester.pumpWidget(
-        _host(
-          LiveTurnScope(
-            inlineActivity: true,
-            status: LiveTurnStatus.idle,
-            clock: () => _now,
-            child: ThinkingTraceCard(
-              active: false,
-              stepCards: true,
-              events: _events(3, running: false),
-              duration: const Duration(seconds: 59),
-              headerBuilder: (_, summary, details) => TurnActivityFooter(
-                summary: summary,
-                details: details,
-                actions: List.generate(
-                  3,
-                  (_) => const SizedBox.square(dimension: HermesSpace.tap),
+    testWidgets(
+      'the footer keeps summary and history aligned at $width / $scale',
+      (tester) async {
+        tester.view
+          ..physicalSize = Size(width, 840)
+          ..devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(
+          _host(
+            LiveTurnScope(
+              inlineActivity: true,
+              status: LiveTurnStatus.idle,
+              clock: () => _now,
+              child: ThinkingTraceCard(
+                active: false,
+                stepCards: true,
+                events: _events(3, running: false),
+                duration: const Duration(seconds: 59),
+                headerBuilder: (_, summary, details) => TurnActivityFooter(
+                  summary: summary,
+                  details: details,
+                  actions: List.generate(
+                    3,
+                    (_) => const SizedBox.square(dimension: HermesSpace.tap),
+                  ),
                 ),
               ),
             ),
+            scale: scale,
+            width: width,
           ),
-          scale: scale,
-          width: width,
-        ),
-      );
-      final summary = find.byKey(const ValueKey('chat-inline-activity'));
-      final surface = find.byKey(const ValueKey('chat-inline-activity-surface'));
-      final actions = find.byKey(const ValueKey('assistant-footer-actions'));
-      await tester.tap(summary);
-      await tester.pump();
-      final rows = find.byKey(const ValueKey('turn-line-group'));
-      expect(tester.getRect(rows).left, tester.getRect(surface).left);
-      // The list starts right under the footer's head: under the summary
-      // itself, or under the taller actions when they share its row (the
-      // quiet summary is centred beside them).
-      final head = width == 900
-          ? tester.getRect(actions).bottom
-          : tester.getRect(summary).bottom;
-      expect(tester.getRect(rows).top, closeTo(head, 0.01));
-      expect(
-        tester.getRect(surface).center.dy,
-        closeTo(tester.getRect(summary).center.dy, 0.01),
-      );
-      if (width == 900) {
+        );
+        final summary = find.byKey(const ValueKey('chat-inline-activity'));
+        final surface = find.byKey(
+          const ValueKey('chat-inline-activity-surface'),
+        );
+        final actions = find.byKey(const ValueKey('assistant-footer-actions'));
+        await tester.tap(summary);
+        await tester.pump();
+        final rows = find.byKey(const ValueKey('turn-line-group'));
+        expect(tester.getRect(rows).left, tester.getRect(surface).left);
+        // The list starts right under the footer's head: under the summary
+        // itself, or under the taller actions when they share its row (the
+        // quiet summary is centred beside them).
+        final head = width == 900
+            ? tester.getRect(actions).bottom
+            : tester.getRect(summary).bottom;
+        expect(tester.getRect(rows).top, closeTo(head, 0.01));
         expect(
           tester.getRect(surface).center.dy,
-          closeTo(tester.getRect(actions).center.dy, 0.01),
+          closeTo(tester.getRect(summary).center.dy, 0.01),
         );
-      }
-      expect(tester.getSize(rows).width, lessThanOrEqualTo(HermesLiveTurn.historyWidth));
-      if (width == 900) {
-        expect(tester.getRect(surface).right, lessThan(tester.getRect(actions).left));
-      } else {
-        expect(tester.getRect(actions).bottom, lessThanOrEqualTo(tester.getRect(summary).top));
-      }
-      expect(tester.takeException(), isNull);
-    });
+        if (width == 900) {
+          expect(
+            tester.getRect(surface).center.dy,
+            closeTo(tester.getRect(actions).center.dy, 0.01),
+          );
+        }
+        expect(
+          tester.getSize(rows).width,
+          lessThanOrEqualTo(HermesLiveTurn.historyWidth),
+        );
+        if (width == 900) {
+          expect(
+            tester.getRect(surface).right,
+            lessThan(tester.getRect(actions).left),
+          );
+        } else {
+          expect(
+            tester.getRect(actions).bottom,
+            lessThanOrEqualTo(tester.getRect(summary).top),
+          );
+        }
+        expect(tester.takeException(), isNull);
+      },
+    );
   }
-
 }

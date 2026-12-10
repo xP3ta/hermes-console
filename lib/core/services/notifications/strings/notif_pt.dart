@@ -54,7 +54,8 @@ const Map<String, String> notifPt = {
   "localRemoveError": "Erro ao remover o Hermes local",
   "localRemovedBody": "O agente Hermes local foi removido do dispositivo.",
   "localRemoveErrorBody": "Não foi possível remover alguns arquivos.",
-  "testBody": "As notificações funcionam. Vou avisar quando o Hermes terminar ou precisar de você.",
+  "testBody":
+      "As notificações funcionam. Vou avisar quando o Hermes terminar ou precisar de você.",
   "actOpen": "Abrir",
   "bgChannel": "Serviço em segundo plano",
   "bgChannelDesc": "Mantém o Hermes ativo com o app fechado",
@@ -218,4 +219,14 @@ const Map<String, String> notifPt = {
   // Punctuation templates; English stubs for Phase 3b in new languages.
   "joinNamesPair": "{first} {conjunction} {second}",
   "joinNamesHead": "{first}, {second}",
+  "hilNeedApproval": "Pede permissão",
+  "hilNeedSignedOut": "Falta iniciar sessão",
+  "hilNeedProposal": "Falta sua confirmação",
+  "hilNeedHostKey": "Falta confirmar o computador",
+  "hilNeedLimit": "Na fila: aguardando vaga",
+  "workNeedSignedOut": "{who} não tem a sessão iniciada",
+  "workNeedHostKey": "Confira a impressão digital de {host}",
+  "workNeedProposal": "{bot} propõe “{title}”",
+  "workNeedProposalAny": "Um tópico espera a sua confirmação",
+  "workNeedHelper": "Deixar {by} iniciar {agent} como ajudante?",
 };

@@ -13,6 +13,7 @@ Session _row(
   String title = 'Server title',
   bool? hidden = false,
   bool? unread,
+  double? lastReadAt,
   String? profile = 'default',
   String? root,
 }) => Session(
@@ -28,6 +29,7 @@ Session _row(
   profile: profile,
   hidden: hidden,
   unread: unread,
+  lastReadAt: lastReadAt,
 );
 
 class _HttpError implements Exception {
@@ -518,7 +520,11 @@ void main() {
       expect(server.calls.single.fields, {'unread': false});
       expect(archive.isSessionUnread(row), isFalse);
 
-      await archive.markSessionReadOnOpen(_row('s2', unread: false));
+      // Read with a watermark: nothing to write (one never tracked seeds
+      // it: session_read_watermark_test).
+      await archive.markSessionReadOnOpen(
+        _row('s2', unread: false, lastReadAt: 100),
+      );
       await archive.markSessionReadOnOpen(_row('s3'));
       expect(server.calls, hasLength(1));
     });

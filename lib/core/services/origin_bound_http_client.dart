@@ -8,6 +8,7 @@ import 'package:http/io_client.dart';
 
 import '../bots/data/gateway_socket_meter.dart';
 import '../utils/transport_privacy.dart';
+import 'screen_read_timing.dart';
 import 'traffic_counter.dart';
 
 /// HTTP authority belongs to the caller's explicit URL, never its Location.
@@ -187,6 +188,44 @@ class OriginBoundHttpClient extends http.BaseClient {
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    // `[lecturas]`: the shape of the route, from the ask to the end of its
+    // body (a big list spends its time in the body, not the headers).
+    final read = ScreenReadTiming.start(
+      ScreenReadTiming.rest(request.method, request.url.path),
+    );
+    if (read == null) return _send(request);
+    final http.StreamedResponse response;
+    try {
+      response = await _send(request);
+    } catch (_) {
+      read.done(ok: false);
+      rethrow;
+    }
+    final ok = response.statusCode >= 200 && response.statusCode < 400;
+    // An error answer has arrived as such: its body may never be read.
+    if (!ok) read.done(ok: false);
+    return _withBody(
+      response,
+      _CancelNotifyingStream(
+        response.stream.transform(
+          StreamTransformer<List<int>, List<int>>.fromHandlers(
+            handleError: (error, stackTrace, sink) {
+              read.done(ok: false);
+              sink.addError(error, stackTrace);
+            },
+            handleDone: (sink) {
+              read.done(ok: ok);
+              sink.close();
+            },
+          ),
+        ),
+        // A reader that stops (too big, a deadline) never gets it whole.
+        () => read.done(ok: false),
+      ),
+    );
+  }
+
+  Future<http.StreamedResponse> _send(http.BaseRequest request) async {
     final uri = request.url;
     if ((uri.scheme != 'http' && uri.scheme != 'https') || uri.host.isEmpty) {
       throw ArgumentError('Expected an absolute HTTP(S) URL');
@@ -232,11 +271,20 @@ class OriginBoundHttpClient extends http.BaseClient {
   static http.StreamedResponse _counted(
     http.StreamedResponse response,
     TrafficFlow flow,
-  ) => http.StreamedResponse(
+  ) => _withBody(
+    response,
     response.stream.map((chunk) {
       flow.received(chunk.length);
       return chunk;
     }),
+  );
+
+  /// [response] with [body] as its stream; everything else as it came.
+  static http.StreamedResponse _withBody(
+    http.StreamedResponse response,
+    Stream<List<int>> body,
+  ) => http.StreamedResponse(
+    body,
     response.statusCode,
     contentLength: response.contentLength,
     request: response.request,

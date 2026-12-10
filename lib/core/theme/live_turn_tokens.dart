@@ -43,8 +43,10 @@ abstract final class HermesLiveTurn {
   /// Width of the gutter that holds the connector.
   static const double gutter = connectorInset + connectorWidth + elbow;
 
-  /// Muted green (`#6f9b7a`) at 80 % (`0xCC`), the same in both themes.
-  static const Color connector = Color(0xCC6F9B7A);
+  /// White at 80 % (`0xCC`) in the dark themes: the owner asked for the L in
+  /// white (v38, vivo-1458); it was a muted green (`#6f9b7a`). A light
+  /// theme draws it in its own ink at this alpha ([LiveTurnBranch]).
+  static const Color connector = Color(0xCCFFFFFF);
 
   /// Soft violet of a memory step (brain glyph, tint and outline), the same
   /// in both themes; the text keeps the theme's own ink.

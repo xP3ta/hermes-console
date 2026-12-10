@@ -7,6 +7,7 @@ import 'package:flutter/rendering.dart';
 import '../../l10n/app_localizations.dart';
 import '../design/ambient_backdrop.dart' show hermesTonalButtonStyle;
 import '../theme/app_theme.dart';
+import '../design/tokens.dart' show HermesChrome;
 import 'guided_tour.dart';
 
 /// Colour of the dim layer around a spotlight (every tour, dock too).
@@ -103,10 +104,16 @@ class GuideCard extends StatelessWidget {
     return Semantics(
       container: true,
       liveRegion: true,
+      // Elevada, flota sin sombra de elevación (L3b): la recorta la línea
+      // del chrome.
       child: Material(
         color: colors.surface,
-        elevation: elevated ? 10 : 0,
-        borderRadius: BorderRadius.circular(20),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+          side: elevated
+              ? BorderSide(color: HermesChrome.of(colors).line)
+              : BorderSide.none,
+        ),
         child: Padding(
           padding: EdgeInsets.fromLTRB(16, compact ? 12 : 14, 16, 12),
           child: Column(

@@ -4,6 +4,8 @@ import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 
 import '../../../../l10n/app_localizations.dart';
+import '../../../console_agents/ui/work/work_widgets.dart' show AmberCount;
+import '../../../models/session.dart';
 import '../../../design/tokens.dart' show HermesSpace, HermesType;
 import '../../../theme/app_theme.dart';
 import '../../../utils/responsive.dart';
@@ -66,8 +68,15 @@ class DotsHomeView extends StatefulWidget {
   final Clip clipBehavior;
   final DateTime? now;
 
+  /// What each bot's threads wait on the user for, by profile (`default`
+  /// for the main one); [onThreadNeeds] opens them.
+  final Map<String, int> threadNeeds;
+  final ValueChanged<BotRosterEntry>? onThreadNeeds;
+
   const DotsHomeView({
     super.key,
+    this.threadNeeds = const {},
+    this.onThreadNeeds,
     required this.bots,
     required this.rooms,
     required this.avatarCache,
@@ -111,6 +120,14 @@ class DotsHomeView extends StatefulWidget {
 }
 
 class _DotsHomeViewState extends State<DotsHomeView> {
+  int _needsOf(BotRosterEntry entry) =>
+      widget.threadNeeds[Session.profileOwner(entry.profile.name)] ?? 0;
+
+  VoidCallback? _openNeeds(BotRosterEntry entry) {
+    final open = widget.onThreadNeeds;
+    return open == null ? null : () => open(entry);
+  }
+
   final _search = TextEditingController();
   final _searchFocus = FocusNode();
   bool _showHidden = false;
@@ -328,6 +345,8 @@ class _DotsHomeViewState extends State<DotsHomeView> {
                         child: _TeamTile(
                           key: ValueKey('dots-pinned-${entry.profile.name}'),
                           entry: entry,
+                          threadNeeds: _needsOf(entry),
+                          onThreadNeeds: _openNeeds(entry),
                           pinned: true,
                           main: isMainBot(entry.profile),
                           avatarCache: widget.avatarCache,
@@ -392,6 +411,8 @@ class _DotsHomeViewState extends State<DotsHomeView> {
           (entry) => _TeamTile(
             key: ValueKey('dots-tile-${entry.profile.name}'),
             entry: entry,
+            threadNeeds: _needsOf(entry),
+            onThreadNeeds: _openNeeds(entry),
             main: identical(entry, layout.main),
             avatarCache: widget.avatarCache,
             now: widget.now,
@@ -663,6 +684,10 @@ class _TeamTile extends StatelessWidget {
   final BotScreenAccess? screenAccess;
   final VoidCallback? onScreen;
 
+  /// Things its threads wait on the user for: an amber number on the face.
+  final int threadNeeds;
+  final VoidCallback? onThreadNeeds;
+
   static const faceSize = 52.0;
   static const pinnedFaceSize = 64.0;
 
@@ -677,6 +702,8 @@ class _TeamTile extends StatelessWidget {
     this.screenAccess,
     this.onScreen,
     this.now,
+    this.threadNeeds = 0,
+    this.onThreadNeeds,
   });
 
   @override
@@ -698,7 +725,9 @@ class _TeamTile extends StatelessWidget {
     final colors = Theme.of(context).hermes;
     final name = dotsTitle(entry);
     final at = entry.at;
-    final status = entry.needsYou
+    final status = threadNeeds > 0
+        ? s.hilBotNeeds(threadNeeds)
+        : entry.needsYou
         ? s.dotsWaiting
         : _busy(entry.signal)
         ? s.dotsWorking
@@ -709,13 +738,18 @@ class _TeamTile extends StatelessWidget {
     return Semantics(
       container: true,
       button: true,
-      label: main
-          ? s.dotsA11yMain(name, _a11yStatus(s, entry))
-          : s.dotsA11yBot(name, _a11yStatus(s, entry)),
+      label: [
+        main
+            ? s.dotsA11yMain(name, _a11yStatus(s, entry))
+            : s.dotsA11yBot(name, _a11yStatus(s, entry)),
+        if (threadNeeds > 0) s.hilBotNeeds(threadNeeds),
+      ].join(', '),
       onTap: onTap,
       onLongPress: onLongPress,
       customSemanticsActions: {
         if (showScreen) CustomSemanticsAction(label: s.bsaScreen): onScreen!,
+        if (threadNeeds > 0 && onThreadNeeds != null)
+          CustomSemanticsAction(label: s.hilResolve): onThreadNeeds!,
       },
       excludeSemantics: true,
       child: Material(
@@ -747,6 +781,22 @@ class _TeamTile extends StatelessWidget {
                           size: face,
                           style: LivingBotFaceStyle.calm,
                         ),
+                        if (threadNeeds > 0)
+                          PositionedDirectional(
+                            bottom: -8,
+                            end: -8,
+                            child: GestureDetector(
+                              key: ValueKey(
+                                'roster-thread-needs-${entry.profile.name}',
+                              ),
+                              behavior: HitTestBehavior.opaque,
+                              onTap: onThreadNeeds,
+                              child: SizedBox.square(
+                                dimension: HermesSpace.tap,
+                                child: Center(child: AmberCount(threadNeeds)),
+                              ),
+                            ),
+                          ),
                         if (showScreen)
                           PositionedDirectional(
                             top: -6,
@@ -781,7 +831,9 @@ class _TeamTile extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                      color: pinned
+                      color: threadNeeds > 0
+                          ? colors.warning
+                          : pinned
                           ? colors.textSecondary
                           : _statusColor(colors, entry.signal),
                       fontSize: HermesType.subtitleSize,
@@ -982,43 +1034,67 @@ class _RoomCard extends StatelessWidget {
                       ),
                     ),
                   ],
-                ],
-              ),
-              const SizedBox(height: 12),
-              // Name and age on one line, as a Desktop room row
-              // (`canonical-group-row.tsx`).
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Text(
-                      entry.title,
-                      key: ValueKey('roster-room-title-$id'),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: colors.textPrimary,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  if (entry.at case final at?) ...[
-                    const SizedBox(width: 6),
-                    Padding(
-                      padding: const EdgeInsets.only(top: 3),
+                  if (entry.unread > 0) ...[
+                    const SizedBox(width: 8),
+                    Flexible(
                       child: Text(
-                        rosterTime(context, at, now: now),
-                        key: ValueKey('roster-room-age-$id'),
+                        s.roomListUnread(entry.unread),
+                        key: ValueKey('roster-room-unread-$id'),
                         maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          color: colors.textSecondary,
-                          fontSize: HermesType.captionSize,
+                          color: colors.accentText,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                     ),
                   ],
                 ],
+              ),
+              const SizedBox(height: 12),
+              // Name and age on one line, as a Desktop room row
+              // (`canonical-group-row.tsx`). The age never takes more than
+              // half the line, so a narrow cell at a large text size cuts it
+              // instead of overflowing the row.
+              LayoutBuilder(
+                builder: (context, box) => Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        entry.title,
+                        key: ValueKey('roster-room-title-$id'),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    if (entry.at case final at?) ...[
+                      const SizedBox(width: 6),
+                      ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: box.maxWidth / 2),
+                        child: Padding(
+                          padding: const EdgeInsets.only(top: 3),
+                          child: Text(
+                            rosterTime(context, at, now: now),
+                            key: ValueKey('roster-room-age-$id'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: colors.textSecondary,
+                              fontSize: HermesType.captionSize,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
               ),
               const SizedBox(height: 2),
               Text(

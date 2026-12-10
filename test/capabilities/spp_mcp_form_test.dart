@@ -383,7 +383,8 @@ void main() {
     await tester.pumpAndSettle();
     final shown = tester
         .widget<SelectableText>(find.byKey(const ValueKey('cph-logs-text')))
-        .data!;
+        .textSpan!
+        .toPlainText();
     expect(shown, contains('https://mcp.example.com/sse?…'));
     expect(shown, contains('connected, 4 tools'));
     expect(shown, contains('PORT=80'));

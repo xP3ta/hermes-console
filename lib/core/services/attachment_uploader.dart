@@ -829,7 +829,9 @@ class AttachmentUploader {
   /// Resolves the existing managed upload folder shared by attachments and
   /// profile imports. The folder is created best effort and cached per server.
   static Future<String> resolveUploadDirectory(DashboardClient dash) async {
-    final cached = _uploadDirs[dash.baseUrl];
+    // An SSH credential edit can put a different Hermes home behind the
+    // same saved connection. Read its upload root from the current gateway.
+    final cached = dash.sshGateway ? null : _uploadDirs[dash.baseUrl];
     if (cached != null) return cached;
     final base = await _agentBaseDir(dash);
     final dir = '$base/uploads';
@@ -840,7 +842,7 @@ class AttachmentUploader {
     } catch (e) {
       debugPrint('[attachment] excepción silenciada (se ignora sin más): $e');
     }
-    _uploadDirs[dash.baseUrl] = dir;
+    if (!dash.sshGateway) _uploadDirs[dash.baseUrl] = dir;
     return dir;
   }
 

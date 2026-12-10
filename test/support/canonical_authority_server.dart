@@ -98,6 +98,14 @@ class CanonicalAuthorityServer {
   /// future delays the reply (the event pump keeps running).
   Future<void> Function(Map<String, dynamic> frame)? beforeReply;
 
+  /// When it returns true for a request, the request is handled but its
+  /// reply is never written and the socket is closed (one shot).
+  bool Function(Map<String, dynamic> frame)? loseReply;
+
+  /// When it returns true for a request, the request is never handled and
+  /// the socket is closed (one shot): lost before admission.
+  bool Function(Map<String, dynamic> frame)? dropRequest;
+
   /// Runs after a `session.resume` snapshot was cut and before its reply is written.
   void Function()? duringResume;
 
@@ -254,6 +262,83 @@ class CanonicalAuthorityServer {
     revision += 1;
   }
 
+  /// Texts admitted per `submission_id`: an exact retry (same id, same
+  /// payload) replays the original receipt; the same id with another payload
+  /// is `admission_conflict` (`_admission_store.py` payload digest).
+  final Map<String, Object?> submittedTexts = {};
+
+  /// An owner restart left [text]'s started admission `unknown`
+  /// (`test_authority_unknown_resolution.py`): the execution state reads
+  /// `unknown`, so the snapshot says `running: false` (`session_authority.py`
+  /// `_handle`), and every later admission stays `queued` behind it until
+  /// someone acknowledges it with `prompt.resolve_unknown`.
+  String seedUnknown({String text = 'lost', int? gen}) {
+    final id = 'adm-${++_admissionCounter}';
+    final g = gen ?? generation;
+    final receipt = <String, dynamic>{
+      'admission_id': id,
+      'ref': {'profile_id': 'default', 'session_id': 's'},
+      'sequence': _admissionCounter,
+      'status': 'unknown',
+      'outcome': null,
+      'authority_epoch': authorityEpoch,
+      'execution_generation': g,
+    };
+    receipts[id] = receipt;
+    history.add({
+      'role': 'user',
+      'text': text,
+      'content': text,
+      'row_id': history.length + 1,
+    });
+    pending.add({...receipt, 'input_id': 'sub-$id', 'text': text});
+    running = false;
+    runningAdmission = null;
+    live = true;
+    return id;
+  }
+
+  bool get pausedByUnknown => pending.any((p) => p['status'] == 'unknown');
+
+  /// The pending fanout (`session.info` with the pending rows).
+  void publishPendingInfo() => publish('session.info', {
+    'running': running,
+    'revision': revision,
+    'pending': [for (final p in pending) Map<String, dynamic>.of(p)],
+  }, null);
+
+  Map<String, dynamic> _resolveUnknown(
+    Object? id,
+    Map<String, dynamic> params,
+  ) {
+    final admission = params['admission_id'];
+    final g = params['execution_generation'];
+    if (params['session_id'] != 's') return _error(id, 4001, 'not_found');
+    final receipt = receipts[admission];
+    if (receipt == null) return _error(id, 4001, 'not_found');
+    if (receipt['status'] == 'terminal' &&
+        receipt['outcome'] == 'interrupted') {
+      // Lost-ACK retry: the committed resolution, no other turn.
+      return {'jsonrpc': '2.0', 'id': id, 'result': Map.of(receipt)};
+    }
+    if (receipt['status'] != 'unknown') {
+      return _error(id, 4001, 'invalid_params');
+    }
+    if (g != receipt['execution_generation']) {
+      return _error(id, 4001, 'stale_generation');
+    }
+    receipt['status'] = 'terminal';
+    receipt['outcome'] = 'interrupted';
+    pending.removeWhere((p) => p['admission_id'] == admission);
+    revision += 1;
+    final reply = {'jsonrpc': '2.0', 'id': id, 'result': Map.of(receipt)};
+    onResolvedUnknown?.call(admission as String);
+    return reply;
+  }
+
+  /// Runs after a `prompt.resolve_unknown` committed (the FIFO resumes).
+  void Function(String admission)? onResolvedUnknown;
+
   Map<String, dynamic> prompt(
     String kind,
     String id, {
@@ -292,15 +377,28 @@ class CanonicalAuthorityServer {
   }
 
   // ---- request handling ------------------------------------------------
-  Map<String, dynamic> _error(Object? id, int code, String reason) => {
+  Map<String, dynamic> _error(
+    Object? id,
+    int code,
+    String reason, {
+    Map<String, dynamic> data = const {},
+  }) => {
     'jsonrpc': '2.0',
     'id': id,
     'error': {
       'code': code,
       'message': reason,
-      'data': {'reason': reason},
+      'data': {'reason': reason, ...data},
     },
   };
+
+  /// `field` of an `admission_conflict` for a submission id already admitted
+  /// with another payload (`vocabulary.ADMITTED_REQUEST_CONFLICT`); null
+  /// models any other conflict (route, binding, lineage), which names none.
+  String? admissionConflictField = 'request_id';
+
+  /// The folder `session.mutate operation=workspace` committed last.
+  String? workspace;
 
   static const _resumeKeys = {
     'profile',
@@ -417,7 +515,21 @@ class CanonicalAuthorityServer {
           return _error(id, 4001, 'invalid_params');
         }
         final existing = receipts[sub];
-        if (existing != null) return ok(Map<String, dynamic>.of(existing));
+        if (existing != null) {
+          if (submittedTexts.containsKey(sub) &&
+              submittedTexts[sub] != params['text']) {
+            return _error(
+              id,
+              4001,
+              'admission_conflict',
+              data: {
+                if (admissionConflictField != null)
+                  'field': admissionConflictField,
+              },
+            );
+          }
+          return ok(Map<String, dynamic>.of(existing));
+        }
         if (attached != null) {
           submittedAttachments.add([
             for (final a in attached as List)
@@ -425,7 +537,7 @@ class CanonicalAuthorityServer {
           ]);
         }
         final admissionId = 'adm-${++_admissionCounter}';
-        final queued = running;
+        final queued = running || pausedByUnknown;
         final receipt = <String, dynamic>{
           'admission_id': admissionId,
           'ref': {'profile_id': 'default', 'session_id': 's'},
@@ -437,6 +549,7 @@ class CanonicalAuthorityServer {
         };
         receipts[sub] = receipt;
         receipts[admissionId] = receipt;
+        submittedTexts[sub] = params['text'];
         history.add({
           'role': 'user',
           'text': params['text'],
@@ -447,6 +560,12 @@ class CanonicalAuthorityServer {
         pending.add({...receipt, 'input_id': sub, 'text': params['text']});
         live = true;
         return ok(Map<String, dynamic>.of(receipt));
+      case 'prompt.resolve_unknown':
+        // `PromptResolveUnknownParams` (contracts/canonical.py:72-81).
+        if (!exact({'session_id', 'admission_id', 'execution_generation'})) {
+          return _error(id, 4001, 'invalid_params');
+        }
+        return _resolveUnknown(id, params);
       case 'approval.respond':
         if (!exact({
           'session_id',
@@ -635,6 +754,54 @@ class CanonicalAuthorityServer {
         return ok({
           'control': {'revision': 'control-0'},
         });
+      case 'session.mutate':
+        // `SessionMutateParams` (contracts/canonical.py:86-98); workspace
+        // fences the execution generation and is refused mid-turn.
+        if (!exact({
+              'session_id',
+              'request_id',
+              'expected_revision',
+              'expected_generation',
+              'operation',
+              'payload',
+            }) ||
+            params['operation'] != 'workspace') {
+          return _error(id, 4001, 'invalid_params');
+        }
+        if (params['session_id'] != 's') return _error(id, 4001, 'not_found');
+        if (params['expected_revision'] != revision) {
+          return _error(
+            id,
+            4001,
+            'revision_conflict',
+            data: {'revision': revision},
+          );
+        }
+        if (params['expected_generation'] != generation) {
+          return _error(
+            id,
+            4001,
+            'stale_generation',
+            data: {'execution_generation': generation},
+          );
+        }
+        if (running) return _error(id, 4001, 'session_busy');
+        revision += 1;
+        workspace = (params['payload'] as Map)['cwd'] as String?;
+        final committed = {
+          'session_id': 's',
+          'operation': 'workspace',
+          'revision': revision,
+        };
+        publish('session.updated', committed);
+        return ok(committed);
+      case 'projects.tree':
+        // Not a session verb: the sidecar answers it.
+        return ok({'projects': <Object>[]});
+      case 'session.cwd.set':
+      case 'session.workspace.move':
+      // `ws_legacy_fallback.py:25-36`: a `session.*` method outside the
+      // fallback allow-list is the authority's unknown method.
       case 'turn.status':
       case 'session.activate':
       case 'session.close':
@@ -812,8 +979,24 @@ class CanonicalAuthorityServer {
         final frame = jsonDecode(raw as String) as Map<String, dynamic>;
         if (frame['method'] == null) continue;
         frames.add(frame);
+        final drop = dropRequest;
+        if (drop != null && drop(frame)) {
+          // Written by the client, never reached the authority.
+          dropRequest = null;
+          await socket.close();
+          return;
+        }
         await beforeReply?.call(frame);
         final reply = _handle(frame);
+        final lose = loseReply;
+        if (lose != null && lose(frame)) {
+          // Handled (admitted) on the server; the socket dies before the
+          // reply reaches the client: the lost-ACK window.
+          loseReply = null;
+          afterReply?.call(frame, reply?['result'] as Map<String, dynamic>?);
+          await socket.close();
+          return;
+        }
         if (reply != null) _send(socket, reply);
         afterReply?.call(frame, reply?['result'] as Map<String, dynamic>?);
       }

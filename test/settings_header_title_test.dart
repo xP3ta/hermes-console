@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:hermes_android/core/app_header_title.dart';
-import 'package:hermes_android/core/screens/settings_screen.dart';
+import 'package:hermes_android/core/screens/look_feel_screen.dart';
 import 'package:hermes_android/core/services/connection_manager.dart';
 import 'package:hermes_android/core/theme/app_theme.dart';
 import 'package:hermes_android/l10n/app_localizations.dart';
@@ -48,7 +48,9 @@ void main() {
         theme: AppTheme.fromId('dark'),
         localizationsDelegates: Strings.localizationsDelegates,
         supportedLocales: Strings.supportedLocales,
-        home: SettingsScreen(connection: connection, connManager: manager),
+        // L7: «Nombre de la cabecera» is on the one Aspecto screen of
+        // Ajustes.
+        home: LookFeelScreen(connection: connection, connManager: manager),
       ),
     );
     await tester.pump();

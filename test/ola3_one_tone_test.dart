@@ -1,13 +1,14 @@
 // Ola 3 (AUDITORIA-PULIDO §5, T2/T3): everything that floats over the chat
 // has one tone — the solid HermesChrome fill, its hairline and its shadow —
 // in the dark and the light theme alike, never a translucent surfaceVariant
-// or a fixed black shadow.
+// or a fixed black shadow. solido-1459 (the owner, like the official app): the
+// composer and the status pill float with no shadow at all
+// (HermesChrome.floatingShadow); the voice line keeps the chrome's shadow.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/design/tokens.dart'
     show HermesChrome, HermesRadius;
 import 'package:hermes_android/core/theme/app_theme.dart';
-import 'package:hermes_android/core/widgets/chat/chat_pinned_prompt_header.dart';
 import 'package:hermes_android/core/widgets/chat_status_pill.dart';
 import 'package:hermes_android/core/widgets/hermes_premium_ui.dart'
     show HermesComposerSurface;
@@ -39,8 +40,9 @@ Widget _host(
   locale: const Locale('es'),
   theme: theme,
   builder: (context, child) => MediaQuery(
-    data: MediaQuery.of(context)
-        .copyWith(textScaler: TextScaler.linear(textScale)),
+    data: MediaQuery.of(
+      context,
+    ).copyWith(textScaler: TextScaler.linear(textScale)),
     child: child!,
   ),
   home: Scaffold(
@@ -69,9 +71,14 @@ void main() {
     final colors = theme.hermes;
     final chrome = HermesChrome.of(colors);
 
-    void expectChrome(BoxDecoration decoration, {bool line = true}) {
+    void expectChrome(
+      BoxDecoration decoration, {
+      bool line = true,
+      List<BoxShadow>? shadow,
+    }) {
       expect(decoration.color, chrome.opaque);
-      expect(decoration.boxShadow, chrome.shadow);
+      expect(decoration.color!.a, 1);
+      expect(decoration.boxShadow, shadow ?? chrome.shadow);
       if (line) {
         expect((decoration.border! as Border).top.color, chrome.line);
       }
@@ -89,7 +96,9 @@ void main() {
           tester,
           find.byKey(const ValueKey('hermes-composer-visible-surface')),
         );
-        expectChrome(decoration);
+        // solido-1459: no shadow under the composer.
+        expectChrome(decoration, shadow: HermesChrome.floatingShadow);
+        expect(decoration.boxShadow, isEmpty);
         expect(
           decoration.borderRadius,
           BorderRadius.circular(HermesRadius.pane),
@@ -118,12 +127,13 @@ void main() {
             theme: theme,
           ),
         );
-        expectChrome(
-          _decoration(
-            tester,
-            find.byKey(const ValueKey('status-pill-capsule')),
-          ),
+        // solido-1459: no shadow under the status pill.
+        final capsule = _decoration(
+          tester,
+          find.byKey(const ValueKey('status-pill-capsule')),
         );
+        expectChrome(capsule, shadow: HermesChrome.floatingShadow);
+        expect(capsule.boxShadow, isEmpty);
         expect(
           tester
               .getSize(find.byKey(const ValueKey('status-pill-capsule')))
@@ -134,43 +144,6 @@ void main() {
         expect(tester.getSize(model).height, greaterThanOrEqualTo(48));
         final label = tester.widget<Text>(find.text('Sonnet 5'));
         expect(label.style?.fontSize, ChatStatusPill.labelStyle.fontSize);
-      });
-
-      testWidgets('the «Tú:» chip', (tester) async {
-        await tester.pumpWidget(
-          _host(
-            Align(child: ChatPinnedPromptHeader(
-              youLabel: 'Tú',
-              text: '¿Qué tal?',
-              attachmentCount: 0,
-              semanticLabel: 'Tu mensaje',
-              hideLabel: 'Ocultar',
-              onTap: () {},
-              onHide: () {},
-            )),
-            theme: theme,
-          ),
-        );
-        final arrow = find.byKey(const ValueKey('chat-jump-to-prompt'));
-        expect(tester.getSize(arrow), const Size(48, 48));
-        final face = tester.widget<Material>(
-          find.descendant(of: arrow, matching: find.byType(Material)).first,
-        );
-        expect(face.color, chrome.fill);
-        expect((face.shape! as StadiumBorder).side.color, chrome.line);
-        final shadow =
-            tester
-                    .widget<DecoratedBox>(
-                      find
-                          .descendant(
-                            of: arrow,
-                            matching: find.byType(DecoratedBox),
-                          )
-                          .first,
-                    )
-                    .decoration
-                as ShapeDecoration;
-        expect(shadow.shadows, chrome.shadow);
       });
 
       testWidgets('the voice line, radius 22', (tester) async {

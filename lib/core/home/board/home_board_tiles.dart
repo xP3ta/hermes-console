@@ -13,6 +13,8 @@ import 'package:flutter/material.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../bots/ui/roster/living_bot_face.dart';
+import '../../console_agents/ui/work/work_texts.dart';
+import '../../console_agents/ui/work/work_widgets.dart';
 import '../../design/schedule_model.dart' show HermesSchedule;
 import '../../design/tokens.dart' show HermesSpace, HermesType;
 import '../../services/connection_status.dart';
@@ -63,6 +65,25 @@ final class HomeTileContext {
 bool homeWidgetHero(HomeWidgetInstance item, HomeBoardData data) =>
     item.kind == HomeWidgetKind.now && data.nowBoard.asks.isNotEmpty;
 
+/// The height the card of [item] takes in a cell [cell] high when its
+/// content is a short list: «Hilos» is its header and the whole rows it
+/// shows, not a cell of stretched ones. Null: the card fills its cell.
+double? homeWidgetContentHeight(
+  BuildContext context,
+  HomeWidgetInstance item,
+  HomeBoardData data,
+  double cell,
+) {
+  if (item.kind != HomeWidgetKind.threads) return null;
+  final count = data.threads?.works.length ?? 0;
+  final chrome =
+      HomeCard.contentPadding.vertical +
+      HomeCardHeader.heightOf(context, HomePalette.ofContext(context));
+  final row = _ThreadsTile.rowHeightOf(context);
+  final shown = math.min(count, ((cell - chrome + 0.5) / row).floor());
+  return shown < 1 ? null : math.min(cell, chrome + shown * row);
+}
+
 /// Body of a widget, by kind.
 class HomeWidgetBody extends StatelessWidget {
   const HomeWidgetBody(this.t, {super.key});
@@ -76,6 +97,7 @@ class HomeWidgetBody extends StatelessWidget {
     HomeWidgetKind.room => _RoomsTile(t),
     HomeWidgetKind.cron => _CronTile(t),
     HomeWidgetKind.tasks => _TasksTile(t),
+    HomeWidgetKind.threads => _ThreadsTile(t),
     HomeWidgetKind.bot => _BotTile(t),
     HomeWidgetKind.chat => _ChatTile(t),
     HomeWidgetKind.planLimits => _LimitsTile(t),
@@ -595,7 +617,11 @@ class _Status extends StatelessWidget {
       _Mark.done => Icon(HIcons.check_rounded, size: 14, color: p.ok),
       _Mark.failed => Icon(HIcons.close_rounded, size: 14, color: p.failure),
       _Mark.draft => Icon(HIcons.edit_outlined, size: 13, color: p.textMuted),
-      _Mark.asks => Icon(HIcons.help_rounded, size: 14, color: HomeType.live(p)),
+      _Mark.asks => Icon(
+        HIcons.help_rounded,
+        size: 14,
+        color: HomeType.live(p),
+      ),
     };
     return LayoutBuilder(
       builder: (context, box) {
@@ -754,13 +780,22 @@ final class _Piece {
 /// and [footer] at the bottom. Whatever does not fit whole is left out,
 /// never cut (a cell with no room for one line shows its header alone).
 class _Fit extends StatelessWidget {
-  const _Fit({required this.pieces, this.footer, this.design});
+  const _Fit({
+    required this.pieces,
+    this.footer,
+    this.design,
+    this.stretch = true,
+  });
   final List<_Piece> pieces;
   final _Piece? footer;
 
   /// The height the pieces were designed for (the cell of a 152 dp row).
   /// In a shorter one the rows tighten to show what they show there.
   final double? design;
+
+  /// A list's rows share the spare height; without it they keep their own
+  /// and stay under the header.
+  final bool stretch;
 
   /// The version of [footer] to show: the fullest one that fits in [max]
   /// under the shortest version of the first piece; none when even its
@@ -876,7 +911,7 @@ class _Fit extends StatelessWidget {
         final list = rows.isNotEmpty && rows.every((r) => r.$1.row);
         // All sizes keep complete rows. Lists share the available height;
         // a sparse non-list body is centred as a group under its heading.
-        final extra = list ? spare / rows.length : 0.0;
+        final extra = list && stretch ? spare / rows.length : 0.0;
         Widget box0(_Piece piece, [double? height]) => SizedBox(
           height: height ?? piece.height,
           child: ClipRect(
@@ -942,6 +977,7 @@ class _Body extends StatelessWidget {
     this.onHeader,
     this.gap = 6,
     this.faded,
+    this.stretch = true,
     super.key,
   });
   final HomeTileContext t;
@@ -952,6 +988,9 @@ class _Body extends StatelessWidget {
   /// What a tap on the header opens (the whole list).
   final VoidCallback? onHeader;
   final double gap;
+
+  /// See [_Fit.stretch].
+  final bool stretch;
 
   /// The pieces step back (old data while the server does not answer).
   /// By default, whenever the board is offline; a card that only says so
@@ -982,7 +1021,12 @@ class _Body extends StatelessWidget {
         Expanded(
           child: Opacity(
             opacity: (faded ?? t.data.offline) ? stale : 1,
-            child: _Fit(pieces: pieces, footer: footer, design: design),
+            child: _Fit(
+              pieces: pieces,
+              footer: footer,
+              design: design,
+              stretch: stretch,
+            ),
           ),
         ),
       ],
@@ -1310,6 +1354,8 @@ class _NowTileState extends State<_NowTile> {
       HomeNowAskKind.pausedQueue => s.hwItemQueuePaused(ask.count),
       HomeNowAskKind.failed =>
         who.isEmpty ? s.hwNextFailedTurn : s.hwNowFailed(who),
+      // The thread's own title says which one.
+      HomeNowAskKind.thread => ask.where ?? s.hilNeedYou,
     };
   }
 
@@ -1320,16 +1366,26 @@ class _NowTileState extends State<_NowTile> {
     HomeNowAskKind.waiting => s.hwBotWaiting,
     HomeNowAskKind.pausedQueue => s.hwItemQueuePaused(ask.count),
     HomeNowAskKind.failed => s.hwItemFailed.toLowerCase(),
+    HomeNowAskKind.thread => _threadNeed(ask).toLowerCase(),
+  };
+
+  /// «Pide permiso», «Falta iniciar sesión».
+  String _threadNeed(HomeNowAsk ask) => switch (ask.target) {
+    final HomeThreadAsk thread => WorkTexts.of(context).needLabel(thread.kind),
+    _ => '',
   };
 
   /// What the user does about [ask] when it opens its screen.
   String _askAction(Strings s, HomeNowAsk ask) => switch (ask.kind) {
     HomeNowAskKind.question || HomeNowAskKind.waiting => s.hwNextActReply,
+    HomeNowAskKind.thread => s.hilResolve,
     _ => s.hwNextActView,
   };
 
   /// The body of an ask: its question or command, else where it happens.
-  String? _askText(HomeNowAsk ask) => ask.text ?? ask.where;
+  String? _askText(HomeNowAsk ask) => ask.kind == HomeNowAskKind.thread
+      ? _threadNeed(ask)
+      : ask.text ?? ask.where;
 
   void _open(Object target) => t.actions.open(target);
 
@@ -1777,7 +1833,9 @@ class _NowTileState extends State<_NowTile> {
           lead: _Who(profile: ask.profileName, t: t),
           title: _whoWhere(context, name, ask.where),
           status: _Status(
-            _askText(ask) == null || name.isEmpty
+            ask.kind == HomeNowAskKind.thread
+                ? _threadNeed(ask)
+                : _askText(ask) == null || name.isEmpty
                 ? _askLine(s, ask)
                 : '${_askVerb(s, ask)} · ${_askText(ask)!}',
             mark: ask.kind == HomeNowAskKind.failed ? _Mark.failed : _Mark.asks,
@@ -1939,6 +1997,9 @@ class _NowTileState extends State<_NowTile> {
   final s = Strings.of(context);
   String join(String head, String? tail) =>
       short || tail == null || tail.isEmpty ? head : '$head · $tail';
+  if (chat.serverAgent case final agent?) {
+    return (text: join(agent, chat.preview), mark: _Mark.none, ink: false);
+  }
   if (chat.working) {
     return (text: chat.step ?? s.hwItemWorking, mark: _Mark.live, ink: true);
   }
@@ -1981,7 +2042,7 @@ class _ChatsTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = Strings.of(context);
     final p = HomePalette.ofContext(context);
-    final chats = t.data.chats;
+    final chats = t.data.recents;
     if (chats.isEmpty) {
       // Only the recents are still unknown on a cold start without a
       // snapshot: this widget waits, the rest of Home is already there.
@@ -2077,7 +2138,14 @@ class _ChatsTile extends StatelessWidget {
         child: _Row2(
           // Whose chat it is: the face of its bot (the main agent's own
           // face when it has no bot).
-          lead: _Who(profile: chat.profileName, t: t, size: _chatFace),
+          lead: chat.serverAgent == null
+              ? _Who(profile: chat.profileName, t: t, size: _chatFace)
+              : _Who(
+                  profile: null,
+                  t: t,
+                  size: _chatFace,
+                  icon: HIcons.smart_toy_outlined,
+                ),
           gap: 10,
           title: _title(context, chat.title, lines: lines),
           status: KeyedSubtree(
@@ -3251,6 +3319,60 @@ class _CronTile extends StatelessWidget {
 // many wait. Wide: the tasks in progress. Large: En curso and Pendiente,
 // each with its count.
 
+/// «Hilos»: the threads, the ones that wait first.
+class _ThreadsTile extends StatelessWidget {
+  const _ThreadsTile(this.t);
+  final HomeTileContext t;
+
+  /// A compact row, as in the list of Hilos: one line of title, one of
+  /// status.
+  static double rowHeightOf(BuildContext context) => math.max(
+    56.0,
+    HomeType.line(context, HermesType.body) +
+        HomeType.line(context, HermesType.support) +
+        HermesSpace.x3,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Strings.of(context);
+    final threads = t.data.threads;
+    if (threads == null) return _quiet(t, context, s.hilServerNoWork);
+    if (threads.works.isEmpty) {
+      return _Tap(
+        onTap: _act(t, () => t.actions.openThread(null)),
+        child: _quiet(t, context, s.hilEmptyTitle),
+      );
+    }
+    final rowH = rowHeightOf(context);
+    return _Body(
+      t: t,
+      gap: 0,
+      stretch: false,
+      onHeader: () => t.actions.openThread(null),
+      trailing: threads.asks.isEmpty ? null : AmberCount(threads.asks.length),
+      pieces: [
+        for (final (i, work) in threads.works.indexed)
+          _Piece(
+            rowH,
+            WorkRow(
+              key: ValueKey('home-thread-${work.id}'),
+              work: work,
+              connectionId: threads.connectionId,
+              nameOf: threads.nameOf,
+              now: t.clock(),
+              home: true,
+              onTap: t.editing ? null : () => t.actions.openThread(work),
+            ),
+            rule: i > 0,
+            center: true,
+            row: true,
+          ),
+      ],
+    );
+  }
+}
+
 class _TasksTile extends StatelessWidget {
   const _TasksTile(this.t);
   final HomeTileContext t;
@@ -3262,6 +3384,9 @@ class _TasksTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = Strings.of(context);
     final p = HomePalette.ofContext(context);
+    if (t.data.sshGateway) {
+      return _quiet(t, context, s.sshGatewayFeatureUnavailable);
+    }
     final tasks = t.data.tasks;
     if (t.data.tasksFailed) return _unread(t, context);
     if (tasks == null) {

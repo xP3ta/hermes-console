@@ -305,10 +305,47 @@ void main() {
     },
   );
 
+  RecoveryProof mintAt(ReplayCoordinator coordinator, String runtime) =>
+      coordinator.mintRecoveryProof(
+        connectionId: 'conn-a',
+        durableSessionId: 'stored-$runtime',
+        runtimeSessionId: runtime,
+        profile: 'profile-a',
+        socketGeneration: 7,
+        channel: _recoveryChannel,
+        bindGeneration: 8,
+        sessionGeneration: 9,
+        turnGeneration: 10,
+        replayEpoch: 'epoch-a',
+        created: false,
+        durableIdentityExplicit: true,
+        identityAliasesConsistent: true,
+        coverage: RecoveryDomain.values.toSet(),
+        postSnapshotSequence: 1,
+      );
+
+  bool commitAt(ReplayCoordinator coordinator, RecoveryProof proof) =>
+      coordinator.commitRecovery(
+        proof,
+        socketGeneration: 7,
+        channel: _recoveryChannel,
+        replayEpoch: 'epoch-a',
+      );
+
   test('held overflow poisons the exact attempt and blocks later commit', () {
+    // CHAT-02 (82d320fe): the per-session hold cap is 512 frames.
+    expect(ReplayCoordinator.maxHeldEvents, 512);
+    const cap = ReplayCoordinator.maxHeldEvents;
     final coordinator = ReplayCoordinator();
     coordinator.quarantine('runtime-a');
-    for (var sequence = 2; sequence <= 65; sequence++) {
+    coordinator.quarantine('runtime-b');
+    expect(
+      coordinator.acceptLive(
+        const SessionGatewayEvent('message.delta', 'runtime-b', 2, {}),
+      ),
+      ReplayLiveDisposition.held,
+    );
+    for (var sequence = 2; sequence <= cap + 1; sequence++) {
       expect(
         coordinator.acceptLive(
           SessionGatewayEvent('message.delta', 'runtime-a', sequence, const {}),
@@ -318,63 +355,97 @@ void main() {
     }
     expect(
       coordinator.acceptLive(
-        const SessionGatewayEvent('message.delta', 'runtime-a', 66, {}),
+        const SessionGatewayEvent('message.delta', 'runtime-a', cap + 2, {}),
       ),
       ReplayLiveDisposition.quarantined,
     );
-    final proof = coordinator.mintRecoveryProof(
-      connectionId: 'conn-a',
-      durableSessionId: 'stored-a',
-      runtimeSessionId: 'runtime-a',
-      profile: 'profile-a',
-      socketGeneration: 7,
-      channel: _recoveryChannel,
-      bindGeneration: 8,
-      sessionGeneration: 9,
-      turnGeneration: 10,
-      replayEpoch: 'epoch-a',
-      created: false,
-      durableIdentityExplicit: true,
-      identityAliasesConsistent: true,
-      coverage: RecoveryDomain.values.toSet(),
-      postSnapshotSequence: 1,
-    );
-
+    // The poisoned attempt stays closed for every later frame.
     expect(
-      coordinator.commitRecovery(
-        proof,
-        socketGeneration: 7,
-        channel: _recoveryChannel,
-        replayEpoch: 'epoch-a',
+      coordinator.acceptLive(
+        const SessionGatewayEvent('message.delta', 'runtime-a', cap + 3, {}),
       ),
-      isFalse,
+      ReplayLiveDisposition.quarantined,
     );
+    final proof = mintAt(coordinator, 'runtime-a');
+
+    expect(commitAt(coordinator, proof), isFalse);
     expect(coordinator.takeCommittedRecoveryEvents('runtime-a'), isEmpty);
+    expect(coordinator.isQuarantined('runtime-a'), isTrue);
+
+    // The overflow of runtime-a does not reach runtime-b: it keeps holding
+    // and its own exact proof still commits its contiguous tail.
+    expect(
+      coordinator.acceptLive(
+        const SessionGatewayEvent('message.delta', 'runtime-b', 3, {}),
+      ),
+      ReplayLiveDisposition.held,
+    );
+    expect(commitAt(coordinator, mintAt(coordinator, 'runtime-b')), isTrue);
+    expect(
+      coordinator
+          .takeCommittedRecoveryEvents('runtime-b')
+          .map((event) => event.sequence),
+      [2, 3],
+    );
+    expect(coordinator.isQuarantined('runtime-b'), isFalse);
   });
 
-  test(
-    'global recovery runtime cap fails closed before the thirty-third hold',
-    () {
-      final coordinator = ReplayCoordinator();
-      for (var index = 0; index < 32; index++) {
-        final runtime = 'runtime-$index';
-        coordinator.quarantine(runtime);
-        expect(
-          coordinator.acceptLive(
-            SessionGatewayEvent('message.delta', runtime, 1, const {}),
-          ),
-          ReplayLiveDisposition.held,
-        );
-      }
-      coordinator.quarantine('runtime-overflow');
+  test('recovery runtime cap evicts only the least recent held attempt and '
+      'fails it closed', () {
+    // CHAT-02 (82d320fe): past 256 tracked runtimes the least recent one is
+    // evicted and told (replayHistoryGaps) instead of poisoning everyone.
+    expect(ReplayCoordinator.maxTrackedRuntimes, 256);
+    const cap = ReplayCoordinator.maxTrackedRuntimes;
+    final evicted = <String>[];
+    final coordinator = ReplayCoordinator(onRuntimeEvicted: evicted.add);
+    for (var index = 0; index < cap; index++) {
+      final runtime = 'runtime-$index';
+      coordinator.quarantine(runtime);
       expect(
         coordinator.acceptLive(
-          const SessionGatewayEvent('message.delta', 'runtime-overflow', 1, {}),
+          SessionGatewayEvent('message.delta', runtime, 2, const {}),
         ),
-        ReplayLiveDisposition.quarantined,
+        ReplayLiveDisposition.held,
       );
-    },
-  );
+    }
+    final oldestProof = mintAt(coordinator, 'runtime-0');
+    final neighbourProof = mintAt(coordinator, 'runtime-1');
+    expect(evicted, isEmpty);
+
+    coordinator.quarantine('runtime-overflow');
+    expect(
+      coordinator.acceptLive(
+        const SessionGatewayEvent('message.delta', 'runtime-overflow', 2, {}),
+      ),
+      ReplayLiveDisposition.held,
+    );
+
+    expect(evicted, ['runtime-0']);
+    // Fail closed: the evicted attempt can never release its held frames.
+    expect(commitAt(coordinator, oldestProof), isFalse);
+    expect(coordinator.takeCommittedRecoveryEvents('runtime-0'), isEmpty);
+    // Every other runtime keeps its quarantine and its held frame.
+    for (var index = 1; index < cap; index++) {
+      final runtime = 'runtime-$index';
+      expect(coordinator.isQuarantined(runtime), isTrue, reason: runtime);
+      expect(
+        coordinator.acceptLive(
+          SessionGatewayEvent('message.delta', runtime, 2, const {}),
+        ),
+        ReplayLiveDisposition.ignored,
+        reason: '$runtime still holds its frame',
+      );
+    }
+    expect(coordinator.isQuarantined('runtime-overflow'), isTrue);
+    expect(commitAt(coordinator, neighbourProof), isTrue);
+    expect(
+      coordinator
+          .takeCommittedRecoveryEvents('runtime-1')
+          .map((event) => event.sequence),
+      [2],
+    );
+    expect(evicted, ['runtime-0']);
+  });
 
   test('legitimately minted proof becomes stale after epoch rotation', () {
     final coordinator = ReplayCoordinator();

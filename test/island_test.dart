@@ -13,6 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/design/tokens.dart';
 import 'package:hermes_android/core/theme/app_theme.dart';
 import 'package:hermes_android/core/theme/motion.dart';
+import 'package:hermes_android/core/widgets/chat_status_pill.dart';
 import 'package:hermes_android/core/widgets/floating_chat_header.dart';
 import 'package:hermes_android/core/widgets/hermes_notice.dart';
 import 'package:hermes_android/core/widgets/island.dart';
@@ -169,6 +170,9 @@ Future<void> _settle(WidgetTester tester) async {
 
 Finder _key(String key) => find.byKey(ValueKey(key));
 Finder get _island => _key('island');
+
+/// barra-1463 (the owner, v46 A): the face's slot in the header's one row.
+Finder get _faceSlot => _key('floating-header-faces');
 Finder get _line => _key('island-event-line');
 Finder get _name => _key('island-name');
 Finder get _composer => _key('composer');
@@ -217,6 +221,8 @@ void main() {
   });
 
   group('at rest', () {
+    // barra-1463 (the owner, v46 A): the island is the row's title, beside the
+    // face after the menu, not centred on the screen.
     testWidgets('a compact pill between the buttons: one dot and the name', (
       tester,
     ) async {
@@ -225,7 +231,14 @@ void main() {
       final island = tester.getRect(_island);
       final menu = tester.getRect(_key('menu'));
       final plus = tester.getRect(_key('new'));
-      expect(island.center.dx, closeTo(195, 0.5), reason: 'centred');
+      final face = tester.getRect(_faceSlot);
+      expect(
+        island.left - face.right,
+        closeTo(FloatingChatHeader.rowFaceGap, 0.5),
+        reason: 'beside the face',
+      );
+      // Negative: the centred island does not come back.
+      expect((island.center.dx - 195).abs(), greaterThan(1));
       expect(island.left, greaterThan(menu.right));
       expect(island.right, lessThan(plus.left));
       expect(island.height, IslandMetrics.restHeight);
@@ -351,123 +364,139 @@ void main() {
       handle.dispose();
     });
 
-    testWidgets('with something alive it says how many, in the accent, with '
-        'a chevron: the invitation', (tester) async {
-      final handle = tester.ensureSemantics();
-      _phone(tester);
-      await tester.pumpWidget(_app(const _Chat()));
-      final bare = tester.getRect(_island);
-      _scene.value = const _Scene(mark: '4 en marcha');
-      await _settle(tester);
-      final colors = AppTheme.hermesRedDark.hermes;
-      final mark = tester.widget<Text>(_key('island-mark'));
-      expect(mark.data, '4 en marcha');
-      expect(mark.style!.color, colors.accentText);
-      expect(
-        tester.widget<Icon>(_key('island-chevron')).icon,
-        HIcons.keyboard_arrow_down_rounded,
-      );
-      // Name, count, chevron, in that order, on one line; no dot.
-      expect(_anyDot(_island), findsNothing);
-      final xs = [
-        tester.getCenter(_name).dx,
-        tester.getCenter(_key('island-mark')).dx,
-        tester.getCenter(_key('island-chevron')).dx,
-      ];
-      expect(xs, [...xs]..sort());
-      final marked = tester.getRect(_island);
-      expect(marked.width, greaterThan(bare.width));
-      expect(marked.height, bare.height);
-      expect(marked.center.dx, closeTo(195, 0.5));
-      // Its hairline takes the accent.
-      final shape =
-          tester
-                  .widget<Material>(
-                    find.descendant(
-                      of: _island,
-                      matching: find.byType(Material),
-                    ),
-                  )
-                  .shape!
-              as RoundedRectangleBorder;
-      expect(shape.side.color, colors.accent.withValues(alpha: 0.55));
-      // The state is still said (at rest, to a screen reader).
-      expect(_anyDot(_island), findsNothing);
-      final node = tester.getSemantics(
-        find.bySemanticsLabel('Hermes, Conectado, 4 en marcha'),
-      );
-      expect(node.flagsCollection.isButton, isTrue);
-      expect(node.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
-      await tester.tap(_island);
-      expect(_taps, 1);
-      handle.dispose();
-    });
+    // barra-1463 (the owner, tramo 5): with the face in the row, on a 390 dp
+    // phone the name gives way before the count, never the count; on a
+    // wider one all three show, in order.
+    for (final (width, nameShows) in const [(390.0, false), (430.0, true)]) {
+      testWidgets('with something alive it says how many, in the accent, with '
+          'a chevron: the invitation (${width.toInt()} dp)', (tester) async {
+        final handle = tester.ensureSemantics();
+        _phone(tester, size: Size(width, 900));
+        await tester.pumpWidget(_app(const _Chat()));
+        final bare = tester.getRect(_island);
+        _scene.value = const _Scene(mark: '4 en marcha');
+        await _settle(tester);
+        final colors = AppTheme.hermesRedDark.hermes;
+        final mark = tester.widget<Text>(_key('island-mark'));
+        expect(mark.data, '4 en marcha');
+        expect(mark.style!.color, colors.accentText);
+        expect(
+          tester.widget<Icon>(_key('island-chevron')).icon,
+          HIcons.keyboard_arrow_down_rounded,
+        );
+        // Name, count, chevron, in that order, on one line; no dot.
+        expect(_anyDot(_island), findsNothing);
+        // Negative: the count and its chevron never give way.
+        expect(_key('island-mark'), findsOneWidget);
+        expect(_key('island-chevron'), findsOneWidget);
+        expect(_name, nameShows ? findsOneWidget : findsNothing);
+        final xs = [
+          if (nameShows) tester.getCenter(_name).dx,
+          tester.getCenter(_key('island-mark')).dx,
+          tester.getCenter(_key('island-chevron')).dx,
+        ];
+        expect(xs, [...xs]..sort());
+        final marked = tester.getRect(_island);
+        expect(marked.width, greaterThan(bare.width));
+        expect(marked.height, bare.height);
+        // barra-1463 (v46 A): it grows from its start, beside the face.
+        expect(marked.left, closeTo(bare.left, 0.5));
+        // Its hairline takes the accent.
+        final shape =
+            tester
+                    .widget<Material>(
+                      find.descendant(
+                        of: _island,
+                        matching: find.byType(Material),
+                      ),
+                    )
+                    .shape!
+                as RoundedRectangleBorder;
+        expect(shape.side.color, colors.accent.withValues(alpha: 0.55));
+        // The state is still said (at rest, to a screen reader).
+        expect(_anyDot(_island), findsNothing);
+        final node = tester.getSemantics(
+          find.bySemanticsLabel('Hermes, Conectado, 4 en marcha'),
+        );
+        expect(node.flagsCollection.isButton, isTrue);
+        expect(node.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
+        await tester.tap(_island);
+        expect(_taps, 1);
+        handle.dispose();
+      });
 
-    testWidgets('an event takes the line; the count comes back after it', (
-      tester,
-    ) async {
-      _phone(tester);
-      await tester.pumpWidget(_app(const _Chat()));
-      _scene.value = const _Scene(mark: '3 en marcha', events: [_working]);
-      await _settle(tester);
-      expect(_text(tester, _line), contains('Trabajando'));
-      expect(_key('island-mark'), findsNothing);
-      await tester.pump(const Duration(seconds: 4));
-      await _settle(tester);
-      expect(_line, findsNothing);
-      expect(_text(tester, _key('island-mark')), '3 en marcha');
-    });
+      testWidgets('an event takes the line; the count comes back after it', (
+        tester,
+      ) async {
+        _phone(tester);
+        await tester.pumpWidget(_app(const _Chat()));
+        _scene.value = const _Scene(mark: '3 en marcha', events: [_working]);
+        await _settle(tester);
+        expect(_text(tester, _line), contains('Trabajando'));
+        expect(_key('island-mark'), findsNothing);
+        await tester.pump(const Duration(seconds: 4));
+        await _settle(tester);
+        expect(_line, findsNothing);
+        expect(_text(tester, _key('island-mark')), '3 en marcha');
+      });
 
-    testWidgets('as the first line of its card it is flat, and its chevron '
-        'points back up', (tester) async {
-      var closed = 0;
-      await tester.pumpWidget(
-        _app(
-          Scaffold(
-            body: Center(
-              child: SizedBox(
-                width: 370,
-                child: ChatIsland(
-                  flat: true,
-                  open: true,
-                  name: 'Hermes',
-                  status: IslandStatus.idle,
-                  mark: '4 en marcha',
-                  onTap: () => closed++,
+      testWidgets('as the first line of its card it is flat, and its chevron '
+          'points back up', (tester) async {
+        var closed = 0;
+        await tester.pumpWidget(
+          _app(
+            Scaffold(
+              body: Center(
+                child: SizedBox(
+                  width: 370,
+                  child: ChatIsland(
+                    flat: true,
+                    open: true,
+                    name: 'Hermes',
+                    status: IslandStatus.idle,
+                    mark: '4 en marcha',
+                    onTap: () => closed++,
+                  ),
                 ),
               ),
             ),
           ),
-        ),
-      );
-      expect(_island, findsNothing, reason: 'no shape of its own');
-      expect(
-        tester.getSize(find.byType(ChatIsland)).height,
-        IslandMetrics.flatHeight,
-      );
-      expect(_text(tester, _key('island-mark')), '4 en marcha');
-      expect(
-        tester.widget<Icon>(_key('island-chevron')).icon,
-        HIcons.keyboard_arrow_up_rounded,
-      );
-      await tester.tap(_name);
-      expect(closed, 1);
-    });
+        );
+        expect(_island, findsNothing, reason: 'no shape of its own');
+        expect(
+          tester.getSize(find.byType(ChatIsland)).height,
+          IslandMetrics.flatHeight,
+        );
+        expect(_text(tester, _key('island-mark')), '4 en marcha');
+        expect(
+          tester.widget<Icon>(_key('island-chevron')).icon,
+          HIcons.keyboard_arrow_up_rounded,
+        );
+        await tester.tap(_name);
+        expect(closed, 1);
+      });
+    }
   });
 
   group('the sprite', () {
-    testWidgets('stands centred on the island, whole, below the status bar', (
+    // barra-1463 (the owner, v46 A): the sprite sits in the row, beside the
+    // island, on its line; it no longer stands on it.
+    testWidgets('sits beside the island, whole, below the status bar', (
       tester,
     ) async {
       _phone(tester);
       await tester.pumpWidget(_app(const _Chat()));
       final sprite = tester.getRect(_key('sprite'));
       final island = tester.getRect(_island);
-      expect(sprite.size, const Size.square(48));
+      expect(sprite.size, const Size.square(FloatingChatHeader.rowFaceSize));
       expect(sprite.top, greaterThanOrEqualTo(_statusBar), reason: 'no clip');
-      expect(sprite.center.dx, closeTo(island.center.dx, 0.5));
-      // Its feet rest on the island's top edge.
-      expect(sprite.bottom - island.top, FloatingChatHeader.faceOverlap);
+      expect(
+        island.left - sprite.right,
+        closeTo(FloatingChatHeader.rowFaceGap, 0.5),
+      );
+      expect(sprite.center.dy, closeTo(island.center.dy, 0.5));
+      // Negative: its feet no longer rest on the island's top edge.
+      expect(sprite.bottom, greaterThan(island.top));
       // Nothing of the header reaches the clock.
       for (final key in ['menu', 'new', 'island']) {
         expect(tester.getRect(_key(key)).top, greaterThan(_statusBar));
@@ -480,13 +509,27 @@ void main() {
       _phone(tester);
       await tester.pumpWidget(_app(const _Chat(), reduce: false));
       final at = tester.getRect(_key('sprite'));
-      final top = tester.getRect(_island).top;
+      // barra-1463 (v46 A): the island grows around the row's line from
+      // its start, beside the sprite: its left edge and its line stay.
+      final left = tester.getRect(_island).left;
+      final line = tester.getRect(_island).center.dy;
       for (final status in IslandStatus.values) {
         _scene.value = _Scene(status: status, events: [_needsYou()]);
         for (var i = 0; i < 20; i++) {
           await tester.pump(_frame);
           expect(tester.getRect(_key('sprite')), at, reason: status.name);
-          expect(tester.getRect(_island).top, top, reason: 'top edge still');
+          expect(tester.getRect(_island).left, left, reason: 'start still');
+          expect(
+            tester.getRect(_island).center.dy,
+            closeTo(line, 0.5),
+            reason: 'on the row\'s line',
+          );
+          // Negative: the island never runs over the sprite.
+          expect(
+            tester.getRect(_island).overlaps(at),
+            isFalse,
+            reason: status.name,
+          );
         }
         _scene.value = _Scene(status: status);
         for (var i = 0; i < 20; i++) {
@@ -501,7 +544,17 @@ void main() {
       await tester.pumpWidget(_app(const _Chat(sprite: false)));
       expect(_key('sprite'), findsNothing);
       final island = tester.getRect(_island);
-      expect(island.center.dx, closeTo(195, 0.5));
+      // barra-1463 (v46 A): the title still starts after the face's slot,
+      // which is empty.
+      expect(
+        island.left - tester.getRect(_faceSlot).right,
+        closeTo(FloatingChatHeader.rowFaceGap, 0.5),
+      );
+      // Negative: nothing is drawn in the slot.
+      expect(
+        find.descendant(of: _faceSlot, matching: find.byType(ColoredBox)),
+        findsNothing,
+      );
       expect(_text(tester, _name), 'Hermes');
       expect(tester.takeException(), isNull);
     });
@@ -542,8 +595,11 @@ void main() {
       );
       await _settle(tester);
       final grown = tester.getRect(_island);
-      expect(grown.top, rest.top, reason: 'in place');
-      expect(grown.center.dx, closeTo(rest.center.dx, 0.5));
+      // barra-1463 (v46 A): in place is its start and the row's line.
+      expect(grown.left, rest.left, reason: 'in place');
+      expect(grown.center.dy, closeTo(rest.center.dy, 0.5));
+      // Negative: growing never takes it over the buttons.
+      expect(grown.right, lessThanOrEqualTo(tester.getRect(_key('new')).left));
       expect(grown.width, greaterThan(rest.width));
       expect(grown.height, IslandMetrics.eventHeight);
       expect(_name, findsNothing, reason: 'the island is the event');
@@ -573,7 +629,7 @@ void main() {
       final back = tester.getRect(_island);
       expect(back.top, rest.top);
       expect(back.height, rest.height);
-      expect(back.center.dx, closeTo(rest.center.dx, 0.5));
+      expect(back.left, rest.left, reason: 'where it was (v46 A: its start)');
       expect(back.width, greaterThanOrEqualTo(rest.width));
     });
 
@@ -642,8 +698,11 @@ void main() {
       expect(grown.height, IslandMetrics.eventHeight);
       var previous = rest;
       for (final f in growing) {
-        expect(f.top, rest.top);
-        expect(f.center.dx, closeTo(rest.center.dx, 0.5));
+        // barra-1463 (v46 A): from its start, around the row's line.
+        expect(f.left, rest.left);
+        expect(f.center.dy, closeTo(rest.center.dy, 0.5));
+        // Negative: never above an event's top edge in the row.
+        expect(f.top, greaterThanOrEqualTo(grown.top - 0.01));
         expect(f.width, greaterThanOrEqualTo(previous.width - 0.01));
         expect(f.height, greaterThanOrEqualTo(previous.height - 0.01));
         previous = f;
@@ -660,7 +719,8 @@ void main() {
       for (var i = 0; i < 20; i++) {
         await tester.pump(_frame);
         final f = tester.getRect(_island);
-        expect(f.top, rest.top);
+        expect(f.left, rest.left);
+        expect(f.center.dy, closeTo(rest.center.dy, 0.5));
         expect(f.width, lessThanOrEqualTo(previous.width + 0.01));
         expect(f.height, lessThanOrEqualTo(previous.height + 0.01));
         previous = f;
@@ -997,7 +1057,9 @@ void main() {
         'Fable terminó · Diseño de píldora de estados',
       );
       final island = tester.getRect(_island);
-      expect(island.top, rest.top);
+      // barra-1463 (v46 A): where it was, its start and the row's line.
+      expect(island.left, rest.left);
+      expect(island.center.dy, closeTo(rest.center.dy, 0.5));
       expect(island.height, IslandMetrics.eventHeight);
       expect(island.overlaps(tester.getRect(_composer)), isFalse);
       expect(island.bottom, lessThan(844 / 4));
@@ -1166,18 +1228,15 @@ void main() {
       final card = find.byType(HermesNoticeCard);
       final surface = find.descendant(
         of: card,
-        matching: find.byType(IslandSurface),
+        matching: find.byKey(const ValueKey('hermes-notice-pill-surface')),
       );
       final rect = tester.getRect(surface);
-      expect(rect.top, _statusBar + 8);
+      expect(tester.getRect(card).top, _statusBar + HermesNotice.laneTop);
       expect(rect.center.dx, closeTo(195, 0.5));
-      expect(rect.height, IslandMetrics.eventHeight);
+      expect(rect.height, ChatStatusPill.capsuleHeight);
       expect(rect.left, greaterThanOrEqualTo(16));
       expect(rect.right, lessThanOrEqualTo(390 - 16));
-      expect(
-        _text(tester, _line),
-        'Conversación archivada · Proyecto de prueba',
-      );
+      expect(_text(tester, _line), startsWith('Conversación'));
       expect(tester.widget<Text>(_line).maxLines, 1);
       await tester.tap(_key('hermes-notice-action'));
       await _settle(tester);
@@ -1346,7 +1405,24 @@ void main() {
         var island = tester.getRect(_island);
         expect(island.left, greaterThanOrEqualTo(menu.right));
         expect(island.right, lessThanOrEqualTo(plus.left));
-        expect(island.center.dx, closeTo(size.width / 2, 0.5));
+        // barra-1463 (v46 A): the title beside the face, not centred;
+        // tramo 8: narrower than faceMinRowWidth the row has no face and
+        // the title follows the menu.
+        if (size.width < FloatingChatHeader.faceMinRowWidth) {
+          expect(_faceSlot, findsNothing);
+          expect(
+            island.left - menu.right,
+            closeTo(FloatingChatHeader.rowGap, 0.5),
+          );
+        } else {
+          final face = tester.getRect(_faceSlot);
+          expect(
+            island.left - face.right,
+            closeTo(FloatingChatHeader.rowFaceGap, 0.5),
+          );
+          // Negative: the long name never runs over the face.
+          expect(island.overlaps(face), isFalse);
+        }
         expect(tester.widget<Text>(_name).overflow, TextOverflow.ellipsis);
         expect(_key('timer'), findsOneWidget);
         // Like an app bar title, its text stops growing at 1.34.
@@ -1440,7 +1516,11 @@ void main() {
       final header = tester.element(find.byType(FloatingChatHeader));
       final rect = ChatIsland.surfaceRectIn(header)!;
       expect(rect, tester.getRect(_island));
-      expect(rect.top, greaterThan(tester.getRect(_key('sprite')).center.dy));
+      // barra-1463 (v46 A): the sprite is beside it, not above it.
+      final sprite = tester.getRect(_key('sprite'));
+      expect(rect.left, greaterThanOrEqualTo(sprite.right));
+      // Negative: the rect never takes in the sprite's room.
+      expect(rect.contains(sprite.center), isFalse);
       expect(ChatIsland.surfaceRectIn(tester.element(_composer)), isNull);
     });
   });

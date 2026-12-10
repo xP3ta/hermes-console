@@ -20,7 +20,8 @@ typedef _Move = ({String old, _Place place, String id});
 
 const _toolsHubMoves = <_Move>[
   (old: 'appearance', place: _Place.appSettings, id: 'appearance'),
-  (old: 'mascotas', place: _Place.appSettings, id: 'mascotas'),
+  // L7: Mascotas is a row of the one Aspecto screen (`lfl-pets`).
+  (old: 'mascotas', place: _Place.appSettings, id: 'appearance'),
   (old: 'instances', place: _Place.appSettings, id: 'instances'),
   (old: 'models', place: _Place.appSettings, id: 'models'),
   (old: 'keys', place: _Place.profileHub, id: 'keys'),
@@ -41,7 +42,8 @@ const _toolsHubMoves = <_Move>[
 /// row («Todos los ajustes» is gone): every part of it is on its own screen.
 const _settingsMoves = <_Move>[
   (old: 'connection', place: _Place.appSettings, id: 'instances'),
-  (old: 'appearance', place: _Place.appSettings, id: 'appearance-more'),
+  // L7: its cards are on the one Aspecto screen.
+  (old: 'appearance', place: _Place.appSettings, id: 'appearance'),
   (old: 'chat', place: _Place.appSettings, id: 'chat'),
   (old: 'voice', place: _Place.appSettings, id: 'voice-app'),
   (old: 'notifications', place: _Place.appSettings, id: 'notifications'),
@@ -49,7 +51,8 @@ const _settingsMoves = <_Move>[
   (old: 'vault', place: _Place.profileHub, id: 'vault'),
   (old: 'system', place: _Place.appSettings, id: 'maintenance'),
   (old: 'data', place: _Place.appSettings, id: 'data'),
-  (old: 'cache', place: _Place.appSettings, id: 'cache'),
+  // L7: Caché is a row of Datos (`settings-cache`).
+  (old: 'cache', place: _Place.appSettings, id: 'data'),
   (old: 'backup', place: _Place.profileHub, id: 'backup'),
   (old: 'about', place: _Place.appSettings, id: 'about'),
 ];

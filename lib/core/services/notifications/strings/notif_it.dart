@@ -219,4 +219,14 @@ const Map<String, String> notifIt = {
   // Italian name joins use the localized conjunction supplied by the caller.
   "joinNamesPair": "{first} {conjunction} {second}",
   "joinNamesHead": "{first}, {second}",
+  "hilNeedApproval": "Chiede il permesso",
+  "hilNeedSignedOut": "Manca l’accesso",
+  "hilNeedProposal": "Aspetta la tua conferma",
+  "hilNeedHostKey": "Computer da confermare",
+  "hilNeedLimit": "In coda: aspetta un posto",
+  "workNeedSignedOut": "{who} non ha effettuato l’accesso",
+  "workNeedHostKey": "Controlla l’impronta di {host}",
+  "workNeedProposal": "{bot} propone «{title}»",
+  "workNeedProposalAny": "Un thread aspetta la tua conferma",
+  "workNeedHelper": "Lasciare che {by} avvii {agent} come aiutante?",
 };

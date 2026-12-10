@@ -2,6 +2,7 @@ import 'package:hermes_android/core/design/hicons.dart';
 import 'package:flutter/material.dart';
 
 import '../../../l10n/app_localizations.dart';
+import '../../design/hermes_contrast.dart';
 import '../../theme/app_theme.dart';
 import '../../models/activity_snapshot.dart'
     show MemoryWrite, isSkillLoadTool, measuredActivityDuration;
@@ -15,6 +16,7 @@ import '../activity_pill.dart' show ActivityTicker;
 import '../chat_turn_activity.dart'
     show LiveTurnScope, TurnType, thinkingTime, turnToolIconFor;
 import 'live_motion.dart';
+import 'thought_panel.dart';
 import 'live_turn_window.dart'
     show LiveTurnBranch, LiveTurnRow, LiveTurnRowPill;
 import 'tool_steps_summary.dart';
@@ -70,7 +72,7 @@ final class TurnStepCardEntry {
   /// image or file). A step that has one is never folded away.
   final Widget? attachment;
 
-  /// Live reasoning follows the reader's existing disclosure preference.
+  /// Born open (tests only since vivo-1458: a thought is born closed).
   final bool initiallyOpen;
 
   /// The card's whole reading for a screen reader (state, detail, time).
@@ -212,7 +214,7 @@ List<List<TurnStepCardEntry>> turnFeedGroups(
 
 /// What a group of calls did, counted in Desktop's clause words
 /// (`run-summary.ts` `CATEGORY_COPY`): «5 skills cargadas», «3 búsquedas»,
-/// «2 comandos»; another tool by its title, «Omh Memory · 3 veces».
+/// «2 comandos»; another tool by its title, «Kit Memory · 3 veces».
 String turnFeedGroupLabel(Strings s, List<TurnStepCardEntry> group) =>
     turnFeedRunLabel(s, group.first, group.length);
 
@@ -470,7 +472,7 @@ class _StepCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(HermesRadius.tag),
         side: BorderSide(
           color: entry.failed ? edge : Colors.transparent,
-          width: entry.failed || MediaQuery.highContrastOf(context) ? 1 : 0.75,
+          width: entry.failed || HermesContrast.isHigh(context) ? 1 : 0.75,
         ),
       ),
       clipBehavior: Clip.antiAlias,
@@ -598,8 +600,7 @@ class _TurnLineState extends State<_TurnLine>
     setState(() => _rows[step.id] = !(_rows[step.id] ?? step.initiallyOpen));
   }
 
-  bool _rowOpen(TurnStepCardEntry step) =>
-      _rows[step.id] ?? step.initiallyOpen;
+  bool _rowOpen(TurnStepCardEntry step) => _rows[step.id] ?? step.initiallyOpen;
 
   /// Where a group's open state is remembered: by its first call, which a
   /// growing group keeps, across the pill closing and the turn settling.
@@ -876,15 +877,20 @@ class _InnerThought extends StatelessWidget {
             child: row,
           ),
         ),
+        // T3's opened thought: ml-7 py-1, its own scroll up to max-h-96
+        // and a fade at the foot while there is more (thread-work-log.tsx
+        // :567-610, :1277).
         if (open && openable)
           Padding(
             key: ValueKey('turn-step-opened-${entry.id}'),
             padding: const EdgeInsetsDirectional.only(
-              start: TurnStepCards.textIndent,
+              start: TurnStepCards.contentInset,
               end: HermesSpace.x2,
-              bottom: HermesSpace.x1,
             ),
-            child: entry.opened,
+            child: ThoughtPanel(
+              background: colors.background,
+              child: entry.opened!,
+            ),
           ),
       ],
     );
@@ -1084,8 +1090,18 @@ class _ThoughtLineState extends State<_ThoughtLine>
     );
     // Folded, nothing of the text shows, written or not; opened it is the
     // thought itself.
+    // T3: one thought opens in its row's panel (max-h-60, :1277-1316); a
+    // run of only thoughts in ThreadReasoningGroup's (max-h-96 and the
+    // fade, :567-610).
     final Widget? below = _open && openable
-        ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: opened)
+        ? ThoughtPanel(
+            background: colors.background,
+            grouped: opened.length > 1,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: opened,
+            ),
+          )
         : null;
     final column = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1109,8 +1125,9 @@ class _ThoughtLineState extends State<_ThoughtLine>
         if (below != null)
           Padding(
             key: ValueKey('turn-step-opened-${steps.first.id}'),
+            // The panel brings T3's ml-7 itself, as the inner thought's.
             padding: const EdgeInsetsDirectional.only(
-              start: TurnStepCards.textIndent,
+              start: TurnStepCards.contentInset,
               end: HermesSpace.x2,
               bottom: HermesSpace.x1,
             ),
@@ -1420,7 +1437,7 @@ class _FeedBranch extends StatelessWidget {
           child: !open
               ? null
               : LiveTurnBranch(
-                history: true,
+                  history: true,
                   key: ValueKey('turn-feed-group-rows-${first.id}'),
                   tick: false,
                   last: last,

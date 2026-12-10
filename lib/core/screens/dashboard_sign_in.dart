@@ -2,7 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 XPeta Lab
 import 'package:flutter/material.dart';
 
+import '../../l10n/app_localizations.dart';
 import '../services/connection_manager.dart';
+import '../widgets/ssh_gateway_unavailable_page.dart';
 import 'dashboard_setup_screen.dart';
 
 /// Opens the existing Dashboard sign-in for a saved instance and stores what
@@ -15,6 +17,14 @@ Future<bool> signInToDashboard(
   ConnectionManager manager,
   SavedConnection connection,
 ) async {
+  if (connection.sshGateway) {
+    await navigator.push<void>(MaterialPageRoute(
+      builder: (context) => SshGatewayUnavailablePage(
+        title: Strings.of(context).sshGatewayMode,
+      ),
+    ));
+    return false;
+  }
   final id = connection.id;
   final revision = manager.connectionRevisionFor(id).value;
   final profile = manager.activeProfileRevisionFor(id).value;

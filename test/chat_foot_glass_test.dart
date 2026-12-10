@@ -1,7 +1,10 @@
 // Foot glass: the chat foot's strip contract, outside ChatScreen. One
 // toned strip in FrostedZone.bottom holds the composer and the context pill
-// as its two pieces: one backdrop layer, the smoked glass's veil where every
-// ink reads, the opaque chrome of before everywhere else. Never the shader.
+// as its two pieces. solido-1459 (the owner: solid surfaces like the official
+// app, the same on every phone): whatever the policy says, the strip never
+// frosts. No backdrop layer, no smoked veil: both pieces wear the opaque
+// chrome with its hairline and no shadow, their inks are the theme's own.
+// Never the shader.
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -229,16 +232,17 @@ void main() {
   tearDown(resetPolicy);
 
   for (final themeId in const ['classic-dark', 'classic']) {
-    testWidgets('$themeId: one toned blur, both pieces wear its veil', (
-      tester,
-    ) async {
+    testWidgets('$themeId: the toned strip paints solid, no blur and no '
+        'veil (solido-1459)', (tester) async {
       final fixture = _Fixture();
       addTearDown(fixture.dispose);
       await tester.pumpWidget(fixture.app(themeId: themeId, strip: false));
       await tester.pumpAndSettle();
       final composerRect = tester.getRect(_surface());
       final capsuleRect = tester.getRect(find.byKey(_capsule));
-      expect(_composerBox(tester).color!.a, 1);
+      final composerBox = _composerBox(tester);
+      final capsuleBox = _capsuleBox(tester);
+      expect(composerBox.color!.a, 1);
       expect(_filters(tester), 0);
 
       await tester.pumpWidget(fixture.app(themeId: themeId));
@@ -246,13 +250,21 @@ void main() {
       final colors = AppTheme.fromId(themeId).hermes;
       final chrome = HermesChrome.of(colors);
       final veil = HermesSmokedGlass.of(chrome).veilOf(chrome);
-      expect(_composerBox(tester).color, veil);
-      expect(_capsuleBox(tester).color, veil);
+      // The smoked veil is still translucent; no piece wears it.
       expect(veil.a, lessThan(1));
-      expect(_composerBox(tester).boxShadow, isNull);
-      expect(_capsuleBox(tester).boxShadow, isNull);
-      expect(_filters(tester), 1);
-      // The glass changes the material, never the geometry.
+      expect(_composerBox(tester).color, chrome.opaque);
+      expect(_capsuleBox(tester).color, chrome.opaque);
+      expect(_composerBox(tester).color, isNot(veil));
+      expect(_capsuleBox(tester).color, isNot(veil));
+      expect((_composerBox(tester).border! as Border).top.color, chrome.line);
+      expect((_capsuleBox(tester).border! as Border).top.color, chrome.line);
+      expect(_composerBox(tester).boxShadow, isEmpty);
+      expect(_capsuleBox(tester).boxShadow, isEmpty);
+      // The strip changes nothing of the material the pieces had without it.
+      expect(_composerBox(tester), composerBox);
+      expect(_capsuleBox(tester), capsuleBox);
+      expect(_filters(tester), 0);
+      // Nor the geometry.
       expect(tester.getRect(_surface()), composerRect);
       expect(tester.getRect(find.byKey(_capsule)), capsuleRect);
       expect(tester.takeException(), isNull);
@@ -260,9 +272,13 @@ void main() {
     });
   }
 
+  // r150-contraste (the owner): the system's high contrast no longer changes the
+  // look (HermesContrast.isHigh is always false). The opaque chrome of the high
+  // contrast case below still holds because every surface is solid anyway
+  // (solido-1459), not because of high contrast.
   for (final (name, reduced, contrast) in const [
     ('reduced motion', true, false),
-    ('high contrast', false, true),
+    ('high contrast (ignored: solid anyway)', false, true),
   ]) {
     testWidgets('$name keeps the opaque chrome and no filter', (tester) async {
       final fixture = _Fixture();
@@ -283,21 +299,25 @@ void main() {
     });
   }
 
-  testWidgets('policy fallback is opaque and keeps the draft and focus', (
-    tester,
-  ) async {
+  testWidgets('a policy flip keeps the solid foot, the draft and focus '
+      '(solido-1459)', (tester) async {
     final fixture = _Fixture();
     addTearDown(fixture.dispose);
+    final opaque = HermesChrome.of(
+      AppTheme.fromId('classic-dark').hermes,
+    ).opaque;
     await tester.pumpWidget(fixture.app(themeId: 'classic-dark'));
     fixture.focus.requestFocus();
     await tester.pumpAndSettle();
     final editable = tester.state<EditableTextState>(find.byType(EditableText));
     final value = fixture.text.value;
-    expect(_filters(tester), 1);
+    expect(_filters(tester), 0);
+    expect(_composerBox(tester).color, opaque);
+    expect(_capsuleBox(tester).color, opaque);
     FrostedBackdropPolicy.reducedPerformance.value = true;
     await tester.pumpAndSettle();
-    expect(_composerBox(tester).color!.a, 1);
-    expect(_capsuleBox(tester).color!.a, 1);
+    expect(_composerBox(tester).color, opaque);
+    expect(_capsuleBox(tester).color, opaque);
     expect(_filters(tester), 0);
     expect(
       tester.state<EditableTextState>(find.byType(EditableText)),
@@ -307,100 +327,86 @@ void main() {
     expect(fixture.text.value, value);
     FrostedBackdropPolicy.reducedPerformance.value = false;
     await tester.pumpAndSettle();
-    expect(_composerBox(tester).color!.a, lessThan(1));
-    expect(_filters(tester), 1);
+    // Allowed again, the foot still never frosts.
+    expect(_composerBox(tester).color, opaque);
+    expect(_capsuleBox(tester).color, opaque);
+    expect(_filters(tester), 0);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('a veto is opaque from its first frame, not an easing veil', (
-    tester,
-  ) async {
+  // solido-1459: there is no veil to ease from. The opaque base is under
+  // the solid fill before a veto and in its first frame.
+  testWidgets('a veto is opaque from its first frame: the solid foot has its '
+      'base before and after (solido-1459)', (tester) async {
     final fixture = _Fixture();
     addTearDown(fixture.dispose);
+    final opaque = HermesChrome.of(
+      AppTheme.fromId('classic-dark').hermes,
+    ).opaque;
     await tester.pumpWidget(fixture.app(themeId: 'classic-dark'));
     fixture.focus.requestFocus();
     await tester.pumpAndSettle();
     final base = find.byKey(const ValueKey('hermes-composer-glass-base'));
-    expect(tester.widget<CustomPaint>(base).painter, isNull);
-    expect(_filters(tester), 1);
+    expect(tester.widget<CustomPaint>(base).painter, isNotNull);
+    expect(_composerBox(tester).color, opaque);
+    expect(_filters(tester), 0);
     FrostedBackdropPolicy.reducedPerformance.value = true;
-    // One frame: the blur is gone and the opaque base is already under the
-    // fill that is still easing from the veil.
+    // One frame: no blur, the base still there, the fill already opaque.
     await tester.pump();
     expect(_filters(tester), 0);
     expect(tester.widget<CustomPaint>(base).painter, isNotNull);
+    expect(_composerBox(tester).color, opaque);
     expect(fixture.focus.hasFocus, isTrue);
     await tester.pumpAndSettle();
-    expect(_composerBox(tester).color!.a, 1);
+    expect(_composerBox(tester).color, opaque);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  // A higher strip takes the zone
-  // while the foot is retained. The foot loses its blur at once but its
-  // scope only rebuilds after the frame: that very paint must not show a
-  // bare veil over the content behind.
-  testWidgets('a rival takes the zone: the foot is opaque in that paint', (
-    tester,
-  ) async {
+  // A higher strip takes the zone while the foot is retained: that very
+  // paint must not show the content behind the foot. solido-1459: neither
+  // strip frosts, the foot is the opaque chrome before, in and after it.
+  testWidgets('a rival takes the zone: the solid foot is opaque in that '
+      'paint (solido-1459)', (tester) async {
     final fixture = _Fixture();
     addTearDown(fixture.dispose);
     final rival = ValueNotifier(false);
     addTearDown(rival.dispose);
+    final colors = AppTheme.fromId('classic-dark').hermes;
+    final opaque = HermesChrome.of(colors).opaque;
     await tester.pumpWidget(fixture.app(themeId: 'classic-dark', rival: rival));
     await tester.pumpAndSettle();
-    expect(_filters(tester), 1);
+    expect(_filters(tester), 0);
     final composer = tester.getRect(_surface());
     final field = tester.getRect(
       find.descendant(of: _surface(), matching: find.byType(TextField)),
     );
-    final veiled = _composerBox(tester).color!;
-    expect(veiled.a, lessThan(1));
+    expect(_composerBox(tester).color, opaque);
     rival.value = true;
     await tester.pump();
-    // The traced case: the foot was not rebuilt and still wears its veil.
-    expect(_composerBox(tester).color, veiled);
-    // One filter, the rival's; the foot shows no content behind it.
-    expect(_filters(tester), 1);
-    final colors = AppTheme.fromId('classic-dark').hermes;
-    final opaque = HermesChrome.of(colors).opaque;
-    // The gel's sheen lights the top-left of the foot: the band is read only
-    // where the sheen is gone (160 degrees: it grows with x and with y), so
-    // nothing of the content behind may show there, as before.
-    final (from, to) = HermesGel.line(composer.size, HermesGel.sheenAngle);
-    final axis = to - from;
-    final whole = _band(composer, field);
-    final clearX =
-        (HermesGel.sheenStop * (axis.dx * axis.dx + axis.dy * axis.dy) +
-                from.dx * axis.dx +
-                from.dy * axis.dy -
-                (whole.top - composer.top) * axis.dy) /
-            axis.dx +
-        composer.left +
-        2;
-    final band = await _pixels(
-      tester,
-      Rect.fromLTRB(
-        clearX > whole.left ? clearX : whole.left,
-        whole.top,
-        whole.right,
-        whole.bottom,
-      ),
-    );
+    // The traced case: the foot was not rebuilt; it is opaque already.
+    expect(_composerBox(tester).color, opaque);
+    // No filter, the rival's neither; the foot shows no content behind it.
+    expect(_filters(tester), 0);
+    // The gel is flat (no sheen): the whole band is read, not only where a
+    // sheen would be gone.
+    final band = await _pixels(tester, _band(composer, field));
     expect(band, isNotEmpty);
     for (final c in band) {
       expect(ThemeContrast.ratio(c, opaque), lessThan(1.02), reason: '$c');
     }
-    // After the frame: the opaque chrome of before, still one filter.
+    // After the frame: the same opaque chrome, still no filter.
     await tester.pumpAndSettle();
-    expect(_composerBox(tester).color!.a, 1);
-    expect(_filters(tester), 1);
+    expect(_composerBox(tester).color, opaque);
+    expect(_filters(tester), 0);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('an untoned strip losing its zone keeps its veil (legacy C2)', (
-    tester,
-  ) async {
+  // solido-1459: the untoned strip never frosts, so it hands its pieces no
+  // veil (HermesGlassStrip.of is null): they paint the opaque chrome, and
+  // nothing behind shows through, whether the zone is lost or not.
+  testWidgets('an untoned strip losing its zone paints the opaque chrome '
+      '(legacy C2, solido-1459)', (tester) async {
     final rival = ValueNotifier(false);
     addTearDown(rival.dispose);
     final colors = AppTheme.fromId('classic-dark').hermes;
@@ -474,18 +480,23 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(_filters(tester), 1);
+    expect(_filters(tester), 0);
+    expect(tester.widget<ColoredBox>(find.byKey(legacy)).color, chrome.opaque);
     final rect = tester.getRect(find.byKey(legacy)).deflate(4);
     rival.value = true;
     await tester.pump();
-    expect(_filters(tester), 1);
-    // No opaque backing for an untoned strip: what is behind still tints
-    // its veil, as before this change.
+    expect(_filters(tester), 0);
+    expect(tester.widget<ColoredBox>(find.byKey(legacy)).color, chrome.opaque);
+    // Nothing behind tints the piece: every pixel is the opaque chrome.
     final pixels = await _pixels(tester, rect);
-    expect(
-      pixels.any((c) => ThemeContrast.ratio(c, chrome.opaque) > 1.2),
-      isTrue,
-    );
+    expect(pixels, isNotEmpty);
+    for (final c in pixels) {
+      expect(
+        ThemeContrast.ratio(c, chrome.opaque),
+        lessThan(1.02),
+        reason: '$c',
+      );
+    }
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -508,21 +519,23 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('one filter in the zone: the lower strip keeps opaque chrome', (
-    tester,
-  ) async {
+  testWidgets('two toned strips in the zone: no filter, both keep the opaque '
+      'chrome (solido-1459)', (tester) async {
     final fixture = _Fixture();
     addTearDown(fixture.dispose);
+    final opaque = HermesChrome.of(
+      AppTheme.fromId('classic-dark').hermes,
+    ).opaque;
     await tester.pumpWidget(
       fixture.app(themeId: 'classic-dark', rivalStrip: true),
     );
     await tester.pumpAndSettle();
-    expect(_filters(tester), 1);
-    expect(_composerBox(tester).color!.a, lessThan(1));
-    // A toned strip that does not own the blur never shows a bare veil.
+    expect(_filters(tester), 0);
+    expect(_composerBox(tester).color, opaque);
+    // A toned strip that does not own the zone never shows a bare veil.
     expect(
-      _composerBox(tester, find.byKey(const ValueKey('rival'))).color!.a,
-      1,
+      _composerBox(tester, find.byKey(const ValueKey('rival'))).color,
+      opaque,
     );
     await tester.pumpWidget(const SizedBox.shrink());
   });
@@ -542,9 +555,8 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('a validated GPU still never loads the shader for the foot', (
-    tester,
-  ) async {
+  testWidgets('a validated GPU still never loads the shader for the foot, '
+      'nor brings the blur back (solido-1459)', (tester) async {
     FrostedBackdropPolicy.liquidGpuValidated.value = true;
     final fixture = _Fixture();
     addTearDown(fixture.dispose);
@@ -556,15 +568,19 @@ void main() {
       HermesGlassStrip.debugShaderActive(tester.element(_surface())),
       isFalse,
     );
-    expect(_filters(tester), 1);
+    expect(_filters(tester), 0);
+    expect(
+      _composerBox(tester).color,
+      HermesChrome.of(AppTheme.fromId('classic-dark').hermes).opaque,
+    );
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  // f241a8c7: on the light glass the pill's status inks are adjusted, just
-  // enough, instead of lowering AA; off the glass they are the ones of before.
-  testWidgets('classic: the pill paints its adapted status inks on the glass', (
-    tester,
-  ) async {
+  // f241a8c7: on the light glass the pill's status inks were adjusted.
+  // solido-1459: the pill is never on the glass, so it paints the theme's
+  // own inks on the opaque chrome, with or without a veto.
+  testWidgets('classic: the solid pill paints the status inks of the theme '
+      '(solido-1459)', (tester) async {
     final fixture = _Fixture();
     addTearDown(fixture.dispose);
     final colors = AppTheme.fromId('classic').hermes;
@@ -576,10 +592,11 @@ void main() {
     await tester.pumpAndSettle();
     HermesThemeColors inPill() =>
         Theme.of(tester.element(find.byKey(_capsule))).hermes;
-    expect(inPill().warning, adapted.warning);
-    expect(inPill().error, adapted.error);
-    expect(inPill().accentText, adapted.accentText);
+    expect(inPill().warning, colors.warning);
+    expect(inPill().error, colors.error);
+    expect(inPill().accentText, colors.accentText);
     expect(inPill().textSecondary, colors.textSecondary);
+    expect(_capsuleBox(tester).color, HermesChrome.of(colors).opaque);
     FrostedBackdropPolicy.reducedPerformance.value = true;
     await tester.pumpAndSettle();
     expect(inPill().warning, colors.warning);
@@ -589,11 +606,11 @@ void main() {
   });
 
   // Review: the warning and error states, not only the normal one; and the
-  // first paint of a lost zone (the foot not rebuilt) keeps an adapted ink
-  // for a frame over the opaque backing: it must still read there.
-  testWidgets('classic: warning and error states, lost zone first paint', (
-    tester,
-  ) async {
+  // first paint of a lost zone (the foot not rebuilt). solido-1459: the
+  // pill never wears the glass, so every state paints the theme's ink on
+  // the opaque chrome, that first paint too.
+  testWidgets('classic: warning and error states keep the theme inks, lost '
+      'zone first paint too (solido-1459)', (tester) async {
     final fixture = _Fixture();
     addTearDown(fixture.dispose);
     final rival = ValueNotifier(false);
@@ -614,14 +631,17 @@ void main() {
     await tester.pumpAndSettle();
     fixture.metrics.value = const SessionContextMetrics(percent: 80);
     await tester.pump();
-    expect(usage(), adapted.warning);
+    expect(usage(), colors.warning);
     fixture.metrics.value = const SessionContextMetrics(percent: 95);
     await tester.pump();
-    expect(usage(), adapted.error);
+    expect(usage(), colors.error);
     // A higher strip takes the zone; the foot keeps its scope this frame.
     rival.value = true;
     await tester.pump();
-    expect(usage(), adapted.error);
+    expect(usage(), colors.error);
+    expect(_capsuleBox(tester).color, chrome.opaque);
+    // The adapted inks (a token of the smoked glass, unused while it is
+    // unreachable) would still read on the opaque chrome.
     for (final (before, after) in [
       (colors.warning, adapted.warning),
       (colors.error, adapted.error),
@@ -637,7 +657,7 @@ void main() {
       );
     }
     await tester.pumpAndSettle();
-    expect(usage(), colors.error, reason: 'off the glass, the ink of before');
+    expect(usage(), colors.error, reason: 'solid: the ink of the theme');
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });

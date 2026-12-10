@@ -1,0 +1,22 @@
+{
+  "method": "prs.merge",
+  "request": {
+    "jsonrpc": "2.0",
+    "id": 42,
+    "method": "prs.merge",
+    "params": {
+      "folder": "/home/me/work/tienda",
+      "source": "github",
+      "number": 42,
+      "method": "squash",
+      "confirm": true
+    }
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 42,
+    "result": {
+      "merged": true
+    }
+  }
+}

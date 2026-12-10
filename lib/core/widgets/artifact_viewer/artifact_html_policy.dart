@@ -16,7 +16,11 @@ import 'package:webview_flutter_android/webview_flutter_android.dart';
 ///   the initial document;
 /// * hands an `http(s)` URL to the external browser only when the navigation
 ///   follows a real tap inside the WebView ([registerUserTap]); scripted or
-///   timed navigations are dropped silently and never launch anything;
+///   timed navigations are dropped silently and never launch anything. With
+///   [confirmExternal] (an agent's HTML page in the full screen viewer) the
+///   user first sees the whole address and must confirm it: a pointer-up
+///   handler could otherwise send what was typed into the page to a web
+///   address. The live preview inside the chat never opens anything;
 /// * never launches non-web schemes (`file:`, `intent:`, `javascript:`,
 ///   `data:`, `content:` …);
 /// * wraps the document in a Content-Security-Policy that denies every
@@ -34,6 +38,7 @@ import 'package:webview_flutter_android/webview_flutter_android.dart';
 class ArtifactHtmlNavigationPolicy {
   ArtifactHtmlNavigationPolicy({
     Future<bool> Function(Uri uri)? launchExternal,
+    this.confirmExternal,
     DateTime Function()? clock,
     this.tapWindow = const Duration(milliseconds: 1200),
   }) : _launchExternal = launchExternal ?? launchArtifactLinkExternally,
@@ -41,6 +46,14 @@ class ArtifactHtmlNavigationPolicy {
 
   final Future<bool> Function(Uri uri) _launchExternal;
   final DateTime Function() _clock;
+
+  /// Asks the user before a tapped link leaves the app, showing [uri] whole;
+  /// true opens it. Null: the tapped link opens at once (SVG viewer).
+  final Future<bool> Function(Uri uri)? confirmExternal;
+
+  /// A confirmation is on screen: further requests are dropped, never
+  /// queued behind it.
+  bool _confirming = false;
 
   /// How long after a pointer-up inside the WebView a navigation request is
   /// still attributed to that tap.
@@ -67,9 +80,32 @@ class ArtifactHtmlNavigationPolicy {
     final userTap = request.isMainFrame && _consumeTap();
     final uri = Uri.tryParse(request.url);
     if (userTap && uri != null && isExternalWebLink(uri)) {
-      unawaited(_launch(uri));
+      final confirm = confirmExternal;
+      if (confirm == null) {
+        unawaited(_launch(uri));
+      } else if (!_confirming) {
+        unawaited(_confirmThenLaunch(confirm, uri));
+      }
     }
     return NavigationDecision.prevent;
+  }
+
+  Future<void> _confirmThenLaunch(
+    Future<bool> Function(Uri uri) confirm,
+    Uri uri,
+  ) async {
+    _confirming = true;
+    bool accepted;
+    try {
+      accepted = await confirm(uri);
+    } catch (_) {
+      accepted = false;
+    } finally {
+      _confirming = false;
+      // A tap made while the question was up does not authorise anything.
+      _lastTap = null;
+    }
+    if (accepted) await _launch(uri);
   }
 
   Future<void> _launch(Uri uri) async {
@@ -252,3 +288,29 @@ Future<void> configureArtifactWebView(
 /// Camera/microphone/MIDI requests from guest content are always denied.
 void denyArtifactPermissionRequest(WebViewPermissionRequest request) =>
     unawaited(request.deny());
+
+/// For an agent's HTML page (the live preview and the full screen viewer),
+/// on top of [configureArtifactWebView]: the page's alert/confirm/prompt are answered silently instead of showing a
+/// native dialog with the agent's text over the app.
+typedef ArtifactPlatformHardening =
+    Future<void> Function(WebViewController controller);
+
+Future<void> defaultArtifactPlatformHardening(
+  WebViewController controller,
+) async {
+  final platform = controller.platform;
+  if (platform is! AndroidWebViewController) return;
+  await platform.setOnJavaScriptAlertDialog((_) async {});
+  await platform.setOnJavaScriptConfirmDialog((_) async => false);
+  await platform.setOnJavaScriptTextInputDialog((_) async => '');
+}
+
+final RegExp _metaRefresh = RegExp(
+  r'''http-equiv\s*=\s*(["']?)\s*refresh''',
+  caseSensitive: false,
+);
+
+/// [html] with `<meta http-equiv="refresh">` made inert, so the page does not
+/// even try to leave by itself (the navigation delegate prevents it anyway).
+String neutralizeHtmlMetaRefresh(String html) =>
+    html.replaceAllMapped(_metaRefresh, (m) => 'data-inert-refresh=${m[1]}');

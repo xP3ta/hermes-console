@@ -2,6 +2,8 @@
 
 import 'dart:io';
 
+import '../utils/transport_privacy.dart';
+
 /// Mecanismo de autenticación de cada superficie de la instancia.
 ///
 /// Gateway (8642) usa [bearerToken] (`Authorization: Bearer API_SERVER_KEY`).
@@ -272,6 +274,17 @@ class SavedConnection {
   /// Ignorado en instancias remotas. Default [LocalChatMode.auto].
   final LocalChatMode localChatMode;
 
+  /// URL base explícita de Console Agents, el servicio ACP que corre junto a
+  /// Hermes (`console-agents/docs/PROTOCOL.md`: `http://<host>:<puerto>`,
+  /// sin TLS propio en loopback/tailnet, `https` tras un proxy TLS). Null:
+  /// se deriva con [effectiveAgentsUrl] (mismo host que el Dashboard,
+  /// puerto [defaultAgentsPort]; decisión D6 del plan 1.5.0).
+  final String? agentsUrl;
+
+  /// This connection uses the gateway ticket command over SSH. The saved
+  /// host and port identify the SSH server, never its transient HTTP origin.
+  final bool sshGateway;
+
   SavedConnection({
     required this.id,
     required this.label,
@@ -287,6 +300,8 @@ class SavedConnection {
     this.lastHealthCheckMs,
     this.onDeviceLoopback = false,
     this.localChatMode = LocalChatMode.auto,
+    this.agentsUrl,
+    this.sshGateway = false,
     InstanceKind? kind,
   }) : kind = kind ?? inferInstanceKind(host);
 
@@ -307,6 +322,9 @@ class SavedConnection {
     int? lastHealthCheckMs,
     bool? onDeviceLoopback,
     LocalChatMode? localChatMode,
+    String? agentsUrl,
+    bool clearAgentsUrl = false,
+    bool? sshGateway,
     InstanceKind? kind,
   }) {
     return SavedConnection(
@@ -324,6 +342,8 @@ class SavedConnection {
       lastHealthCheckMs: lastHealthCheckMs ?? this.lastHealthCheckMs,
       onDeviceLoopback: onDeviceLoopback ?? this.onDeviceLoopback,
       localChatMode: localChatMode ?? this.localChatMode,
+      agentsUrl: clearAgentsUrl ? null : (agentsUrl ?? this.agentsUrl),
+      sshGateway: sshGateway ?? this.sshGateway,
       kind: kind ?? this.kind,
     );
   }
@@ -334,6 +354,10 @@ class SavedConnection {
       _resolveHost(h, onDeviceLoopback: onDeviceLoopback);
 
   String get baseUrl {
+    // A URL handed to a regular HTTP/WS caller must fail closed in this mode.
+    if (sshGateway) {
+      return Uri(scheme: 'ssh', host: host, port: port).toString();
+    }
     final scheme = useHttps ? 'https' : 'http';
     return '$scheme://${_resolved(host)}:$port';
   }
@@ -346,6 +370,7 @@ class SavedConnection {
   /// dashboard lives on 9119. HTTPS reverse-proxy deployments usually expose
   /// both API surfaces on the same external HTTPS port.
   int get dashboardPort {
+    if (sshGateway) return port;
     final explicit = dashboardUri;
     if (explicit != null) {
       return explicit.hasPort
@@ -358,6 +383,7 @@ class SavedConnection {
   /// URL efectiva del Dashboard (explícita o derivada).
   /// En emuladores Android, reescribe 127.0.0.1/localhost → 10.0.2.2.
   String get effectiveDashboardUrl {
+    if (sshGateway) return baseUrl;
     final explicit = dashboardUrl?.trim();
     if (explicit != null && explicit.isNotEmpty) {
       final url = explicit.endsWith('/')
@@ -375,14 +401,72 @@ class SavedConnection {
   }
 
   Uri? get dashboardUri {
+    if (sshGateway) return null;
     final raw = dashboardUrl?.trim();
     if (raw == null || raw.isEmpty) return null;
     final uri = Uri.tryParse(raw.contains('://') ? raw : 'http://$raw');
     return (uri == null || uri.host.isEmpty) ? null : uri;
   }
 
+  /// Puerto por defecto de Console Agents (`PROTOCOL.md`: `127.0.0.1:9131`).
+  static const int defaultAgentsPort = 9131;
+
+  /// URL base efectiva de Console Agents, sin barra final: la explícita
+  /// ([agentsUrl], con `http://` si no trae esquema) o, si no hay, `http` al
+  /// mismo host que el Dashboard en [defaultAgentsPort]. Nunca `https`
+  /// derivado: el servicio no trae TLS propio, así que un `https` solo sale de
+  /// una URL explícita (proxy TLS). En emuladores reescribe el loopback como
+  /// el Dashboard. Null si no hay host del que derivarla.
+  ///
+  /// A Dashboard reached over `https` derives nothing: the derived URL would
+  /// be cleartext `http` to the same host, and the Hermes Bearer that rides
+  /// to Console Agents only ever travelled under TLS there (1.5.0 review 1,
+  /// finding 1). Such a connection needs an explicit URL.
+  ///
+  /// Nor is a URL ever derived towards loopback (`127.0.0.0/8`, `localhost`,
+  /// `::1`), before or after the emulator rewrite: Console Agents runs on the
+  /// server, and port 9131 of the phone's own loopback is not where the SSH
+  /// tunnel goes (it forwards the Dashboard port only) but where any app on
+  /// the phone may listen, and loopback counts as an encrypted path for the
+  /// Bearer (1.5.0 review 2, finding A). A typed loopback URL is still the
+  /// person's choice.
+  String? get effectiveAgentsUrl {
+    if (sshGateway) return null;
+    final explicit = agentsUrl?.trim();
+    if (explicit != null && explicit.isNotEmpty) {
+      final uri = Uri.tryParse(
+        explicit.contains('://') ? explicit : 'http://$explicit',
+      );
+      if (uri == null || uri.host.isEmpty) return null;
+      final resolved = _resolved(uri.host);
+      var url = (resolved == uri.host ? uri : uri.replace(host: resolved))
+          .toString();
+      while (url.endsWith('/')) {
+        url = url.substring(0, url.length - 1);
+      }
+      return url;
+    }
+    if (dashboardUseHttps) return null;
+    final host = dashboardHost.trim();
+    if (host.isEmpty) return null;
+    final resolved = _resolved(host);
+    if (_isLoopbackHost(host) || _isLoopbackHost(resolved)) return null;
+    return Uri(
+      scheme: 'http',
+      host: resolved,
+      port: defaultAgentsPort,
+    ).toString();
+  }
+
+  /// Loopback by the same rule the Bearer gate uses: over plain `http`,
+  /// [TransportPrivacy.isEncryptedPath] holds for loopback and nothing else.
+  static bool _isLoopbackHost(String host) => TransportPrivacy.isEncryptedPath(
+    Uri(scheme: 'http', host: host).toString(),
+  );
+
   bool get dashboardUseHttps =>
-      dashboardUri?.scheme == 'https' || (dashboardUrl == null && useHttps);
+      !sshGateway &&
+      (dashboardUri?.scheme == 'https' || (dashboardUrl == null && useHttps));
 
   String get dashboardHost => dashboardUri?.host ?? host;
 
@@ -447,6 +531,8 @@ class SavedConnection {
       'last_health_check_ms': lastHealthCheckMs,
       'on_device_loopback': onDeviceLoopback,
       'local_chat_mode': localChatMode.storageKey,
+      'agents_url': agentsUrl,
+      if (sshGateway) 'ssh_gateway': true,
       // api_key is NOT persisted here — stored in Android Keystore via SecureStorage
     };
   }
@@ -487,6 +573,12 @@ class SavedConnection {
       localChatMode: LocalChatMode.fromStorage(
         map['local_chat_mode'] as String?,
       ),
+      sshGateway: map['ssh_gateway'] == true,
+      // Ausente en conexiones guardadas antes de 1.5.0: se deriva.
+      agentsUrl: switch (map['agents_url']) {
+        final String url when url.trim().isNotEmpty => url.trim(),
+        _ => null,
+      },
       kind: kind,
     );
   }

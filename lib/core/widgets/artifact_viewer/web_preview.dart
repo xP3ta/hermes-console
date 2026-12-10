@@ -11,6 +11,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 
 import '../../../l10n/app_localizations.dart';
+import '../../browser/webview_render_guard.dart';
 import '../../theme/app_theme.dart';
 import '../hermes_app_bar.dart';
 import 'artifact_html_policy.dart';
@@ -542,9 +543,16 @@ class WebDocumentView extends StatefulWidget {
     this.captureScript,
     this.deadline = kWebPageDeadline,
     this.model = false,
+    this.rendererWatch,
   });
 
   final Future<String> Function() document;
+
+  /// Watches the WebView's renderer; [WebViewRenderGuard.instance] when
+  /// null. Android shares one renderer between the app's WebViews: a page
+  /// that exhausts it (this one or a live HTML preview in the chat) must
+  /// turn into a failure here, not close the app.
+  final WebViewRendererWatch? rendererWatch;
 
   /// Hears, once, a PNG of the page as drawn. Asked only when set.
   final ValueChanged<Uint8List>? onSnapshot;
@@ -583,6 +591,18 @@ class _WebDocumentViewState extends State<WebDocumentView> {
   final List<Timer> _timers = [];
   WebPageFailure? _failure;
 
+  /// The WebView whose renderer is watched now.
+  WebViewController? _watched;
+
+  WebViewRendererWatch get _watch =>
+      widget.rendererWatch ?? WebViewRenderGuard.instance;
+
+  void _forgetWatched() {
+    final watched = _watched;
+    _watched = null;
+    if (watched != null) _watch.forget(watched);
+  }
+
   /// Counts the pages made: a watch of an older one stops.
   int _run = 0;
 
@@ -602,6 +622,7 @@ class _WebDocumentViewState extends State<WebDocumentView> {
     for (final wait in _waits) {
       if (!wait.isCompleted) wait.complete(false);
     }
+    _forgetWatched();
     super.dispose();
   }
 
@@ -630,6 +651,20 @@ class _WebDocumentViewState extends State<WebDocumentView> {
         settingsFor: widget.settingsFor,
       );
       await controller.setBackgroundColor(const Color(0x00000000));
+      // After the navigation delegate (the guard wraps its client) and
+      // before any page is loaded.
+      _forgetWatched();
+      _watched = controller;
+      await _watch.watch(controller, () {
+        if (!mounted || run != _run) return;
+        _forgetWatched();
+        _fail(
+          const WebPageFailure(
+            WebPageFailureKind.notMade,
+            cause: 'renderer gone',
+          ),
+        );
+      });
       final page = await widget.document();
       if (!mounted || run != _run) return;
       // The page is the app's own (or already wrapped by the guard): its

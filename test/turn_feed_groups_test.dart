@@ -80,8 +80,8 @@ TurnStepCardEntry _skill(String id, String name, int seconds) => _call(
 List<TurnStepCardEntry> _screenshot({bool running = false, DateTime? at}) => [
   _skill('s1', 'current-news-research', 3),
   _skill('s2', 'grounded-citations', 2),
-  _skill('s3', 'omh-web-research', 2),
-  _skill('s4', 'omh-memory-system', 2),
+  _skill('s3', 'kit-web-research', 2),
+  _skill('s4', 'kit-memory-system', 2),
   _skill('s5', 'hermes-tools', 2),
   _call(
     't1',
@@ -103,9 +103,9 @@ List<TurnStepCardEntry> _screenshot({bool running = false, DateTime? at}) => [
     startedAt: running ? at : null,
   ),
   if (!running) ...[
-    _call('m1', 'omh_memory', title: 'Omh Memory', seconds: 3),
-    _call('m2', 'omh_memory', title: 'Omh Memory', seconds: 3),
-    _call('m3', 'omh_memory', title: 'Omh Memory', seconds: 3),
+    _call('m1', 'kit_memory', title: 'Kit Memory', seconds: 3),
+    _call('m2', 'kit_memory', title: 'Kit Memory', seconds: 3),
+    _call('m3', 'kit_memory', title: 'Kit Memory', seconds: 3),
   ],
 ];
 
@@ -254,8 +254,8 @@ void main() {
           _call('b', 'read_file'),
           _call('c', 'terminal'),
           _call('d', 'execute_code'),
-          _call('e', 'omh_memory'),
-          _call('f', 'omh_memory'),
+          _call('e', 'kit_memory'),
+          _call('f', 'kit_memory'),
           _call('g', 'cronjob'),
           _call('h', 'mcp__github__create_issue'),
           _call('i', 'mcp__github__create_issue'),
@@ -330,12 +330,12 @@ void main() {
       expect(turnFeedGroupLabel(en, groups[0]), '5 skills loaded');
       expect(turnFeedGroupLabel(es, groups[3]), '3 búsquedas');
       expect(turnFeedGroupLabel(en, groups[3]), '3 searches');
-      expect(turnFeedGroupLabel(es, groups[4]), 'Omh Memory · 3 veces');
-      expect(turnFeedGroupLabel(en, groups[4]), 'Omh Memory · 3 times');
+      expect(turnFeedGroupLabel(es, groups[4]), 'Kit Memory · 3 veces');
+      expect(turnFeedGroupLabel(en, groups[4]), 'Kit Memory · 3 times');
       expect(
         turnFeedGroupDetail(groups[0]),
-        'current-news-research, grounded-citations, omh-web-research, '
-        'omh-memory-system, hermes-tools',
+        'current-news-research, grounded-citations, kit-web-research, '
+        'kit-memory-system, hermes-tools',
       );
       final commands = [_call('a', 'terminal'), _call('b', 'terminal')];
       expect(turnFeedGroupLabel(es, commands), '2 comandos');
@@ -376,7 +376,7 @@ void main() {
           _words(tester, _groupPill('w1')),
           'Búsqueda web completada ×3',
         );
-        expect(_words(tester, _groupPill('m1')), 'Omh Memory ×3');
+        expect(_words(tester, _groupPill('m1')), 'Kit Memory ×3');
         expect(_words(tester, _pill('t1')), 'Ejecutó  canary');
 
         // The pills sit one under another, the same width, inside the
@@ -428,8 +428,10 @@ void main() {
           .icon!;
       expect(iconOf(_groupPill('s1')), HIcons.auto_awesome_rounded);
       expect(iconOf(_pill('t1')), HIcons.terminal_rounded);
-      expect(iconOf(_groupPill('w1')), HIcons.search_rounded);
-      expect(iconOf(_groupPill('m1')), HIcons.psychology_outlined);
+      // A web search is T3's globe (threadActivity.ts:601).
+      expect(iconOf(_groupPill('w1')), HIcons.public_rounded);
+      // Ronda 1: the brain is thinking's; memory has the bookmark.
+      expect(iconOf(_groupPill('m1')), HIcons.bookmark_border_rounded);
       final spans = _spans(tester, _pill('t1'));
       final receipt = TurnReceiptPill.styleOf(tester.element(_pill('t1')));
       expect(spans.first.style!.fontSize, receipt.fontSize);
@@ -451,7 +453,7 @@ void main() {
       expect(
         node.label,
         'Skill cargada ×5, current-news-research, grounded-citations, '
-        'omh-web-research, omh-memory-system, hermes-tools, 0:11',
+        'kit-web-research, kit-memory-system, hermes-tools, 0:11',
       );
       expect(node.flagsCollection.isButton, isTrue);
       expect(node.flagsCollection.isExpanded, Tristate.isFalse);
@@ -897,7 +899,7 @@ void main() {
       for (final (i, name) in const [
         'current-news-research',
         'grounded-citations',
-        'omh-web-research',
+        'kit-web-research',
       ].indexed)
         ChatTraceEvent(
           id: 's$i',
@@ -953,7 +955,7 @@ void main() {
       expect(
         _words(tester, _groupPill('s0')),
         'Skill cargada ×3  current-news-research, grounded-citations, '
-        'omh-web-research',
+        'kit-web-research',
         reason: '$active',
       );
       expect(
@@ -990,7 +992,7 @@ void main() {
         id: 'k',
         label: 'skill_view',
         status: 'completed',
-        detail: activityToolDetail('skill_view', {'name': 'omh:web-research'}),
+        detail: activityToolDetail('skill_view', {'name': 'kit:web-research'}),
         duration: const Duration(seconds: 3),
       ),
       ChatTraceEvent(
@@ -1090,7 +1092,7 @@ void main() {
     );
     expect(
       _words(tester, _groupPill('k')),
-      'Skill cargada ×2  omh:web-research, research:grounded-citations',
+      'Skill cargada ×2  kit:web-research, research:grounded-citations',
     );
     expect(
       find.descendant(of: _groupPill('k'), matching: find.text('0:05')),

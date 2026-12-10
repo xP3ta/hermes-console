@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/screens/home_dashboard_screen.dart';
+import 'package:hermes_android/core/screens/look_feel_screen.dart';
 import 'package:hermes_android/core/screens/onboarding_screen.dart';
 import 'package:hermes_android/core/screens/session_list_screen.dart';
 import 'package:hermes_android/core/screens/settings_screen.dart';
@@ -75,7 +76,9 @@ void main() {
       'automation tab': find.text('Automation'),
       'all tab': find.text('All'),
       'session title': find.text('Accessible conversation'),
-      'session preview': find.text('Review the release'),
+      // m1472: under the title, the row's grey line with its age (a chat
+      // in no folder writes none); the preview line is gone.
+      'session age': find.byKey(const ValueKey('session-time-a11y-session')),
       ..._bottomNavigation,
     }, fixedSizeText: _fixedSizeDockLabels);
   });
@@ -91,14 +94,15 @@ void main() {
       // Vistas v3: [Vistas] [Ajustes] where «+» was (new chat is Ajustes').
       'views': find.byKey(const ValueKey('chat-views-button')),
       'conversation settings': find.byTooltip('This conversation'),
-      // fh1215: the floating header's activity pill.
-      'header pill': find.byKey(const ValueKey('chat-header-pill')),
+      // Tramo 11: the header's title, where the activity pill was.
+      'header title': find.byKey(const ValueKey('chat-header-title')),
       'composer': find.byKey(const ValueKey('chat-composer-host')),
       'user message': find.text('Review the release').last,
       'assistant message': find.text('The release is ready.'),
       'edit message': find.byTooltip('Edit message'),
       'copy message': find.byTooltip('Copy message'),
     });
+    await expectA11yChatHeaderUsable(tester);
     // Search and conversation settings live behind «Ajustes» in the header
     // (Vistas v3; the composer notch before). It floats over the transcript
     // like the activity pill, so scrolled messages may pass under it; check
@@ -129,15 +133,52 @@ void main() {
       'connection section': find.text('connection'),
       'connection label': find.textContaining('Accessibility fixture').last,
       'manage instances': find.text('Manage instances'),
-      'appearance section': find.text('Appearance'),
-      'themes': find.text('Look & Feel'),
-      'font style': find.text('Font style'),
+      // L7: Aspecto is one screen; in the list it is its section's one row
+      // (the section caption and the row both say «Appearance»).
+      'appearance section and row': find.text('Appearance'),
+    });
+  });
+
+  // L7: the controls that were cards of the list's Appearance section live
+  // on the one Aspecto screen now, and stay usable there at 200 percent.
+  testWidgets('Aspecto remains usable at 200 percent on a compact phone', (
+    tester,
+  ) async {
+    useA11yPhoneView(tester);
+    final manager = await createA11yManager();
+
+    await tester.pumpWidget(
+      a11yHost(
+        LookFeelScreen(connection: a11yConnection, connManager: manager),
+      ),
+    );
+    await tester.pump();
+
+    Finder key(String value) => find.byKey(ValueKey(value));
+    // The screen is a long lazy list: each control is built when it is
+    // scrolled to, so each is checked there.
+    final targets = <String, Finder>{
+      'themes': key('lfl-more-themes'),
+      'font': key('lfl-font-system'),
+      'chat wallpaper': key('settings-chat-wallpaper'),
+      'floating dock': find.text('Use floating dock'),
+      'dock settings': key('settings-dock'),
+      'pets': key('lfl-pets'),
+      'characters': key('settings-characters'),
+      'haptics': find.text('Haptic feedback'),
       'language': find.text('Language'),
       'header name': find.text('Header name'),
-      'floating dock': find.text('Use floating dock'),
-      'dock settings': find.text('Dock'),
       'open bots on launch': find.text('Open Bots on launch'),
-    });
+    };
+    for (final MapEntry(key: name, value: target) in targets.entries) {
+      await tester.scrollUntilVisible(
+        target,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pump();
+      await expectA11yLayoutUsable(tester, {name: target});
+    }
   });
 
   testWidgets('profiles remains usable at 200 percent on a compact phone', (

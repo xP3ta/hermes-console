@@ -371,7 +371,7 @@ class ChatStatusPill extends StatelessWidget {
         border: Border.all(
           color: glass == null ? chrome.line : HermesGlassRim.edgeOf(chrome),
         ),
-        boxShadow: glass == null ? chrome.shadow : null,
+        boxShadow: glass == null ? HermesChrome.floatingShadow : null,
       ),
     );
     // The gel of the buttons (rims and sheen) over the capsule's grey fill.

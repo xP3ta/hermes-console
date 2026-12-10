@@ -64,13 +64,15 @@ class KanbanCard extends StatelessWidget {
       fontSize: HermesType.supportSize,
       color: colors.textSecondary,
     );
+    // Elevada, sin sombra de Material (L3b): la recorta la línea del chrome.
     return Material(
       color: elevated ? colors.surfaceVariant : colors.surface,
-      elevation: elevated ? 8 : 0,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(HermesRadius.row),
         side: selected
             ? BorderSide(color: colors.accent, width: 2)
+            : elevated
+            ? BorderSide(color: HermesChrome.of(colors).line)
             : BorderSide.none,
       ),
       clipBehavior: Clip.antiAlias,

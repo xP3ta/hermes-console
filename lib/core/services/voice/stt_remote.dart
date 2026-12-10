@@ -20,10 +20,12 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 import 'package:record/record.dart';
+import 'package:web_socket_channel/io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 import 'package:web_socket_channel/status.dart' as ws_status;
 
 import '../../utils/transport_privacy.dart';
+import '../no_redirect_http_client.dart';
 import 'stt_engine.dart';
 import 'voice_latency_trace.dart';
 
@@ -311,9 +313,37 @@ class ServerSttEngine implements SttEngine {
     }
   }
 
+  /// Abre un socket del STT y espera a que esté listo. El upgrade nunca sigue
+  /// una redirección: dart:io la repetiría en el `Location`, en cualquier
+  /// origen, y a ese servidor irían el mensaje de auth con el token y el audio.
+  /// Un 3xx es un handshake fallido. El cliente es solo de este upgrade y se
+  /// cierra al resolverse: si fue bien, el socket ya salió de su pool; si falló
+  /// o caducó, `force` corta la conexión en vuelo.
+  ///
+  /// Tras un fallo NO se espera al `sink.close()` del canal: sin conexión
+  /// nadie escucha su lado local y ese futuro no se completa nunca.
+  static Future<WebSocketChannel> _openChannel(
+    Uri uri,
+    Duration readyTimeout,
+  ) async {
+    final client = NoRedirectHttpClient();
+    final channel = IOWebSocketChannel.connect(
+      uri,
+      connectTimeout: readyTimeout,
+      customClient: client,
+    );
+    try {
+      await channel.ready;
+    } catch (_) {
+      client.close(force: true);
+      rethrow;
+    }
+    client.close();
+    return channel;
+  }
+
   Future<_SttChannel> _connectLegacy(Duration readyTimeout) async {
-    final legacy = WebSocketChannel.connect(_legacyUri);
-    await legacy.ready.timeout(readyTimeout);
+    final legacy = await _openChannel(_legacyUri, readyTimeout);
     return (channel: legacy, stream: legacy.stream, firstMessage: null);
   }
 
@@ -334,13 +364,7 @@ class ServerSttEngine implements SttEngine {
   /// reintenta UNA vez con el token en la query (comportamiento anterior a
   /// este cambio) — fallback documentado para servidores viejos.
   Future<_SttChannel> _connectWithAuth(Duration readyTimeout) async {
-    final ch = WebSocketChannel.connect(_uri);
-    try {
-      await ch.ready.timeout(readyTimeout);
-    } catch (_) {
-      await _closeQuietly(ch);
-      rethrow;
-    }
+    final ch = await _openChannel(_uri, readyTimeout);
     if (token.isEmpty) {
       // Sin token no hay nada que autenticar: comportamiento igual que
       // antes, sin handshake extra.

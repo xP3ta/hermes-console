@@ -208,6 +208,7 @@ void main() {
         localizationsDelegates: Strings.localizationsDelegates,
         supportedLocales: Strings.supportedLocales,
         home: SessionListScreen(
+          clockOverride: _listNow,
           connection: _connection(),
           connManager: manager,
           clientOverride: gateway,
@@ -456,3 +457,7 @@ void main() {
     expect(painted.text.toPlainText(), 'say 9484 and more end');
   });
 }
+
+/// L11: the list's clock at its fixtures' time. Closed chats older than a
+/// week on that clock fold into «Terminados»; these rows are recent there.
+DateTime _listNow() => DateTime.fromMillisecondsSinceEpoch(3600 * 1000);

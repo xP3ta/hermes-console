@@ -1,0 +1,158 @@
+{
+  "method": "work.files",
+  "request": {
+    "jsonrpc": "2.0",
+    "id": 47,
+    "method": "work.files",
+    "params": {
+      "work": "wrk_SshW0rkAAAAAAAAAAAAAAA",
+      "op": "list",
+      "path": "src"
+    }
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 47,
+    "result": {
+      "entries": [
+        {
+          "name": "pruebas",
+          "path": "/home/me/tienda/.worktrees/arreglar-sesion-4f2a/src/pruebas",
+          "isDirectory": true
+        },
+        {
+          "name": "ajustes.js",
+          "path": "/home/me/tienda/.worktrees/arreglar-sesion-4f2a/src/ajustes.js",
+          "isDirectory": false
+        },
+        {
+          "name": "sesion.js",
+          "path": "/home/me/tienda/.worktrees/arreglar-sesion-4f2a/src/sesion.js",
+          "isDirectory": false
+        }
+      ],
+      "root": "/home/me/tienda/.worktrees/arreglar-sesion-4f2a"
+    }
+  },
+  "examples": [
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 48,
+        "method": "work.files",
+        "params": {
+          "work": "wrk_SshW0rkAAAAAAAAAAAAAAA",
+          "op": "read",
+          "path": "src/sesion.js"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 48,
+        "result": {
+          "binary": false,
+          "byteSize": 1834,
+          "language": "javascript",
+          "mimeType": "text/javascript",
+          "path": "/home/me/tienda/.worktrees/arreglar-sesion-4f2a/src/sesion.js",
+          "text": "export const MAX_AGE = 7 * 24 * 3600;\n…",
+          "truncated": false,
+          "root": "/home/me/tienda/.worktrees/arreglar-sesion-4f2a"
+        }
+      }
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 49,
+        "method": "work.files",
+        "params": {
+          "work": "wrk_SshW0rkAAAAAAAAAAAAAAA",
+          "op": "list",
+          "path": "no-existe"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 49,
+        "result": {
+          "entries": [],
+          "error": "ENOENT",
+          "root": "/home/me/tienda/.worktrees/arreglar-sesion-4f2a"
+        }
+      }
+    }
+  ],
+  "errors": [
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 50,
+        "method": "work.files",
+        "params": {
+          "work": "wrk_SshW0rkAAAAAAAAAAAAAAA",
+          "op": "read",
+          "path": "../../.ssh/id_ed25519"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 50,
+        "error": {
+          "code": -32000,
+          "message": "that path leads out of this thread's folder",
+          "data": {
+            "reason": "outside_folder"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 51,
+        "method": "work.files",
+        "params": {
+          "work": "wrk_SshW0rkAAAAAAAAAAAAAAA",
+          "op": "read",
+          "path": ".env"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 51,
+        "error": {
+          "code": -32000,
+          "message": "credential files are not shown",
+          "data": {
+            "reason": "outside_folder"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 52,
+        "method": "work.files",
+        "params": {
+          "work": "wrk_Lg1nF1xAAAAAAAAAAAAAAA",
+          "op": "list",
+          "path": ""
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 52,
+        "error": {
+          "code": -32000,
+          "message": "a thread on this server uses Hermes' own /api/fs routes and the app's terminal",
+          "data": {
+            "reason": "unsupported_on_host"
+          }
+        }
+      }
+    }
+  ],
+  "notes": "§10.9. Only host.kind 'ssh' (local threads: Hermes /api/fs/list and /api/fs/read-text with the worktree path). Read only. `path` is relative to the thread's folder (worktree.path or folder) or absolute inside it; '' = the folder. Shapes = Hermes /api/fs/list and /api/fs/read-text (Hermes' SshWorkspaceFs scripts) plus `root`; a listing error is {entries: [], error: ENOENT|ENOTDIR|EACCES}. Judged on the host after realpath: `..`, other absolute paths and symbolic links that lead out → outside_folder; credential files (.env, ~/.ssh, …: Hermes' own list) are neither listed nor read. Preview cap 512 KiB (`truncated`), files over 64 MiB → refused."
+}

@@ -1597,15 +1597,23 @@ void main() {
       expect(tester.binding.transientCallbackCount, 0);
     });
 
-    testWidgets('high contrast: plain track, no squares, no ticker', (
+    // r150-contraste (the owner): the app looks the same on every phone, so the
+    // system's high contrast no longer swaps the squares for the plain
+    // track (Android's moderate contrast, contrast_level=0.5 on the Pixel,
+    // arrives as highContrast and flattened the bar). Before, this test
+    // pinned the plain track and no ticker; now it pins the same squares,
+    // animated, as without high contrast. Reduced motion (above) still
+    // stills them.
+    testWidgets('high contrast: the same squares and ticker as without it', (
       tester,
     ) async {
       await pump(tester, highContrast: true);
-      await tester.pumpAndSettle();
-      expect(find.byType(ReasoningSquaresTrack), findsNothing);
-      expect(tester.binding.transientCallbackCount, 0);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.byType(ReasoningSquaresTrack), findsOneWidget);
+      expect(tester.binding.transientCallbackCount, greaterThan(0));
       await tester.tapAt(stepAt(tester, 6));
       expect(efforts, [DesktopReasoningEffort.max]);
+      await tester.pumpWidget(const SizedBox());
     });
 
     testWidgets('a wide sheet writes every level name, the active one in '

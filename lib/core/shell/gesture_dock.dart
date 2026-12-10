@@ -9,9 +9,7 @@ import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 
 import '../../l10n/app_localizations.dart';
 import '../design/gel_surface.dart';
-import '../design/glass_strip.dart';
-import '../design/liquid_glass.dart';
-import '../design/smoked_glass.dart';
+import '../design/hermes_contrast.dart';
 import '../design/tokens.dart'
     show HermesChrome, HermesGel, HermesRadius, HermesSpace;
 import '../services/dock_preferences_store.dart';
@@ -20,7 +18,6 @@ import '../theme/app_theme.dart';
 import '../theme/theme_contrast.dart';
 import '../theme/hermes_tokens.dart' show HermesIcon;
 import '../widgets/dock_style.dart' show resolveDockVisual;
-import '../widgets/frosted_backdrop.dart';
 import 'dock_geometry.dart';
 import 'dock_light.dart';
 import 'gesture_dock_state.dart';
@@ -596,12 +593,7 @@ class _GestureDockState extends State<GestureDock>
   ) {
     final strings = Strings.of(context);
     final colors = Theme.of(context).hermes;
-    final opaque = settings.opaque || MediaQuery.highContrastOf(context);
-    final dockVisual = resolveDockVisual(
-      colors,
-      DockPreferencesController.instance.value.general.style,
-    );
-    final tone = opaque ? null : _dockTone(colors, dockVisual.background);
+    final opaque = settings.opaque || HermesContrast.isHigh(context);
     // What a long press reaches, for a screen reader.
     final actions = <CustomSemanticsAction, VoidCallback>{
       if (widget.onActivity != null)
@@ -676,27 +668,12 @@ class _GestureDockState extends State<GestureDock>
         onPointerMove: _onMove,
         onPointerUp: _onUp,
         onPointerCancel: _onCancel,
+        // Carril M (barrido de cristal líquido): el dock es sólido y opaco;
+        // se retiran HermesLiquidMotion, HermesGlassStrip y el tono ahumado.
         child: AnimatedBuilder(
           animation: _hide,
-          builder: (context, child) => _transformed(
-            HermesLiquidMotion(
-              moving: _hide.isAnimating || _hide.value != 0,
-              child: child!,
-            ),
-          ),
-          child: RepaintBoundary(
-            child: HermesGlassStrip(
-              zone: FrostedZone.bottom,
-              liquid: tone == null ? HermesLiquid.dock : null,
-              tone: tone,
-              toneInks: HermesSmokedGlass.barInks(colors),
-              enabled: !opaque && dockVisual.blurSigma > 0,
-              blurSigma: dockVisual.blurSigma,
-              veil: dockVisual.background,
-              weakInk: colors.textPrimary,
-              child: pieces,
-            ),
-          ),
+          builder: (context, child) => _transformed(child!),
+          child: RepaintBoundary(child: pieces),
         ),
       ),
     );
@@ -746,7 +723,6 @@ class _GestureDockState extends State<GestureDock>
                 colors,
                 selection,
                 _DockSurfaceFill.of(context),
-                tone: HermesGlassStrip.of(context)?.tone,
               )
             : (enabled ? colors.textPrimary : colors.textDisabled),
       ),
@@ -842,14 +818,10 @@ class _GestureDockState extends State<GestureDock>
                     borderRadius: BorderRadius.circular(
                       dockHandleSize.height / 2,
                     ),
-                    border: Border.all(color: colors.divider),
-                    boxShadow: const [
-                      BoxShadow(
-                        color: Color(0x40000000),
-                        blurRadius: 12,
-                        offset: Offset(0, 4),
-                      ),
-                    ],
+                    // Flota sobre el contenido: la línea y la sombra del
+                    // chrome (ninguna en sólido, L3b).
+                    border: Border.all(color: HermesChrome.of(colors).line),
+                    boxShadow: HermesChrome.of(colors).shadow,
                   ),
                   child: Icon(
                     HIcons.keyboard_arrow_up_rounded,
@@ -978,7 +950,8 @@ class _KeyboardGateState extends State<_KeyboardGate>
 
 /// The visible outline and fill of one piece of the dock's shared band.
 class _GlassSurface extends StatelessWidget {
-  /// Either the user's opaque dock (Editar dock › opaco) or high contrast.
+  /// The user's opaque dock (Editar dock › opaco). The system's high
+  /// contrast no longer turns it opaque ([HermesContrast], r150-contraste).
   final bool opaque;
 
   /// Key prefix: `<name>-glass` or `<name>-opaque` on the fill.
@@ -1005,8 +978,8 @@ class _GlassSurface extends StatelessWidget {
       DockPreferencesController.instance.value.general.style,
     );
     final radius = BorderRadius.circular(HermesRadius.tag);
-    final glass = HermesGlassStrip.of(context);
     final tint = opaque ? chrome.opaque : visual.background;
+    final solid = Color.alphaBlend(tint, colors.background);
     Widget fill(BuildContext context, Color color) => _DockSurfaceFill(
       color: color,
       child: DecoratedBox(
@@ -1026,25 +999,15 @@ class _GlassSurface extends StatelessWidget {
         ),
       ),
     );
-    return HermesGlassPiece(
-      shape: RoundedRectangleBorder(borderRadius: radius),
-      child: SizedBox(
-        width: width,
-        height: gestureDockHeight,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            borderRadius: radius,
-            boxShadow: glass?.tone != null
-                ? null
-                : opaque
-                ? chrome.shadow
-                : visual.shadows,
-          ),
-          child: fill(
-            context,
-            glass?.veil ?? Color.alphaBlend(tint, colors.background),
-          ),
+    return SizedBox(
+      width: width,
+      height: gestureDockHeight,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: radius,
+          boxShadow: opaque ? chrome.shadow : visual.shadows,
         ),
+        child: fill(context, solid),
       ),
     );
   }
@@ -1065,80 +1028,15 @@ class _DockSurfaceFill extends InheritedWidget {
       color != oldWidget.color;
 }
 
-HermesSmokedGlass? _dockTone(HermesThemeColors colors, Color fill) {
-  if (fill.a >= 1) return null;
-  final chrome = HermesChrome.of(colors);
-  final tone = HermesSmokedGlass.dockOf(chrome).withVeilFloor(fill.a);
-  final selection = colors.accent.withValues(alpha: chrome.dark ? .16 : .14);
-  final ink = _tonedSelectedDockInk(colors, selection, tone);
-  // Test the whole range, including an equal-luminance interior and the
-  // opaque fallback painted immediately when another strip takes the zone.
-  return ink.achieved &&
-          tone.worstRatio(ink.color, chrome, over: selection) >= 3.05
-      ? tone
-      : null;
-}
-
-ThemeContrastAdjustment _tonedSelectedDockInk(
-  HermesThemeColors colors,
-  Color selection,
-  HermesSmokedGlass tone,
-) {
-  final (dark, light) = tone.underExtremes(
-    HermesChrome.of(colors),
-    over: selection,
-  );
-  return ThemeContrast.adjustForContrastResult(
-    colors.accentText,
-    [dark, light],
-    minimum: 3.05,
-    maximumHueShift: 10,
-  );
-}
-
 Color _selectedDockInk(
   HermesThemeColors colors,
   Color selection,
-  Color fill, {
-  HermesSmokedGlass? tone,
-}) {
-  if (tone != null) return _tonedSelectedDockInk(colors, selection, tone).color;
-  final backgrounds = <Color>[];
-  if (fill.a > 0) {
-    for (final behind in [Colors.black, Colors.white]) {
-      backgrounds.add(
-        ThemeContrast.composite(
-          selection,
-          ThemeContrast.composite(fill, behind),
-        ),
-      );
-    }
-  } else {
-    // With an adaptive shader the child fill is transparent. Bound the
-    // background by its guaranteed primary-ink AA, then the REAL selection
-    // tint. Convex sRGB luminance gives the dark upper bound; scaling RGB
-    // by (1-alpha) gives at least (1-alpha)^2.4 luminance in a light theme.
-    // The margin/gray rounding cover integer compositing. No title badge.
-    final primary = ThemeContrast.luminance(colors.textPrimary);
-    final alpha = ((selection.toARGB32() >> 24) & 255) / 255;
-    final dark = HermesChrome.of(colors).dark;
-    final limit = dark
-        ? (1 - alpha) * ((primary + .05) / HermesLiquid.target - .05) +
-              alpha * ThemeContrast.luminance(selection.withValues(alpha: 1)) +
-              .01
-        : math.pow(1 - alpha, 2.4) *
-                  (HermesLiquid.target * (primary + .05) - .05) -
-              .01;
-    var channel = 0;
-    Color gray(int value) => Color.fromARGB(255, value, value, value);
-    while (channel < 255 && ThemeContrast.luminance(gray(channel)) < limit) {
-      channel++;
-    }
-    if (!dark && channel > 0) channel--;
-    backgrounds.addAll(
-      dark ? [Colors.black, gray(channel)] : [gray(channel), Colors.white],
-    );
-  }
+  Color fill,
+) {
+  final backgrounds = <Color>[
+    for (final behind in [Colors.black, Colors.white])
+      ThemeContrast.composite(selection, ThemeContrast.composite(fill, behind)),
+  ];
   final adjustment = ThemeContrast.adjustForContrastResult(
     colors.accentText,
     backgrounds,
@@ -1224,10 +1122,13 @@ class _ShortcutPopover extends StatelessWidget {
       child: Semantics(
         container: true,
         label: strings.gdShortcutsOf(gestureDockTabLabel(strings, tab)),
+        // Un menú: sin sombra de elevación, con la línea del chrome (L3b).
         child: Material(
           color: colors.surface,
-          elevation: 8,
-          borderRadius: BorderRadius.circular(18),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+            side: BorderSide(color: HermesChrome.of(colors).line),
+          ),
           clipBehavior: Clip.antiAlias,
           child: Column(
             mainAxisSize: MainAxisSize.min,

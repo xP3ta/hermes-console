@@ -58,7 +58,19 @@ class EmbedConsentStore extends ChangeNotifier {
   @visibleForTesting
   static void debugUse(EmbedConsentStore? store) => _shared = store;
 
+  static const _autoCardsKey = 'chat_auto_show_preview_cards';
+  bool _autoShowCards = true;
+  bool get autoShowCards => _autoShowCards;
+
+  Future<void> setAutoShowCards(bool enabled) async {
+    if (_autoShowCards == enabled) return;
+    _autoShowCards = enabled;
+    notifyListeners();
+    await _prefs?.setBool(_autoCardsKey, enabled);
+  }
+
   void _read() {
+    _autoShowCards = _prefs?.getBool(_autoCardsKey) ?? true;
     for (final type in EmbedType.values) {
       final mode = EmbedMode.fromName(
         _prefs?.getString('$keyPrefix${type.name}'),

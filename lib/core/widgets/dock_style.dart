@@ -6,9 +6,6 @@ import 'package:flutter/material.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../design/gel_surface.dart';
-import '../design/liquid_glass.dart';
-import '../design/glass_strip.dart';
-import '../design/smoked_glass.dart';
 import '../design/tokens.dart' show HermesChrome, HermesGel;
 import '../models/dock_config.dart';
 import '../theme/app_theme.dart';
@@ -16,7 +13,6 @@ import '../theme/box_fill.dart' show HermesPageTint;
 import '../theme/lines.dart';
 import '../theme/theme_contrast.dart';
 import '../theme/hermes_tokens.dart' show HermesIcon, HermesSize;
-import 'frosted_backdrop.dart';
 
 /// Metadatos visuales de un elemento de catálogo, compartidos por el dock
 /// (`dock.dart`, un único componente para los dos perfiles) y la lista de la
@@ -237,7 +233,10 @@ DockVisual resolveDockVisual(HermesThemeColors colors, DockStyle style) {
     border: border,
     outerRadius: style.borderShape.outerRadius,
     innerRadius: style.borderShape.innerRadius,
-    shadows: shadows,
+    // Solid (L3): no shadow and no white glow at the edge, whatever the
+    // depth or the transparency; the border cuts the bar out. The depth
+    // keeps its lift and its lighter surface.
+    shadows: HermesChrome.solid ? const [] : shadows,
     blurSigma: blurSigma,
     lift: lift,
   );
@@ -293,26 +292,26 @@ class DockBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).hermes;
     final visual = resolveDockVisual(colors, style);
-    final tone = _dockBarTone(colors, visual);
+    final fill = Color.alphaBlend(visual.background, colors.background);
     final radius = BorderRadius.circular(visual.outerRadius);
     final hairlineInset = math.min(visual.outerRadius, barHeight / 2) / 2;
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final index = selectedIndex;
     if (axis == Axis.vertical) {
-      return _buildRail(context, visual, radius, reduceMotion, index);
+      return _buildRail(context, visual, fill, radius, reduceMotion, index);
     }
     final row = Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: children,
     );
-    Widget surface(BuildContext context, Color fill) => DecoratedBox(
+    // Carril M (barrido de cristal líquido): la barra del dock pinta su tono
+    // compuesto opaco sobre la página sin FrostedBackdrop ni cristal ahumado.
+    final surface = DecoratedBox(
       decoration: BoxDecoration(
         color: fill,
         border: Border.all(color: visual.border),
         borderRadius: radius,
-        boxShadow: HermesGlassStrip.of(context)?.tone != null
-            ? null
-            : visual.shadows,
+        boxShadow: visual.shadows,
       ),
       child: SizedBox(
         height: barHeight,
@@ -322,26 +321,28 @@ class DockBar extends StatelessWidget {
             // the rounded corners, like light catching the edge of glass.
             // A pill's radius is cut to half the bar's height when painted;
             // the hairline keeps clear of that corner, not of the token.
-            Positioned(
-              key: const ValueKey('dock-top-hairline'),
-              top: 0,
-              left: hairlineInset,
-              right: hairlineInset,
-              height: 1,
-              child: IgnorePointer(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [
-                        Colors.white.withValues(alpha: 0),
-                        Colors.white.withValues(alpha: 0.16),
-                        Colors.white.withValues(alpha: 0),
-                      ],
+            // Solid (L3): no light, only the border.
+            if (!HermesChrome.solid)
+              Positioned(
+                key: const ValueKey('dock-top-hairline'),
+                top: 0,
+                left: hairlineInset,
+                right: hairlineInset,
+                height: 1,
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [
+                          Colors.white.withValues(alpha: 0),
+                          Colors.white.withValues(alpha: 0.16),
+                          Colors.white.withValues(alpha: 0),
+                        ],
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
             // The gel's sheen and rims over the glass, under the tiles.
             Positioned.fill(
               child: IgnorePointer(
@@ -402,39 +403,32 @@ class DockBar extends StatelessWidget {
         ),
       ),
     );
-    return FrostedBackdrop(
-      liquid: HermesLiquid.dock,
-      tone: tone,
-      toneInks: HermesSmokedGlass.dockInks(colors),
-      zone: FrostedZone.bottom,
-      sigma: visual.blurSigma,
-      tint: visual.background,
-      borderRadius: radius,
-      builder: surface,
+    return RepaintBoundary(
+      child: ClipRRect(borderRadius: radius, child: surface),
     );
   }
 
   Widget _buildRail(
     BuildContext context,
     DockVisual visual,
+    Color fill,
     BorderRadius radius,
     bool reduceMotion,
     int? index,
   ) {
     final colors = Theme.of(context).hermes;
-    final tone = _dockBarTone(colors, visual);
     final column = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: children,
     );
-    Widget surface(BuildContext context, Color fill) => DecoratedBox(
+    // Carril M (barrido de cristal líquido): el raíl pinta su tono opaco sin
+    // FrostedBackdrop ni cristal ahumado.
+    final surface = DecoratedBox(
       decoration: BoxDecoration(
         color: fill,
         border: Border.all(color: visual.border),
         borderRadius: radius,
-        boxShadow: HermesGlassStrip.of(context)?.tone != null
-            ? null
-            : visual.shadows,
+        boxShadow: visual.shadows,
       ),
       child: SizedBox(
         width: railWidth,
@@ -467,47 +461,9 @@ class DockBar extends StatelessWidget {
         ),
       ),
     );
-    return FrostedBackdrop(
-      liquid: HermesLiquid.dock,
-      tone: tone,
-      toneInks: HermesSmokedGlass.dockInks(colors),
-      zone: FrostedZone.bottom,
-      sigma: visual.blurSigma,
-      tint: visual.background,
-      borderRadius: radius,
-      builder: surface,
+    return RepaintBoundary(
+      child: ClipRRect(borderRadius: radius, child: surface),
     );
-  }
-
-  HermesSmokedGlass? _dockBarTone(HermesThemeColors colors, DockVisual visual) {
-    if (visual.background.a >= 1 || visual.blurSigma <= 0) return null;
-    final chrome = HermesChrome.of(colors);
-    final tone = HermesSmokedGlass.dockOf(
-      chrome,
-    ).withVeilFloor(visual.background.a);
-    if (!tone.readsFor(colors, HermesSmokedGlass.dockInks(colors))) return null;
-    // Classic/rail tiles retain their existing inks and actual indicator.
-    // If an overlay cannot keep them readable, retain the previous material.
-    for (final overlay in [
-      indicatorColor ?? colors.surfaceVariant,
-      colors.accent.withValues(alpha: .14),
-      colors.accent.withValues(alpha: .26),
-    ]) {
-      final floor = math.max(
-        3.05,
-        math.min(
-          4.5,
-          ThemeContrast.ratio(
-            colors.accentText,
-            ThemeContrast.composite(overlay, chrome.opaque),
-          ),
-        ),
-      );
-      if (tone.worstRatio(colors.accentText, chrome, over: overlay) < floor) {
-        return null;
-      }
-    }
-    return tone;
   }
 }
 

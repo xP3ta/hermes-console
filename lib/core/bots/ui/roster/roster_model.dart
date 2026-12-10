@@ -157,6 +157,14 @@ final class RoomRosterEntry extends RosterEntry {
   final DateTime? at;
   final int attentionCount;
 
+  /// Members' messages after what this device last saw in the room, from
+  /// the log a view read this session; 0 when that is unknown (a room never
+  /// opened here, or whose log was not read). Same rule as the room's
+  /// "new since you left" divider (`unread_rules.dart`: replies from others,
+  /// never the owner's own messages); ccode `roomAttention` reads the same
+  /// marker (`seenSeq`).
+  final int unread;
+
   /// Hosted room id (`groups.*`).
   final String? hostedRoomId;
   final bool working;
@@ -173,6 +181,7 @@ final class RoomRosterEntry extends RosterEntry {
     this.preview = '',
     this.at,
     this.attentionCount = 0,
+    this.unread = 0,
     this.hostedRoomId,
     this.working = false,
     this.image,
@@ -201,6 +210,7 @@ final class RoomRosterEntry extends RosterEntry {
     required AttentionSummary attention,
     Map<String, AgentProfile> localProfiles = const {},
     RoomMirrorIdentity? Function(HostedGroupRoom room)? identityFor,
+    int? Function(HostedGroupRoom room)? seenSeqFor,
   }) {
     final entries = <RoomRosterEntry>[];
     for (final room in hosted.rooms) {
@@ -209,6 +219,8 @@ final class RoomRosterEntry extends RosterEntry {
       // Only a room a view read in this session has a preview; for any
       // other room the conversation is unknown, never invented.
       HostedGroupEvent? last;
+      final seen = seenSeqFor?.call(room);
+      final unreadSeqs = <int>{};
       for (final log in hosted.logs.nonNulls) {
         for (final event in log.events) {
           if (event.roomId != room.roomId) continue;
@@ -216,10 +228,21 @@ final class RoomRosterEntry extends RosterEntry {
             continue;
           }
           if (last == null || event.sequence > last.sequence) last = event;
+          // News as the room's divider counts it (`roomEventUnreadKind`):
+          // members' replies and scheduled posts (issue #238).
+          if (seen != null &&
+              seen > 0 &&
+              (event.kind == 'message.member' || event.actor.isScheduled) &&
+              event.sequence > seen) {
+            unreadSeqs.add(event.sequence);
+          }
         }
       }
       String? author;
-      if (last != null && last.kind == 'message.member') {
+      if (last != null && last.actor.isScheduled) {
+        // A cron job's post (issue #238): named after the job, never «You».
+        author = _nonEmpty(last.actor.displayName);
+      } else if (last != null && last.kind == 'message.member') {
         final memberId = last.activity.memberId ?? last.actor.id;
         final member = room.members
             .where((m) => m.memberId == memberId)
@@ -254,13 +277,14 @@ final class RoomRosterEntry extends RosterEntry {
                     : null,
               ),
           ],
-          previewFromUser: last?.kind == 'message.user',
+          previewFromUser: last?.kind == 'message.user' && last!.actor.isOwner,
           previewAuthor: author,
           preview: _roomPreview(last),
           // Age and recency from the room's own `updated_at`, as Desktop
           // orders and dates its room rows (`canonical-group-row.tsx`).
           at: room.updatedAt,
           attentionCount: attention.room(room.roomId)?.count ?? 0,
+          unread: unreadSeqs.length,
           working: driver?.working ?? false,
         ),
       );

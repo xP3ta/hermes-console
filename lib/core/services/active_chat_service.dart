@@ -82,6 +82,8 @@ import '../models/tool_output.dart';
 import '../models/transcript_privacy_state.dart';
 import '../screens/chat_render_projection.dart';
 import '../utils/assistant_content.dart';
+import '../utils/reply_display.dart';
+import '../utils/silent_reply.dart';
 import '../utils/chat_error.dart';
 import '../utils/chat_folder_learning.dart';
 import '../utils/chat_turn.dart';
@@ -108,9 +110,11 @@ import 'interactive_prompt_reducer.dart';
 import 'profile_chat_mode.dart';
 import 'recovery_proof.dart';
 import 'sealed_local_files.dart';
+import 'motion_prefs.dart';
 import 'notifications/background_listener.dart';
 import 'notifications/live_turn_notifications.dart';
 import 'notifications/notification_service.dart';
+import 'notifications/followed_reply.dart';
 import 'model_catalog_cache.dart';
 import 'model_picker_loader.dart';
 import 'session_config_reducer.dart';
@@ -128,12 +132,18 @@ import 'delegation_control.dart';
 import 'connection_status.dart' show ConnectionLinkSource;
 import 'live_turn_probe.dart';
 import 'session_turn_registry.dart';
-import 'session_authority.dart' show SessionAuthorityCapability;
+import 'session_authority.dart'
+    show CanonicalLostTurn, SessionAuthorityCapability;
 import 'tui_gateway_client.dart';
 import 'turn_keepalive_hold.dart';
 import 'turn_outbox_store.dart';
 import 'stream_segments.dart';
 import 'traffic_counter.dart';
+
+/// Marks the queued row a resume snapshot produced (a standalone/legacy
+/// owner's `queued`), as opposed to one a canonical redirect acknowledged.
+/// Only the screen reads it, to order that row after the live reply.
+const String desktopQueuedFromSnapshotKey = '_desktopQueuedFromSnapshot';
 
 /// Hermes Desktop espera hasta cinco segundos a que el turno interrumpido deje
 /// de estar busy antes de entregar la corrección capturada por barge-in.
@@ -173,6 +183,12 @@ const _noReplyNoticeKey = '_noReplyNotice';
 const _activeChatUnconfirmedSendMessage =
     'Se perdió la conexión con Hermes. El mensaje no se confirmó; revisa el '
     'borrador y reintenta.';
+
+/// M2: the honest outcome of a send whose reply was lost and that nothing
+/// proved: the same copy as a restored ambiguous turn (`chaAmbiguousRestored`).
+final String _activeChatDeliveryUnconfirmedMessage = lookupStrings(
+  const Locale('es'),
+).chaAmbiguousRestored;
 
 const _activeChatDesktopFailureFallback =
     'No se pudo completar la respuesta. Inténtalo de nuevo.';
@@ -292,6 +308,12 @@ const _sessionNotOwnedReason = 'SESSION_NOT_OWNED';
 const _maxConcurrentSessionsReason = 'MAX_CONCURRENT_SESSIONS';
 const _sessionCoordinationUnavailableReason =
     'SESSION_COORDINATION_UNAVAILABLE';
+
+/// RT-37 (`methods_prompt.py:756-780`): the gateway runs a turn in this chat
+/// and the submit (an image, a rewind) cannot join its FIFO. «Nothing was
+/// sent»; any staged image was removed from the runtime.
+const _sessionOwnerBusyReason = 'SESSION_OWNER_BUSY';
+const _sessionBusyReason = 'session_busy';
 const _awaitingDurableTurnRecoveryKey = '_awaitingDurableTurnRecovery';
 
 /// Outcome of one durable transcript read during turn recovery.
@@ -308,19 +330,29 @@ enum _RecoveryTranscriptRead {
 
 const _legacyRecoveryPartialProjectionKey = '_legacyRecoveryPartialProjection';
 
+/// `prompt.submit` refused because the runtime id is no longer the live one:
+/// 4001 «session not found» (`session_registry.py:315-329`: «the client
+/// should session.resume the STORED id») and, M3, 4007 «session no longer
+/// live; retry resume» (`session_lifecycle.py:950-955`), both answered before
+/// the busy queue, the user row and the turn (`methods_prompt.py:897-922`).
+/// On the canonical wire 4001 is every refusal; only `not_found` is this one.
 bool _isRecoverablePromptSessionRejection(Object error) =>
     error is TuiGatewayRpcError &&
     error.method == 'prompt.submit' &&
-    error.code == 4001;
+    ((error.code == 4001 &&
+            (error.reason == null || error.reason == 'not_found')) ||
+        error.code == 4007);
 
 bool _isKnownPromptAdmissionRejection(Object error) =>
     error is TuiGatewayRpcError &&
     error.method == 'prompt.submit' &&
     (error.code == 4001 ||
+        error.code == 4007 ||
         (error.code == 4090 &&
             (error.reason == _sessionNotOwnedReason ||
                 error.reason == _maxConcurrentSessionsReason ||
-                error.reason == _sessionCoordinationUnavailableReason)));
+                error.reason == _sessionCoordinationUnavailableReason ||
+                error.reason == _sessionOwnerBusyReason)));
 
 @visibleForTesting
 bool activeChatPromptWasRejectedBeforeAcceptance(Object error) =>
@@ -384,26 +416,25 @@ bool activeChatPassiveActivityRequestStillCurrent({
 
 /// remote-live: whether a viewer that lost its socket while following
 /// another surface's turn rejoins the runtime after its recovery resume.
-/// Only a snapshot that still runs a turn, on a canonical connection (its
-/// session ledger admits every frame after the snapshot cut; a legacy replay
-/// socket withholds the frames of a rebound running runtime, so a rejoin
-/// there would cycle watchdog → loss → resume for the whole turn), and only
-/// for a chat that owns a runtime on load and has no ownership conflict.
+/// Only a snapshot that still runs a turn, and only for a chat that owns a
+/// runtime on load and has no ownership conflict. Legacy and canonical
+/// connections alike: Hermes 0.23.4 attaches the resuming socket alongside
+/// the others (tui_gateway/methods_session.py:766-783
+/// `_resume_reuse_live_locked` -> session_lifecycle.py:961-978
+/// `_rebind_live_transport`), so the turn's next frames reach it, and Desktop
+/// re-resumes the open chat on every reconnect whoever runs the turn
+/// (apps/desktop/src/app/session/hooks/use-route-resume.ts:200-205). A legacy
+/// viewer left detached showed a frozen partial for the rest of the turn.
 /// Note: `attachDesktopRuntimeOnLoad` is true for every chat in production,
 /// read-only connections included, so this does NOT keep read-only viewers
-/// from rejoining; only an ownership conflict does (comment-only fix, review
-/// #11: behaviour left as is in this protected file).
+/// from rejoining; only an ownership conflict does (review #11 note; the
+/// read-only case is unchanged).
 @visibleForTesting
 bool activeChatViewerRejoinsRunningForeignTurn({
   required bool snapshotRunning,
-  required bool canonicalSessions,
   required bool attachesRuntimeOnLoad,
   required bool ownershipConflict,
-}) =>
-    snapshotRunning &&
-    canonicalSessions &&
-    attachesRuntimeOnLoad &&
-    !ownershipConflict;
+}) => snapshotRunning && attachesRuntimeOnLoad && !ownershipConflict;
 
 enum DesktopPassiveActivityState { idle, busy, unknown }
 
@@ -501,34 +532,97 @@ DesktopPassiveActivityState activeChatPassiveRowsState(
   };
 }
 
+enum _PromptFailureCardKind {
+  busy('busy'),
+  notOwned('not_owned'),
+  limit('limit'),
+  coordination('coordination'),
+  sendFailed('send_failed');
+
+  const _PromptFailureCardKind(this.wire);
+  final String wire;
+}
+
+_PromptFailureCardKind _classifyPromptFailure(Object error) {
+  if (error is TuiGatewayRpcError && error.method == 'prompt.submit') {
+    final reason = error.reason;
+    switch (reason) {
+      case _sessionNotOwnedReason:
+        return _PromptFailureCardKind.notOwned;
+      case _maxConcurrentSessionsReason:
+        return _PromptFailureCardKind.limit;
+      case _sessionCoordinationUnavailableReason:
+        return _PromptFailureCardKind.coordination;
+    }
+    // 4009 "session busy" (with or without a structured reason) and the
+    // canonical authority's 4001 `session_busy` mean the server is still busy
+    // with this conversation (a closing turn after steer/interrupt, or a
+    // running /compress). Like Hermes Desktop, an inline busy error; the text
+    // stays in the composer.
+    if (error.code == 4009 || reason?.toLowerCase() == _sessionBusyReason) {
+      return _PromptFailureCardKind.busy;
+    }
+  }
+  return _PromptFailureCardKind.sendFailed;
+}
+
+String _sanitizePromptFailureReason(String? reason) {
+  if (reason == null) return 'none';
+  final normalized = reason
+      .replaceAll(RegExp(r'[\u0000-\u0020\u007f]+'), '_')
+      .trim();
+  if (normalized.isEmpty) return 'none';
+  const maxLength = 64;
+  return normalized.length <= maxLength
+      ? normalized
+      : normalized.substring(0, maxLength);
+}
+
 @visibleForTesting
 String activeChatPromptFailureUiMessage(
   Object error, {
   String languageCode = 'en',
 }) {
   final strings = lookupStrings(Locale(resolveNotificationLang(languageCode)));
-  // 4009 "session busy": the server is still busy with this conversation
-  // (typically a /compress started before a restart, which never locks the
-  // composer here). Like Hermes Desktop, an inline error; the text stays.
-  if (error is TuiGatewayRpcError &&
-      error.method == 'prompt.submit' &&
-      error.code == 4009 &&
-      error.reason == null) {
-    return strings.i18n131ChatBusy;
-  }
-  if (error is TuiGatewayRpcError && error.method == 'prompt.submit') {
-    return switch (error.reason) {
-      _sessionNotOwnedReason =>
-        strings.i18n131ChatNotOwned,
-      _maxConcurrentSessionsReason =>
-        strings.i18n131ChatLimit,
-      _sessionCoordinationUnavailableReason =>
-        strings.i18n131ChatCoordination,
-      _ =>
-        strings.i18n131ChatSendFailed,
-    };
-  }
-  return strings.i18n131ChatSendFailed;
+  return switch (_classifyPromptFailure(error)) {
+    _PromptFailureCardKind.busy => strings.i18n131ChatBusy,
+    _PromptFailureCardKind.notOwned => strings.i18n131ChatNotOwned,
+    _PromptFailureCardKind.limit => strings.i18n131ChatLimit,
+    _PromptFailureCardKind.coordination => strings.i18n131ChatCoordination,
+    _PromptFailureCardKind.sendFailed => strings.i18n131ChatSendFailed,
+  };
+}
+
+/// Diagnostic line emitted **only in debug builds** (`kDebugMode`) when
+/// `_startDesktopTurn` paints a prompt-failure error card via `_failRun`.
+/// Records only structured metadata (never message text or raw error bodies) so
+/// `adb logcat` shows the exact RPC method, code, `reason`, exception
+/// `runtimeType`, and whether the send came from steer or normal.
+@visibleForTesting
+String activeChatPromptFailureDiagnostic(
+  Object error, {
+  required bool steer,
+  bool queued = false,
+  bool submissionAttempted = false,
+}) {
+  final isRpc = error is TuiGatewayRpcError;
+  final method = isRpc ? error.method : 'none';
+  final code = isRpc && error.code != null ? '${error.code}' : 'none';
+  final reason = isRpc ? _sanitizePromptFailureReason(error.reason) : 'none';
+  final origin = isRpc ? error.origin.name : 'none';
+  final failureKind = isRpc ? (error.failureKind?.name ?? 'none') : 'none';
+  final card = _classifyPromptFailure(error).wire;
+  return '[active-chat] prompt_failure_card '
+      'mode=${steer ? 'steer' : 'normal'} '
+      'queued=$queued '
+      'submitted=$submissionAttempted '
+      'card=$card '
+      'method=$method '
+      'code=$code '
+      'reason=$reason '
+      'type=${error.runtimeType} '
+      'origin=$origin '
+      'failureKind=$failureKind';
 }
 
 /// Redacta únicamente el formato técnico que builds antiguas pudieron guardar
@@ -548,6 +642,9 @@ String activeChatStoredErrorUiMessage(String error, {String languageCode = 'en'}
       lower.contains('clientexception with socketexception') ||
       lower.contains('websocket closed')) {
     return strings.i18n131ChatStoredDisconnected;
+  }
+  if (normalized == _activeChatDeliveryUnconfirmedMessage) {
+    return strings.chaAmbiguousRestored;
   }
   // Local canned messages from older transcripts use the current UI locale.
   final localCopy = switch (normalized) {
@@ -808,6 +905,12 @@ Map<String, dynamic>? normalizeTranscriptMessageForDisplay(
     normalized['display_metadata'] = metadata;
   }
 
+  if (role == 'user' &&
+      DesktopSessionReconciler.isQueuedPromptPlaceholderMetadata(
+        message['display_metadata'],
+      )) {
+    normalized[queuedPromptPlaceholderKey] = true;
+  }
   final generatedImages = _generatedImageMetadataOf(message);
   if (generatedImages.isNotEmpty) {
     normalized[_generatedImagesMetadataKey] = generatedImages;
@@ -833,6 +936,8 @@ Map<String, dynamic>? normalizeTranscriptMessageForDisplay(
       '_desktopInterim',
       '_desktopInterimPublic',
       '_desktopAcceptedQueued',
+      desktopQueuedFromSnapshotKey,
+      queuedPromptPlaceholderKey,
       _awaitingDurableTurnRecoveryKey,
       responseGroupStartKey,
       'partial',
@@ -4070,10 +4175,17 @@ class _SteerRecord {
     this.projection, {
     this.clientTurnId,
     this.existingEchoes = const [],
+    this.sentAfterRowId,
   });
   final SteerProjection projection;
   final String? clientTurnId;
   final List<TranscriptMessageIdentity> existingEchoes;
+
+  /// Newest stored row id on screen when the correction was sent. Hermes
+  /// numbers rows in order, so a stored row above it was written after the
+  /// send: a turn the phone never saw (one the server started, such as a
+  /// wake line) may lie between the remembered prompt and the echo.
+  final int? sentAfterRowId;
   int get anchorUserOrdinal => projection.anchorUserOrdinal;
   String? get anchorUserContent => projection.anchorUserContent;
   String get content => projection.content;
@@ -4099,6 +4211,19 @@ typedef StoredSessionMessageLoader =
       String sessionId,
       String profile,
     );
+
+/// A recovery transcript read together with the proof it carries.
+///
+/// [complete] is true only when the read positively covered the whole stored
+/// history: every page was fully parsed, the pagination metadata was valid
+/// and continuous, the oldest page was reached, and the newest page did not
+/// move while the pages were being read. A partial or unstable read still
+/// yields the rows it managed to read, but it can never prove that a prompt is
+/// absent: callers must treat that absence as unknown, not as a failed send.
+typedef RecoveryTranscriptReadResult = ({
+  List<Map<String, dynamic>> messages,
+  bool complete,
+});
 
 typedef _CompressionProjectionAuthority = ({
   bool disposed,
@@ -5045,6 +5170,54 @@ class ActiveChat with WidgetsBindingObserver {
         gateway.messageReactionsAvailable;
   }
 
+  /// Turns the canonical authority lost across a restart of its owner (M1):
+  /// they hold the server queue until acknowledged. Empty off the canonical
+  /// wire.
+  List<CanonicalLostTurn> get lostTurns {
+    final gateway = _desktopGateway as Object?;
+    final id = _desktopStoredSessionId ?? _desktopRuntimeSessionId;
+    if (gateway is! HermesLostTurnGateway ||
+        id == null ||
+        _desktopRuntimeSessionId == null) {
+      return const <CanonicalLostTurn>[];
+    }
+    return gateway.lostTurnsFor(id);
+  }
+
+  /// Whether this chat may acknowledge a lost turn: it writes, and it
+  /// releases the queued turns behind it (review 3 F1-2).
+  bool get canDiscardLostTurns => !connection.readOnly;
+
+  /// Acknowledges one lost turn (`prompt.resolve_unknown`) so the queued
+  /// turns behind it run. Never resends its text. Throws when the authority
+  /// refused (the card is re-read; the person may try again), and on a
+  /// read-only connection, which never sends it.
+  Future<void> discardLostTurn(String admissionId) async {
+    if (!canDiscardLostTurns) {
+      throw const TuiGatewayRpcError(
+        'prompt.resolve_unknown',
+        'Lost turns cannot be discarded in read-only mode',
+        code: 403,
+      );
+    }
+    final gateway = _desktopGateway as Object?;
+    final id = _desktopStoredSessionId ?? _desktopRuntimeSessionId;
+    if (gateway is! HermesLostTurnGateway ||
+        id == null ||
+        _desktopRuntimeSessionId == null) {
+      throw const TuiGatewayRpcError(
+        'prompt.resolve_unknown',
+        'Lost turns are unavailable on this connection',
+        code: -32601,
+      );
+    }
+    try {
+      await gateway.discardLostTurn(id, admissionId);
+    } finally {
+      if (!_disposed) _emit(ActiveChatEvent.queueChanged);
+    }
+  }
+
   bool _reactionProbeRunning = false;
 
   /// Asks the gateway whether the server takes reactions (a probe that writes
@@ -5245,6 +5418,7 @@ class ActiveChat with WidgetsBindingObserver {
   bool? _turnIdempotencySupported;
   bool _turnIdempotencyInvalid = false;
   StreamSubscription<TuiGatewayEvent>? _desktopEventSubscription;
+  StreamSubscription<String>? _replayGapSubscription;
   int? _desktopTerminalSequence;
   int? _desktopTerminalTransportGeneration;
   Object? _desktopTerminalProducerChannel;
@@ -5310,7 +5484,7 @@ class ActiveChat with WidgetsBindingObserver {
   /// the turn epoch plus the number of resume snapshots this recovery has
   /// received, so a read that predates a snapshot never answers a consumer
   /// that judges that snapshot. Failures are never kept.
-  ({String key, DateTime at, Future<List<Map<String, dynamic>>> read})?
+  ({String key, DateTime at, Future<RecoveryTranscriptReadResult> read})?
   _sharedRecoveryRead;
   int _recoverySnapshotSeq = 0;
   int _recoveryLoopsActive = 0;
@@ -5335,14 +5509,15 @@ class ActiveChat with WidgetsBindingObserver {
   Future<List<Map<String, dynamic>>> loadRecoveryTranscriptSharedForTesting(
     String storedId,
     String profile,
-  ) => _loadRecoveryTranscriptShared(storedId, profile);
+  ) async =>
+      (await _loadRecoveryTranscriptShared(storedId, profile)).messages;
 
   void _markRecoveryConverged() {
     _recoveryConvergedRun = _recoveryRuns;
     _recoveryConvergedAt = DateTime.now();
   }
 
-  Future<List<Map<String, dynamic>>> _loadRecoveryTranscriptShared(
+  Future<RecoveryTranscriptReadResult> _loadRecoveryTranscriptShared(
     String storedId,
     String profile,
   ) async {
@@ -5352,7 +5527,11 @@ class ActiveChat with WidgetsBindingObserver {
     if (shared != null &&
         shared.key == key &&
         DateTime.now().difference(shared.at) < _recoveryReadReuse) {
-      return List<Map<String, dynamic>>.of(await shared.read);
+      final read = await shared.read;
+      return (
+        messages: List<Map<String, dynamic>>.of(read.messages),
+        complete: read.complete,
+      );
     }
     final read = _loadRecoveryTranscript(storedId, profile);
     final entry = (key: key, at: DateTime.now(), read: read);
@@ -5365,7 +5544,11 @@ class ActiveChat with WidgetsBindingObserver {
         },
       ),
     );
-    return List<Map<String, dynamic>>.of(await read);
+    final result = await read;
+    return (
+      messages: List<Map<String, dynamic>>.of(result.messages),
+      complete: result.complete,
+    );
   }
 
   int _resumeReconcileReservations = 0;
@@ -5479,7 +5662,42 @@ class ActiveChat with WidgetsBindingObserver {
   int _settledApprovalsTurnEpoch = 0;
   final Map<InteractivePromptKey, Future<DesktopPromptResponse>> _batchLocks =
       {};
-  SubagentActivityState? _subagentActivities;
+  SubagentActivityState? _subagentActivitiesValue;
+  SubagentActivityState? get _subagentActivities => _subagentActivitiesValue;
+  set _subagentActivities(SubagentActivityState? value) {
+    _subagentActivitiesValue = value;
+    if (value != null) _sealSubagentTurns(value.activities);
+  }
+
+  /// The turn ([_turnEpoch]) each child was first seen in, by its durable
+  /// identity (owner's v30: the work pill counts the agents of the chat's
+  /// turn). The roster is per session — every scope's epoch is 0 — so the
+  /// turn is sealed here once and never moved: a reconnect, a roster read or
+  /// a new runtime keeps it. Per ActiveChat instance, as [turnRevision]:
+  /// when an idle chat is released and reopened (or the app restarts),
+  /// children hydrated before its first turn take the current count.
+  final Map<String, int> _subagentTurns = <String, int>{};
+
+  static String _subagentTurnKey(SubagentActivity activity) =>
+      activity.subagentId != null
+      ? 's:${activity.subagentId}'
+      : activity.delegationId != null
+      ? 'd:${activity.delegationId}'
+      : 'k:${activity.key.identityKind.name}:${activity.key.stableId}';
+
+  void _sealSubagentTurns(Iterable<SubagentActivity> activities) {
+    for (final activity in activities) {
+      _subagentTurns.putIfAbsent(
+        _subagentTurnKey(activity),
+        () => _turnEpoch,
+      );
+    }
+  }
+
+  /// The turn [activity] was first seen in ([turnRevision]'s count); null
+  /// when this chat never saw it.
+  int? subagentTurnOf(SubagentActivity activity) =>
+      _subagentTurns[_subagentTurnKey(activity)];
   // Set once a fully fenced `subagent.list` for the current runtime has been
   // applied. Only such a response proves what is still live: a delegation
   // started with `background` outlives the turn that spawned it, so a turn
@@ -5503,7 +5721,13 @@ class ActiveChat with WidgetsBindingObserver {
   _SubagentPresentationState _subagentPresentationState =
       _SubagentPresentationState.unowned;
   List<SubagentActivity> _subagentPublicActivities = const [];
-  List<SubagentActivity> _conversationSubagents = const [];
+  List<SubagentActivity> _conversationSubagentsValue = const [];
+  List<SubagentActivity> get _conversationSubagents =>
+      _conversationSubagentsValue;
+  set _conversationSubagents(List<SubagentActivity> value) {
+    _conversationSubagentsValue = value;
+    _sealSubagentTurns(value);
+  }
   bool _subagentHydrationUnconfirmed = false;
   Future<void>? _subagentHistoryRepairFlight;
   final Set<({String runtime, SubagentActivityKey key})>
@@ -6064,6 +6288,9 @@ class ActiveChat with WidgetsBindingObserver {
   void _releaseResumeReconciliation() {
     if (_resumeReconcileReservations > 0) _resumeReconcileReservations -= 1;
     _notifyResumeReconciliationSettled();
+    if (_desktopAutomaticReattach == null && !resumeReconciliationInFlight) {
+      _drainQueueAfterReturnReattach();
+    }
   }
 
   /// the owner (APK 9708): while a resume reconciliation is in flight the open
@@ -6179,23 +6406,19 @@ class ActiveChat with WidgetsBindingObserver {
       !isStreaming &&
       _passiveRemoteActivityState == DesktopPassiveActivityState.busy;
 
+  /// A loop or heartbeat that runs, and is not resting (paused, idle): the
+  /// same «ended» as the counts (a loop the server left «done» included).
+  static bool _scheduleHoldsWork(String status) =>
+      sessionScheduleRuns(status) &&
+      !const {'paused', 'idle'}.contains(status.trim().toLowerCase());
+
   bool get canStopSessionWork {
     final schedules = sessionActivity.schedules;
     return isStreaming ||
         remoteSurfaceOwnsLiveTurn ||
         safeActiveSubagentCount > 0 ||
         _backgroundProcesses.isNotEmpty ||
-        schedules.any(
-          (schedule) => !const {
-            'paused',
-            'stopped',
-            'completed',
-            'failed',
-            'cancelled',
-            'idle',
-            'cleared',
-          }.contains(schedule.status.trim().toLowerCase()),
-        );
+        schedules.any((schedule) => _scheduleHoldsWork(schedule.status));
   }
 
   /// The parent turn ended (or none runs) and the only live work left is
@@ -6208,15 +6431,7 @@ class ActiveChat with WidgetsBindingObserver {
       !remoteSurfaceOwnsLiveTurn &&
       _backgroundProcesses.isEmpty &&
       !sessionActivity.schedules.any(
-        (schedule) => !const {
-          'paused',
-          'stopped',
-          'completed',
-          'failed',
-          'cancelled',
-          'idle',
-          'cleared',
-        }.contains(schedule.status.trim().toLowerCase()),
+        (schedule) => _scheduleHoldsWork(schedule.status),
       );
 
   bool get gatewayConnected =>
@@ -6593,6 +6808,7 @@ class ActiveChat with WidgetsBindingObserver {
       // :797-860), whether or not a runtime is bound.
       if (activityState == DesktopPassiveActivityState.idle) {
         _queueHeldForBusySessionEpoch = null;
+        _releaseOwnerTurnWait();
       }
       if (activityState == DesktopPassiveActivityState.idle &&
           !_queueDrainSuspended &&
@@ -6950,6 +7166,10 @@ class ActiveChat with WidgetsBindingObserver {
   bool _agentTasksInterrupted = false;
   bool _sessionControlStale = false;
   int _sessionControlAbsenceStreak = 0;
+
+  /// Bumped by every control action: a read sent before it may answer
+  /// after it and must not bring back what the action changed.
+  int _sessionControlActionGeneration = 0;
   Future<void>? _sessionControlRefreshFlight;
   bool _sessionControlRefreshQueued = false;
   SessionGoalSnapshot? get goal => _goal;
@@ -7235,8 +7455,14 @@ class ActiveChat with WidgetsBindingObserver {
     }());
   }
 
-  Future<void> _hydrateSessionControl(String runtimeSessionId) async {
-    if (!_usingDesktopGateway) return;
+  /// True when the read was applied: answered, for this runtime, and not
+  /// overtaken by a control action.
+  Future<bool> _hydrateSessionControl(
+    String runtimeSessionId, {
+    bool authoritative = false,
+  }) async {
+    if (!_usingDesktopGateway) return false;
+    final generation = _sessionControlActionGeneration;
     try {
       final gateway = _desktopGateway;
       final snapshot = gateway is HermesDesktopSessionControlGateway
@@ -7251,15 +7477,25 @@ class ActiveChat with WidgetsBindingObserver {
               revision: '',
               updatedAt: null,
             );
-      if (_disposed || _desktopRuntimeSessionId != runtimeSessionId) return;
-      _applySessionControl(snapshot, authoritativePush: false);
+      if (_disposed || _desktopRuntimeSessionId != runtimeSessionId) {
+        return false;
+      }
+      // Sent before a control action and answered after it: stale.
+      if (generation != _sessionControlActionGeneration) return false;
+      _applySessionControl(snapshot, authoritativePush: authoritative);
+      return true;
     } catch (_) {
-      if (_disposed || _desktopRuntimeSessionId != runtimeSessionId) return;
+      if (_disposed || _desktopRuntimeSessionId != runtimeSessionId) {
+        return false;
+      }
+      // A read the action overtook says nothing of what is now.
+      if (generation != _sessionControlActionGeneration) return false;
       _adaptiveSnapshotFailureRevision += 1;
       if (_hasSessionControl && !_sessionControlStale) {
         _sessionControlStale = true;
         _emit(ActiveChatEvent.goalUpdated);
       }
+      return false;
     }
   }
 
@@ -7288,19 +7524,93 @@ class ActiveChat with WidgetsBindingObserver {
   /// live state updates from the next `session.control.update` push, not
   /// optimistically here — Console shows what the server confirms, not what
   /// it hopes happened.
+  ///
+  /// Whatever happens to the call, the state is read again from the server
+  /// at once, and that read is authoritative: a goal the server cleared
+  /// goes now, not after a second empty read; one that did not clear stays.
   Future<void> sendGoalAction(String action) async {
     final runtimeId = _desktopRuntimeSessionId;
     if (runtimeId == null) return;
     final gateway = _desktopGateway;
-    if (gateway is HermesDesktopSessionControlGateway) {
-      await (gateway as HermesDesktopSessionControlGateway)
-          .sendSessionControlAction(runtimeId, action);
-      return;
+    _sessionControlActionGeneration += 1;
+    try {
+      if (gateway is HermesDesktopSessionControlGateway) {
+        await (gateway as HermesDesktopSessionControlGateway)
+            .sendSessionControlAction(runtimeId, action);
+        return;
+      }
+      await desktopControlGateway?.sendGoalAction(runtimeId, action);
+    } finally {
+      await _hydrateSessionControl(runtimeId, authoritative: true);
     }
-    await desktopControlGateway?.sendGoalAction(runtimeId, action);
   }
 
-  Future<void> sendSessionControlAction(String action) async {
+  /// «Limpiar» of a goal that ended, from a row painted a moment ago: the
+  /// server is read first, and only a goal it still has as ended is
+  /// cleared. One that started again (or went) is left alone; the read
+  /// already shows it as it is. True when `goal.clear` was sent.
+  Future<bool> clearEndedGoal() async {
+    final runtimeId = _desktopRuntimeSessionId;
+    if (runtimeId == null) return false;
+    _sessionControlActionGeneration += 1;
+    // Only what this read confirmed is cleared: a failed or overtaken read
+    // leaves the goal alone (the row stays as the server had it).
+    final read = await _hydrateSessionControl(runtimeId, authoritative: true);
+    final goal = _goal;
+    if (!read || _disposed || goal == null || !sessionGoalEnded(goal.status)) {
+      return false;
+    }
+    await sendGoalAction('goal.clear');
+    return true;
+  }
+
+  /// ✕ of the subgoal at 1-based [index], painted as [text] a moment ago:
+  /// the server is read first and the subgoal is removed only if the one at
+  /// [index] is still [text]. False when nothing was removed (the list
+  /// changed, or could not be read); the read already shows it as it is.
+  Future<bool> removeSubgoal(int index, String text) async {
+    final runtimeId = _desktopRuntimeSessionId;
+    if (runtimeId == null) return false;
+    _sessionControlActionGeneration += 1;
+    final read = await _hydrateSessionControl(runtimeId, authoritative: true);
+    final subgoals = _goal?.subgoals ?? const <String>[];
+    if (!read ||
+        _disposed ||
+        index < 1 ||
+        index > subgoals.length ||
+        subgoals[index - 1] != text) {
+      return false;
+    }
+    await sendSessionControlAction('subgoal.remove', args: {'index': index});
+    return true;
+  }
+
+  /// Whether the last stop reached a turn that was live. When it did not,
+  /// no cancel advanced [turnRevision] and [cancelledAtTurnRevision] is not
+  /// this stop's.
+  bool get lastStopAffectedLiveTurn => _lastStopAffectedLiveTurn;
+
+  /// «Limpiar» of a loop or heartbeat that ended, from a row painted a
+  /// moment ago: as [clearEndedGoal], the server is read first and only one
+  /// it still has as ended is cleared (`loop.stop`, `heartbeat.clear`).
+  Future<bool> clearEndedSchedule(SessionActivityScheduleKind kind) async {
+    final runtimeId = _desktopRuntimeSessionId;
+    if (runtimeId == null) return false;
+    _sessionControlActionGeneration += 1;
+    final read = await _hydrateSessionControl(runtimeId, authoritative: true);
+    final loop = kind == SessionActivityScheduleKind.loop;
+    final status = loop ? _loop?.status : _heartbeat?.status;
+    if (!read || _disposed || status == null || !sessionScheduleEnded(status)) {
+      return false;
+    }
+    await sendSessionControlAction(loop ? 'loop.stop' : 'heartbeat.clear');
+    return true;
+  }
+
+  Future<void> sendSessionControlAction(
+    String action, {
+    Map<String, Object?>? args,
+  }) async {
     final runtimeId = _desktopRuntimeSessionId;
     if (runtimeId == null) {
       throw const TuiGatewayRpcError(
@@ -7317,9 +7627,15 @@ class ActiveChat with WidgetsBindingObserver {
         code: -32601,
       );
     }
-    await (gateway as HermesDesktopSessionControlGateway)
-        .sendSessionControlAction(runtimeId, action);
-    _requestPostControlRepair();
+    _sessionControlActionGeneration += 1;
+    try {
+      await (gateway as HermesDesktopSessionControlGateway)
+          .sendSessionControlAction(runtimeId, action, args: args);
+    } finally {
+      // Read again whatever happened: the row shows what the server says.
+      await _hydrateSessionControl(runtimeId, authoritative: true);
+      _requestPostControlRepair();
+    }
   }
 
   Future<void> stopBackgroundProcess(String processId) async {
@@ -7339,12 +7655,18 @@ class ActiveChat with WidgetsBindingObserver {
         code: -32601,
       );
     }
-    await (gateway as HermesDesktopControlGateway).killBackgroundProcess(
-      runtimeId,
-      processId,
-    );
-    await refreshBackgroundProcesses();
-    _requestPostControlRepair();
+    try {
+      await (gateway as HermesDesktopControlGateway).killBackgroundProcess(
+        runtimeId,
+        processId,
+      );
+    } finally {
+      // Asked to stop: the server's list decides at once. One that already
+      // exited (the kill fails) goes with the first read that misses it.
+      _backgroundProcessAbsenceStreaks[processId] = 1;
+      await refreshBackgroundProcesses();
+      _requestPostControlRepair();
+    }
   }
 
   /// Stops every background process of the live runtime (`process.stop`).
@@ -9004,6 +9326,8 @@ class ActiveChat with WidgetsBindingObserver {
       DesktopPassiveActivityState.unknown;
   bool _desktopQueueAuthorityCheckInFlight = false;
   bool _queueDrainAfterAuthorityCheck = false;
+  bool _queueDrainAfterReturnReattach = false;
+  bool _returnBindPending = false;
   bool _desktopTerminalRequiresLifecycleEvidence = false;
   int _passiveRemoteActivityRequestGeneration = 0;
   final TranscriptPublicationCoordinator _transcriptPublication =
@@ -9023,6 +9347,8 @@ class ActiveChat with WidgetsBindingObserver {
   List<Object?>? _publicMessagesFingerprint;
   int _publicMessagesPrivacyGeneration = -1;
   bool? _publicMessagesStreaming;
+  bool? _publicMessagesHeldReplies;
+  bool? _publicMessagesBotChatRules;
 
   List<Object?> _publicMessagesFingerprintOf(List<Map<String, dynamic>> rows) {
     // Solo primer nivel: identidad de fila, claves y valores por identidad
@@ -9051,6 +9377,7 @@ class ActiveChat with WidgetsBindingObserver {
     if (previous == null ||
         _publicMessagesSnapshot == null ||
         _publicMessagesStreaming != streaming ||
+        _publicMessagesBotChatRules != _botChatSilenceRules ||
         _publicMessagesPrivacyGeneration != _transcriptPublication.generation) {
       return false;
     }
@@ -9086,6 +9413,8 @@ class ActiveChat with WidgetsBindingObserver {
         shapes == null ||
         _publicMessagesSnapshot == null ||
         _publicMessagesStreaming != true ||
+        _publicMessagesHeldReplies != MotionPrefs.shared.holdReplies ||
+        _publicMessagesBotChatRules != _botChatSilenceRules ||
         _publicMessagesPrivacyGeneration != _transcriptPublication.generation ||
         rows.length != _messages.length) {
       return false;
@@ -9119,10 +9448,38 @@ class ActiveChat with WidgetsBindingObserver {
   /// Parity tests compare [messages] with it after each event.
   @visibleForTesting
   List<Map<String, dynamic>> uncachedPublicMessagesForTesting() =>
-      _projectTranscriptForDisplay(
-        _applyDurablePrivateTranscriptVetoes(_messages),
-        retainEmptyAssistant: isStreaming,
+      _presentReplies(
+        _projectTranscriptForDisplay(
+          _applyDurablePrivateTranscriptVetoes(_messages),
+          retainEmptyAssistant: isStreaming,
+        ),
+        isStreaming,
       );
+
+  final ReplyDisplayProjector _replyDisplay = ReplyDisplayProjector();
+
+  /// Review 3 F1-1: the server's full silence rules belong to Bot Chat only
+  /// (`prompt_turn.py` `_is_bot_mode_session`); any other chat, rooms
+  /// included, hides only the exact markers.
+  bool get _botChatSilenceRules =>
+      notificationSurface == NotificationChatSurface.bot;
+
+  List<Map<String, dynamic>> _presentReplies(
+    List<Map<String, dynamic>> rows,
+    bool streaming,
+  ) => _replyDisplay.project(
+    rows,
+    streaming: streaming,
+    holdLive: MotionPrefs.shared.holdReplies,
+    botChat: _botChatSilenceRules,
+    bodyKeys: const [
+      'reasoning',
+      'tool_calls',
+      'display_kind',
+      assistantActivityTraceKey,
+      _generatedImagesMetadataKey,
+    ],
+  );
 
   /// Sanitized read-only presentation snapshot. No reconciliation-only key is
   /// observable through the production ActiveChat API. Stable internal rows
@@ -9142,10 +9499,13 @@ class ActiveChat with WidgetsBindingObserver {
         ? null
         : _publicMessagesFingerprintOf(_messages);
     final displaySources = _applyDurablePrivateTranscriptVetoes(_messages);
-    final projected = _projectTranscriptForDisplay(
-      displaySources,
-      retainEmptyAssistant: streaming,
-      retainedBySource: _publicMessageByInternalIdentity,
+    final projected = _presentReplies(
+      _projectTranscriptForDisplay(
+        displaySources,
+        retainEmptyAssistant: streaming,
+        retainedBySource: _publicMessageByInternalIdentity,
+      ),
+      streaming,
     );
     _publicMessagesFingerprint = fingerprint;
     if (streaming) {
@@ -9156,6 +9516,8 @@ class ActiveChat with WidgetsBindingObserver {
     }
     _publicMessagesPrivacyGeneration = _transcriptPublication.generation;
     _publicMessagesStreaming = streaming;
+    _publicMessagesHeldReplies = MotionPrefs.shared.holdReplies;
+    _publicMessagesBotChatRules = _botChatSilenceRules;
     final previous = _publicMessagesSnapshot;
     final previousSources = _publicMessagesSources;
     if (previous != null &&
@@ -9687,6 +10049,15 @@ class ActiveChat with WidgetsBindingObserver {
   Timer? _queuedTransportWaitTimer;
   int _queuedTransportWaitAttempt = 0;
   static const Duration _queuedTransportWaitCap = Duration(seconds: 15);
+  // RT-37: the gateway runs a turn in this chat (a work thread coming back)
+  // and refused the queued head with SESSION_OWNER_BUSY. That turn lasts far
+  // longer than the retry ladder, and the refusal says nothing about the
+  // entry, so it is no attempt: the queue waits for that turn to end, asking
+  // `session.active_list` at the same bounded pace as the transport wait.
+  bool _queuedSubmitRefusedForOwnerTurn = false;
+  bool _queueWaitsForOwnerTurn = false;
+  Timer? _ownerTurnWaitTimer;
+  int _ownerTurnWaitAttempt = 0;
   String? _desktopAcceptedQueuedPrompt;
   String? _desktopAcceptedQueuedClientTurnId;
 
@@ -9808,6 +10179,12 @@ class ActiveChat with WidgetsBindingObserver {
   /// del composer. Reanudar la pausa no puede adelantarlo.
   bool _restoredQueueAwaitsComposerTurn = false;
 
+  /// Identidades de envíos originados desde steer/interrumpir (redirección
+  /// rechazada o `sendQueuedNow` con interrupción), usadas solo para el log de
+  /// depuración si la tarjeta de fallo acaba pintándose.
+  final Set<String> _steerOriginTurnIds = <String>{};
+  bool _pendingSteerFallbackEnqueue = false;
+
   /// Turnos preparados admitidos en la cola por ESTE proceso. Una cola
   /// restaurada con turnos ajenos a él viene de una ejecución anterior y vuelve
   /// en pausa: el usuario decide si sigue enviándola.
@@ -9926,6 +10303,17 @@ class ActiveChat with WidgetsBindingObserver {
   /// Process-local turn revision for presentation observations. It survives
   /// screen reattachment; it is not a durable message or gateway identity.
   int get turnRevision => _turnEpoch;
+
+  /// [turnRevision] right after the last cancel: a later revision means a
+  /// turn began after that stop.
+  int? get cancelledAtTurnRevision => _cancelledAtTurnRevision;
+  int? _cancelledAtTurnRevision;
+
+  /// The [turnRevision] of the last turn that started: a send, a turn seen
+  /// from elsewhere, a redirected queued turn. A Stop moves [turnRevision]
+  /// too but starts nothing (owner's v30: the work pill's «latest turn»).
+  int get lastStartedTurn => _lastStartedTurn;
+  int _lastStartedTurn = 0;
   int? _turnSubmittedAtMs;
   Completer<void> _turnEpochInvalidated = Completer<void>();
   int _transcriptRevision = 0;
@@ -10137,6 +10525,16 @@ class ActiveChat with WidgetsBindingObserver {
   Completer<void> _detachedIdleParked = Completer<void>();
   Completer<void> _desktopRecoveryWake = Completer<void>();
   _TerminalCommitGate _terminalCommitGate = _TerminalCommitGate(0);
+  ReplyNoticeTurn _noticeTurn = ReplyNoticeTurn();
+
+  ReplyNoticeTurn get _currentNoticeTurn {
+    final gateway = _desktopGateway;
+    if (gateway is TuiGatewayClient && gateway.usesCanonicalSessions) {
+      _noticeTurn.canonical = true;
+    }
+    return _noticeTurn;
+  }
+
   // Por defecto conserva la cadencia histórica que consumen modo voz y tareas
   // sin pantalla. ChatScreen activa el modo fluido o inmediato explícitamente.
   bool _fluidStreaming = false;
@@ -10740,22 +11138,33 @@ class ActiveChat with WidgetsBindingObserver {
       }
       _backgroundTransportTimer ??=
           Timer(chatTransportBackgroundGrace, parkAfterGrace);
-    } else if (lifecycle == AppLifecycleState.resumed &&
-        !_transportForeground) {
-      _transportForeground = true;
-      _backgroundLostRuntime = null;
-      _stopFollowingKeepAliveHold();
-      _backgroundTransportTimer?.cancel();
-      _backgroundTransportTimer = null;
-      final gateway = _desktopGateway;
-      if (gateway is TuiGatewayClient) gateway.setBackgroundParked(false);
-      // Keep the old cancellation signal completed until its flights settle.
-      if (_resumeTransportPending) {
+    } else if (lifecycle == AppLifecycleState.resumed) {
+      _unparkForForegroundResume(scheduleReconcile: true);
+    }
+  }
+
+  /// Unparks foreground transport state on resume. When invoked centrally from
+  /// [ActiveChatService.prepareForegroundResume] (CHAT-01), [scheduleReconcile]
+  /// is `false` so [ActiveChatService.reconcileAfterResume] drives the
+  /// prioritized, staggered queue instead of firing every chat in parallel.
+  void _unparkForForegroundResume({required bool scheduleReconcile}) {
+    if (_disposed || _transportForeground) return;
+    _transportForeground = true;
+    _backgroundLostRuntime = null;
+    _stopFollowingKeepAliveHold();
+    _backgroundTransportTimer?.cancel();
+    _backgroundTransportTimer = null;
+    final gateway = _desktopGateway;
+    if (gateway is TuiGatewayClient) gateway.setBackgroundParked(false);
+    // Keep the old cancellation signal completed until its flights settle.
+    if (_resumeTransportPending) {
+      _returnBindPending = true;
+      if (scheduleReconcile) {
         unawaited(reconcileAfterResume().catchError((Object _) => false));
-      } else {
-        _transportBackgrounded = Completer<void>();
-        if (isStreaming) _armActivityWatchdog();
       }
+    } else {
+      _transportBackgrounded = Completer<void>();
+      if (isStreaming) _armActivityWatchdog();
     }
   }
 
@@ -11406,6 +11815,26 @@ class ActiveChat with WidgetsBindingObserver {
       ? ((_messages.first['content'] as String?) ?? '')
       : '';
 
+  /// [assistantContent] as a finished reply is delivered (notification, read
+  /// aloud): empty for a silent one. A failed or cut reply stays as written.
+  String get deliveredAssistantContent {
+    final content = assistantContent;
+    return content.isEmpty || isUnfinishedReply(_messages.first)
+        ? content
+        : completedVisibleReply(content, botChat: _botChatSilenceRules);
+  }
+
+  /// [assistantContent] as the chat paints it right now.
+  String get visibleAssistantContent {
+    if (!isStreaming) return deliveredAssistantContent;
+    final content = assistantContent;
+    return content.isNotEmpty &&
+            MotionPrefs.shared.holdReplies &&
+            isHeldReply(_messages.first)
+        ? ''
+        : streamingVisibleReply(content, botChat: _botChatSilenceRules);
+  }
+
   /// Removes the newest local failed-turn projection without exposing its
   /// private pairing token through [messages].
   bool removeLatestFailedPromptProjection(
@@ -11438,7 +11867,12 @@ class ActiveChat with WidgetsBindingObserver {
   ///
   /// A diferencia de [assistantContent], conserva intermedios ya sellados y no
   /// deriva nada de trace/tools/logs. No modifica el transcript ni su render.
-  String get assistantNarrationContent => _assistantNarration.content;
+  String get assistantNarrationContent {
+    final content = _assistantNarration.content;
+    return isStreaming
+        ? streamingVisibleReply(content, botChat: _botChatSilenceRules)
+        : completedVisibleReply(content, botChat: _botChatSilenceRules);
+  }
 
   /// [assistantNarrationContent] ends at a sealed bubble: its last sentence
   /// may be spoken now, without waiting for punctuation or the final.
@@ -13709,6 +14143,7 @@ class ActiveChat with WidgetsBindingObserver {
     bool allowNativeHistory = true,
     Future<SessionMessagesPage>? prefetchedRestTail,
     bool extendRestPageToOverlap = false,
+    bool compactedDisplayLookahead = true,
   }) async {
     final injected = _storedMessageLoader;
     if (injected != null) {
@@ -13801,6 +14236,7 @@ class ActiveChat with WidgetsBindingObserver {
           limit: limit ?? _transcriptPageSize,
           offset: offset,
           readContext: readContext,
+          compactedDisplayLookahead: compactedDisplayLookahead,
         );
     if (!extendRestPageToOverlap) return restPage;
     return _extendRestPageToOverlap(
@@ -14009,6 +14445,7 @@ class ActiveChat with WidgetsBindingObserver {
     required int limit,
     required int offset,
     bool olderDisplayPage = false,
+    bool compactedDisplayLookahead = true,
   }) async {
     final owner = profile.trim();
     final requireCurrent = _captureProfileTranscriptRead();
@@ -14040,7 +14477,9 @@ class ActiveChat with WidgetsBindingObserver {
           offset: offset,
         );
         requireCurrent();
-        return _withCompactedDisplayLookahead(page);
+        return compactedDisplayLookahead
+            ? _withCompactedDisplayLookahead(page)
+            : page;
       } on Object catch (error) {
         requireCurrent();
         if (!profileRoutes(owner) ||
@@ -14210,6 +14649,7 @@ class ActiveChat with WidgetsBindingObserver {
     required int limit,
     required int offset,
     _SessionMessagesPageReadContext? readContext,
+    bool compactedDisplayLookahead = true,
   }) {
     // A resume-progress event can schedule hydration before the cold-open
     // prefetch returns. Only those opening readers may join that prefetch;
@@ -14234,6 +14674,7 @@ class ActiveChat with WidgetsBindingObserver {
         offset: offset,
         olderDisplayPage:
             readContext?.consumer == _SessionMessagesPageConsumer.loadEarlier,
+        compactedDisplayLookahead: compactedDisplayLookahead,
       );
     }
     final key = _StoredMessagesRestRequestKey(
@@ -17285,11 +17726,22 @@ class ActiveChat with WidgetsBindingObserver {
             ? remembered
             : null;
         if (projection.existingEchoes.any(durable.identity.matches)) continue;
+        // Fold 14071: a plain echo stored after the send answers this
+        // correction even when the turn before it is one the phone never
+        // saw (started by the server): the remembered prompt is then an
+        // older one and can never equal that turn's prompt.
+        final sentAfter = projection.sentAfterRowId;
+        final echoRowId = durable.identity.rowId;
+        final storedAfterSend =
+            sentAfter != null && echoRowId != null && echoRowId > sentAfter;
         if (durable.turnOrdinal < projection.anchorUserOrdinal ||
             durable.content != projection.content ||
-            (anchorContent != null && anchorContent != durable.turnContent) ||
-            (durable.plain &&
-                (remembered == null || remembered != durable.turnContent))) {
+            (!storedAfterSend &&
+                ((anchorContent != null &&
+                        anchorContent != durable.turnContent) ||
+                    (durable.plain &&
+                        (remembered == null ||
+                            remembered != durable.turnContent))))) {
           continue;
         }
         if (chosen < 0 ||
@@ -17333,6 +17785,56 @@ class ActiveChat with WidgetsBindingObserver {
       ..addAll(kept);
   }
 
+  /// Hermes runs a correction it could not deliver live (compression in
+  /// flight, no agent yet: `_queue_correction`) as the next prompt, and the
+  /// live snapshot paints it as `inflight.user`, never as a correction
+  /// (`session_history.py:425`), right after the turn it corrected. That
+  /// prompt is the correction: its projection retires, or the chat showed
+  /// the text twice, once as the prompt and once as «Añadido mientras…»
+  /// under the corrected turn. Only the projection of the stored turn just
+  /// before the live prompt, with exactly its text, is taken.
+  void _retireSteerRecordsRunAsLivePrompt() {
+    if (_steerRecords.isEmpty) return;
+    var ordinal = -1;
+    var storedOrdinal = -1;
+    Map<String, dynamic>? livePrompt;
+    var livePromptOrdinal = -1;
+    for (final message in _messages.reversed) {
+      if (!_isSteerAnchorUser(message)) continue;
+      ordinal++;
+      final key = message['_desktopSnapshotKey']?.toString() ?? '';
+      if (message['_desktopSnapshotKind'] != 'inflight') {
+        storedOrdinal = ordinal;
+      } else if (key.startsWith('user-inflight-') &&
+          !key.startsWith('user-inflight-correction-')) {
+        livePrompt = message;
+        livePromptOrdinal = ordinal;
+      }
+    }
+    if (livePrompt == null || livePromptOrdinal != storedOrdinal + 1) return;
+    final text = livePrompt['content']?.toString().trim() ?? '';
+    if (text.isEmpty) return;
+    final promoted = _steerRecords
+        .where(
+          (record) =>
+              record.anchorUserOrdinal == storedOrdinal &&
+              record.content.trim() == text,
+        )
+        .firstOrNull;
+    if (promoted == null) return;
+    _steerRecords.remove(promoted);
+    final clientId = promoted.clientTurnId;
+    if (clientId == null) return;
+    _messages.removeWhere(
+      (row) =>
+          !identical(row, livePrompt) &&
+          row['role'] == 'user' &&
+          row['_steer'] == true &&
+          row['_clientTurnId'] == clientId &&
+          !_isDurableSteerEcho(row),
+    );
+  }
+
   /// One live correction is one row. A correction that is not yet a row of
   /// the transcript is known by the snapshot entry it came from
   /// (`_desktopSnapshotKey`) or by the send that made it (`_clientTurnId`);
@@ -17373,6 +17875,11 @@ class ActiveChat with WidgetsBindingObserver {
     _messages.removeWhere((row) => drop.any((gone) => identical(gone, row)));
   }
 
+  static bool _hasToolCalls(Map<String, dynamic> message) {
+    final calls = message['tool_calls'];
+    return calls is List && calls.isNotEmpty;
+  }
+
   void _mergeSteerRecords() {
     _collapseRepeatedLiveSteerRows();
     if (_messages.isEmpty ||
@@ -17380,6 +17887,7 @@ class ActiveChat with WidgetsBindingObserver {
       return;
     }
     _retireSteerRecordsWithDurableEcho();
+    _retireSteerRecordsRunAsLivePrompt();
     // Keep the same UI identity when a subsequent history read replaces Maps.
     for (var index = 0; index < _messages.length; index++) {
       final identity = canonicalTranscriptIdentity(_messages[index]);
@@ -17397,8 +17905,24 @@ class ActiveChat with WidgetsBindingObserver {
     final anchors = <int, List<_SteerRecord>>{};
     final authoritativeCorrections = <Map<String, dynamic>>[];
     var latestUserOrdinal = -1;
+    // Ordinal of the newest prompt the transcript holds. Prompts after it
+    // are painted from the live snapshot (`inflight.user`), not stored.
+    var latestStoredUserOrdinal = -1;
+    // Prompts whose turn already has a stored final reply: not the live one.
+    final answeredUserOrdinals = <int>{};
     for (final message in _messages.reversed) {
-      if (_isSteerAnchorUser(message)) latestUserOrdinal++;
+      if (_isSteerAnchorUser(message)) {
+        latestUserOrdinal++;
+        if (message['_desktopSnapshotKind'] != 'inflight') {
+          latestStoredUserOrdinal = latestUserOrdinal;
+        }
+      } else if (latestUserOrdinal >= 0 &&
+          message['role'] == 'assistant' &&
+          canonicalTranscriptIdentity(message) != null &&
+          (message['content']?.toString().trim() ?? '').isNotEmpty &&
+          !_hasToolCalls(message)) {
+        answeredUserOrdinals.add(latestUserOrdinal);
+      }
       final key = message['_desktopSnapshotKey']?.toString() ?? '';
       if (message['_desktopSnapshotKind'] == 'inflight' &&
           key.startsWith('user-inflight-correction-')) {
@@ -17406,9 +17930,10 @@ class ActiveChat with WidgetsBindingObserver {
       }
     }
     final usedCorrections = <Map<String, dynamic>>{};
-    for (final record in _steerRecords) {
-      Map<String, dynamic>? echo;
-      if (record.anchorUserOrdinal == latestUserOrdinal) {
+    final echoes = <_SteerRecord, Map<String, dynamic>>{};
+    void claim(Iterable<_SteerRecord> owners) {
+      for (final record in owners) {
+        if (echoes.containsKey(record)) continue;
         for (final candidate in authoritativeCorrections) {
           // A projection restored from disk lost its send id: it claims
           // the entry of its own text whatever id that row carries.
@@ -17417,13 +17942,54 @@ class ActiveChat with WidgetsBindingObserver {
               (candidate['_clientTurnId'] == null ||
                   record.clientTurnId == null ||
                   candidate['_clientTurnId'] == record.clientTurnId)) {
-            echo = candidate;
+            usedCorrections.add(candidate);
+            echoes[record] = candidate;
             break;
           }
         }
       }
+    }
+
+    // The live turn's corrections belong to the projections of its turn.
+    claim(
+      _steerRecords.where(
+        (record) => record.anchorUserOrdinal == latestUserOrdinal,
+      ),
+    );
+    // scrub150: the snapshot may paint the live prompt as a new row after
+    // the correction was sent (`inflight.user` moved on). The projection
+    // still anchors to the stored prompt before it, but its correction is
+    // the same live entry: reinserting it under the stored prompt showed
+    // every correction twice, once per bubble. Only live prompts may sit
+    // between: a stored later prompt is another turn. The text alone does
+    // not prove the turn: a prompt with a stored final reply is closed,
+    // and the projection nearest the live prompt (then one with a send id)
+    // claims first, so an older one cannot take a newer one's echo.
+    final order = <_SteerRecord, int>{
+      for (var index = 0; index < _steerRecords.length; index++)
+        _steerRecords[index]: index,
+    };
+    claim(
+      _steerRecords
+          .where(
+            (record) =>
+                record.anchorUserOrdinal >= latestStoredUserOrdinal &&
+                record.anchorUserOrdinal < latestUserOrdinal &&
+                !answeredUserOrdinals.contains(record.anchorUserOrdinal),
+          )
+          .toList()
+        ..sort((a, b) {
+          final nearest = b.anchorUserOrdinal.compareTo(a.anchorUserOrdinal);
+          if (nearest != 0) return nearest;
+          final sent = (a.clientTurnId == null ? 1 : 0).compareTo(
+            b.clientTurnId == null ? 1 : 0,
+          );
+          return sent != 0 ? sent : order[a]!.compareTo(order[b]!);
+        }),
+    );
+    for (final record in _steerRecords) {
+      final echo = echoes[record];
       if (echo != null) {
-        usedCorrections.add(echo);
         final clientId = record.clientTurnId;
         if (clientId != null) {
           // The snapshot replaces the local row. Merely skipping reinsertion
@@ -17615,6 +18181,7 @@ class ActiveChat with WidgetsBindingObserver {
   /// Lanza el envío con streaming. Inserta los mensajes optimistas y arranca el
   /// SSE en este servicio (no en el widget), de modo que continúa al navegar.
   Future<bool> send({
+    bool Function()? previewAdmission,
     LocalConversationLifecycle? actionLifecycle,
     bool mentionsFrozen = false,
     required String fullText,
@@ -17627,6 +18194,7 @@ class ActiveChat with WidgetsBindingObserver {
     bool voicePlaybackInterrupted = false,
     PromptClientSurface? clientSurface,
     bool queued = false,
+    bool steer = false,
     int? truncateBeforeUserOrdinal,
     ActiveTurnDelivery? delivery,
     DesktopSessionCreateConfig sessionConfig =
@@ -17639,6 +18207,9 @@ class ActiveChat with WidgetsBindingObserver {
           ? (delivery.store as TurnOutboxStore).lifecycle
           : null;
       final turn = delivery.current;
+      if (turn.hiddenPreview) {
+        clientSurface = const PromptClientSurface.hiddenPreview();
+      }
       // Unannotated legacy callers retain their separate prompt contract.
       if (turn.mentionAnnotation.isNotEmpty) {
         model = turn.model;
@@ -17680,6 +18251,7 @@ class ActiveChat with WidgetsBindingObserver {
       // vivo justifica esperar su ACK, y esa espera es acotada.
       if (stop != null && !stop.isFinal) {
         return _sendAfterStopSettles(
+          previewAdmission: previewAdmission,
           actionLifecycle: actionLifecycle ?? _localConversationLifecycle,
           fullText: fullText,
           model: model,
@@ -17691,6 +18263,7 @@ class ActiveChat with WidgetsBindingObserver {
           voicePlaybackInterrupted: voicePlaybackInterrupted,
           clientSurface: clientSurface,
           queued: queued,
+          steer: steer,
           truncateBeforeUserOrdinal: truncateBeforeUserOrdinal,
           delivery: delivery,
           sessionConfig: sessionConfig,
@@ -17747,6 +18320,7 @@ class ActiveChat with WidgetsBindingObserver {
       _emit(ActiveChatEvent.sessionInfo);
     }
     Future<bool> submit() => _send(
+      previewAdmission: previewAdmission,
       fullText: fullText,
       model: model,
       history: history,
@@ -17757,6 +18331,7 @@ class ActiveChat with WidgetsBindingObserver {
       voicePlaybackInterrupted: voicePlaybackInterrupted,
       clientSurface: clientSurface,
       queued: queued,
+      steer: steer,
       truncateBeforeUserOrdinal: truncateBeforeUserOrdinal,
       delivery: delivery,
       sessionConfig: sessionConfig,
@@ -17851,6 +18426,7 @@ class ActiveChat with WidgetsBindingObserver {
       _preparedTurnOwners.remove(id);
     }
     if (_blockedPreparedTurnId == id) _blockedPreparedTurnId = null;
+    _steerOriginTurnIds.remove(id);
     _clearQueuedRetryState(id);
     _unparkQueueLeaseIfEmpty();
     // send()/retry and the queue drain share the same durable identity. The
@@ -17867,6 +18443,7 @@ class ActiveChat with WidgetsBindingObserver {
   /// mismo caso que `rewrite()` ya contempla. Agotado el plazo se levanta el
   /// park igual, porque en Desktop el park jamás bloquea la admisión.
   Future<bool> _sendAfterStopSettles({
+    required bool Function()? previewAdmission,
     required LocalConversationLifecycle? actionLifecycle,
     required String fullText,
     required String model,
@@ -17878,6 +18455,7 @@ class ActiveChat with WidgetsBindingObserver {
     required bool voicePlaybackInterrupted,
     required PromptClientSurface? clientSurface,
     required bool queued,
+    required bool steer,
     required int? truncateBeforeUserOrdinal,
     required ActiveTurnDelivery? delivery,
     required DesktopSessionCreateConfig sessionConfig,
@@ -17888,8 +18466,9 @@ class ActiveChat with WidgetsBindingObserver {
     // Reabrir aquí — y no en la reentrada — es lo que garantiza que `send` no
     // pueda volver a caer en esta misma rama con el mismo coordinador.
     await _admitThroughParkedQueue();
-    if (_disposed) return false;
+    if (_disposed || previewAdmission?.call() == false) return false;
     return send(
+      previewAdmission: previewAdmission,
       actionLifecycle: actionLifecycle,
       mentionsFrozen: true,
       fullText: fullText,
@@ -17902,6 +18481,7 @@ class ActiveChat with WidgetsBindingObserver {
       voicePlaybackInterrupted: voicePlaybackInterrupted,
       clientSurface: clientSurface,
       queued: queued,
+      steer: steer,
       truncateBeforeUserOrdinal: truncateBeforeUserOrdinal,
       delivery: delivery,
       sessionConfig: sessionConfig,
@@ -17944,6 +18524,7 @@ class ActiveChat with WidgetsBindingObserver {
   }
 
   Future<bool> _send({
+    bool Function()? previewAdmission,
     required String fullText,
     required String model,
     required List<Map<String, dynamic>> history,
@@ -17954,6 +18535,7 @@ class ActiveChat with WidgetsBindingObserver {
     bool voicePlaybackInterrupted = false,
     PromptClientSurface? clientSurface,
     bool queued = false,
+    bool steer = false,
     int? truncateBeforeUserOrdinal,
     int? truncateBeforeRowId,
     ActiveTurnDelivery? delivery,
@@ -17985,7 +18567,9 @@ class ActiveChat with WidgetsBindingObserver {
     final originalOperation = transcriptOperation;
     var promptDispatchStarted = false;
     void ensurePromptAdmission() {
-      if (_disposed) throw const LocalConversationWriteRejected();
+      if (_disposed || previewAdmission?.call() == false) {
+        throw const LocalConversationWriteRejected();
+      }
       if (originalOperation != null) {
         LocalConversationCleanupFence.ensureOperationAllowed(originalOperation);
       }
@@ -18074,6 +18658,10 @@ class ActiveChat with WidgetsBindingObserver {
       _desktopTerminalRequiresLifecycleEvidence =
           _runTerminal && _desktopRuntimeSessionId != null;
       turnEpoch = _advanceTurnEpoch();
+      _lastStartedTurn = turnEpoch;
+      _noticeTurn
+        ..locallyStarted = true
+        ..localSubmissionId = delivery?.current.clientTurnId;
       _turnSubmittedAtMs = _wallClockMs();
       _setNoActivityHint(false);
       // Una hidratación iniciada al abrir la ruta nunca puede aterrizar después
@@ -18149,6 +18737,9 @@ class ActiveChat with WidgetsBindingObserver {
         ? <String, dynamic>{
             'role': 'user',
             'content': fullText,
+            if (clientSurface?.hiddenPreview == true &&
+                _desktopGateway is HermesDesktopClientSurfacePromptGateway)
+              'display_kind': 'hidden',
             '_optimistic': true,
             if (delivery != null)
               '_clientTurnId': delivery.current.clientTurnId,
@@ -18156,7 +18747,12 @@ class ActiveChat with WidgetsBindingObserver {
               '_localOperationId': transcriptOperation.operationId,
           }
         : null;
-    if (optimisticUserRow != null) _messages.insert(0, optimisticUserRow);
+    if (optimisticUserRow != null) {
+      if (delivery != null) {
+        _withdrawEarlierAttemptRows(delivery.current.clientTurnId);
+      }
+      _messages.insert(0, optimisticUserRow);
+    }
     // Burbuja placeholder del asistente con el estado del pipeline.
     final pipelineRow = <String, dynamic>{
       'role': 'assistant',
@@ -18189,6 +18785,10 @@ class ActiveChat with WidgetsBindingObserver {
 
     // All saved client topologies use the official gateway, including legacy
     // on-device loopback. A profile never authorizes an alternate Bridge.
+    final isSteerSend =
+        steer ||
+        (delivery != null &&
+            _steerOriginTurnIds.contains(delivery.current.clientTurnId));
     try {
       final accepted = await _startRemoteAgentTurn(
         fullText,
@@ -18202,6 +18802,7 @@ class ActiveChat with WidgetsBindingObserver {
         voicePlaybackInterrupted: voicePlaybackInterrupted,
         clientSurface: clientSurface,
         queued: queued,
+        steer: isSteerSend,
         truncateBeforeUserOrdinal: truncateBeforeUserOrdinal,
         truncateBeforeRowId: truncateBeforeRowId,
         beforeDesktopPromptSubmit: beforeDesktopPromptSubmit,
@@ -18295,6 +18896,58 @@ class ActiveChat with WidgetsBindingObserver {
 
   /// Queued turns that could not be stored before their last send attempt.
   final Set<String> _queuedTurnsNotStored = <String>{};
+
+  /// A send of a durable turn this chat already tried (the queue retrying it
+  /// after a refusal, or «Send now») is the same message, not a new one: the
+  /// earlier attempt's bubble and the error card under it give way to this
+  /// one. Without this every refused attempt left its bubble behind and the
+  /// chat repeated the text once per try. Only rows the server never stored
+  /// go: an optimistic, non-correction user row and the error rows right
+  /// after it, or the card a refused queued attempt left on its own.
+  void _withdrawEarlierAttemptRows(String clientTurnId) {
+    _retireRefusedAttemptCard(clientTurnId);
+    _withdrawAttemptBubbles(clientTurnId, keepErrors: false);
+  }
+
+  /// Marks the error card a refused queued attempt leaves without its bubble.
+  static const _refusedQueuedAttemptKey = '_refusedQueuedAttempt';
+
+  /// The queued entry left the queue without a new attempt (deleted, or sent
+  /// as a steer): the card of its last refused attempt explains nothing now.
+  void _retireRefusedAttemptCard(String clientTurnId) {
+    _messages.removeWhere(
+      (row) =>
+          row['role'] == 'assistant_error' &&
+          row[_refusedQueuedAttemptKey] == clientTurnId,
+    );
+  }
+
+  void _withdrawAttemptBubbles(String clientTurnId, {required bool keepErrors}) {
+    for (var index = _messages.length - 1; index >= 0; index--) {
+      final row = _messages[index];
+      if (row['role'] != 'user' ||
+          row['_optimistic'] != true ||
+          row['_steer'] == true ||
+          row['_clientTurnId'] != clientTurnId ||
+          canonicalTranscriptIdentity(row) != null) {
+        continue;
+      }
+      // Newest first: the attempt's error rows sit just before its bubble.
+      var end = index;
+      while (end > 0 && _messages[end - 1]['role'] == 'assistant_error') {
+        end--;
+      }
+      if (keepErrors) {
+        for (var error = end; error < index; error++) {
+          _messages[error][_refusedQueuedAttemptKey] = clientTurnId;
+        }
+        _messages.removeAt(index);
+      } else {
+        _messages.removeRange(end, index + 1);
+        index = end;
+      }
+    }
+  }
 
   /// A queued turn that could not be stored never reached the gateway, and the
   /// queue still holds it. Leaving its bubble and an error card behind would
@@ -21631,6 +22284,12 @@ class ActiveChat with WidgetsBindingObserver {
     final expectedServerSessionId = serverSessionId;
     final expectedProfile = _storedSessionProfile;
 
+    // M3: Desktop re-registers the stored session with a plain
+    // `session.resume` and retries the submit once
+    // (use-prompt-actions/utils.ts `withSessionNotFoundResume`). The refusal
+    // proved that nothing was admitted, so the fresh binding is an ordinary
+    // attach: the deferred recovery commit (a post-snapshot replay proof the
+    // production client never gives for an idle resume) is not required.
     final DesktopSessionSnapshot snapshot;
     try {
       snapshot = await _resumeDesktopSessionForRecovery(
@@ -21638,7 +22297,6 @@ class ActiveChat with WidgetsBindingObserver {
         durableId,
         profile: profile,
         legacyModel: model,
-        deferRuntimeCommit: true,
       );
     } catch (_) {
       return null;
@@ -21646,7 +22304,8 @@ class ActiveChat with WidgetsBindingObserver {
 
     final authoritativeRuntimeId = snapshot.runtimeSessionId;
     final sameRuntimeCanBeRematerialized =
-        error is TuiGatewayRpcError && error.code == 4001;
+        error is TuiGatewayRpcError &&
+        (error.code == 4001 || error.code == 4007);
     if (!_canRecoverTurn(turnEpoch) ||
         expectedSessionEpoch != _desktopSessionEpoch ||
         expectedBindEpoch != _desktopBindEpoch ||
@@ -21662,7 +22321,6 @@ class ActiveChat with WidgetsBindingObserver {
       return null;
     }
 
-    if (!_commitDesktopRecoverySnapshot(gateway, snapshot)) return null;
     _desktopStoredSessionId = snapshot.storedSessionId;
     _desktopStoredSessionKnownMissing = false;
     if (authoritativeRuntimeId != rejectedRuntimeId) {
@@ -22025,6 +22683,9 @@ class ActiveChat with WidgetsBindingObserver {
         );
         _usingDesktopGateway = true;
         _runTerminal = false;
+        _noticeTurn
+          ..locallyStarted = true
+          ..localSubmissionId = resolved.clientTurnId;
         _activeTurnDelivery = ActiveTurnDelivery(
           prepared: resolved,
           store: store,
@@ -22075,6 +22736,7 @@ class ActiveChat with WidgetsBindingObserver {
     bool voicePlaybackInterrupted = false,
     PromptClientSurface? clientSurface,
     bool queued = false,
+    bool steer = false,
     int? truncateBeforeUserOrdinal,
     int? truncateBeforeRowId,
     Future<void> Function(String storedSessionId)? beforeDesktopPromptSubmit,
@@ -22112,6 +22774,7 @@ class ActiveChat with WidgetsBindingObserver {
         voicePlaybackInterrupted: voicePlaybackInterrupted,
         clientSurface: clientSurface,
         queued: queued,
+        steer: steer,
         truncateBeforeUserOrdinal: truncateBeforeUserOrdinal,
         truncateBeforeRowId: truncateBeforeRowId,
         beforeDesktopPromptSubmit: beforeDesktopPromptSubmit,
@@ -22224,6 +22887,7 @@ class ActiveChat with WidgetsBindingObserver {
     bool voicePlaybackInterrupted = false,
     PromptClientSurface? clientSurface,
     bool queued = false,
+    bool steer = false,
     int? truncateBeforeUserOrdinal,
     int? truncateBeforeRowId,
     Future<void> Function(String storedSessionId)? beforeDesktopPromptSubmit,
@@ -22790,10 +23454,21 @@ class ActiveChat with WidgetsBindingObserver {
         }
         submissionAttempted = true;
         final delivery = _activeTurnDelivery;
+        // M2: on the canonical authority every prompt.submit carries a
+        // `submission_id`, deduplicated per principal and session
+        // (`_admission_store.py:73-89`). It is the outbox turn id, so an
+        // explicit Retry of an unconfirmed send (same composer batch, same id)
+        // replays the original admission instead of admitting a second turn,
+        // as Desktop's retained prepared submission does (submit.ts:485-512).
+        final canonicalIdentity =
+            !voicePlaybackInterrupted &&
+            delivery != null &&
+            gateway is TuiGatewayClient &&
+            gateway.usesCanonicalSessions;
         final idempotentGateway =
             !voicePlaybackInterrupted &&
                 delivery != null &&
-                await _canUseTurnIdempotency(gateway)
+                (canonicalIdentity || await _canUseTurnIdempotency(gateway))
             ? gateway as HermesDesktopIdempotentGateway
             : null;
         // Without the capability the turn goes out as before: the metadata
@@ -22821,7 +23496,9 @@ class ActiveChat with WidgetsBindingObserver {
                   .submitInterruptedPrompt(targetRuntimeId, promptText);
             }
           } else if (idempotentGateway != null) {
-            idempotentSubmission = true;
+            // The canonical identity is not the `turn_idempotency` capability:
+            // a failure on it must not invalidate that capability.
+            idempotentSubmission = !canonicalIdentity;
             final ack = queued && gateway is HermesDesktopQueuedPromptGateway
                 ? surfaceGateway != null
                       ? await surfaceGateway
@@ -22899,6 +23576,15 @@ class ActiveChat with WidgetsBindingObserver {
               await delivery?.markRejectedBeforeAcceptance(
                 invalidateRemoteSessionId: runtimeId,
                 invalidateTransport: AttachmentRemoteTransport.desktop,
+              );
+            } else if (activeChatPromptWasRejectedBeforeAcceptance(error)) {
+              await _unstageRejectedAttachments(
+                gateway is HermesDesktopAttachmentGateway
+                    ? gateway as HermesDesktopAttachmentGateway
+                    : null,
+                delivery,
+                runtimeId,
+                legacyImagePaths: attachedImagePaths,
               );
             }
             rethrow;
@@ -22982,13 +23668,13 @@ class ActiveChat with WidgetsBindingObserver {
       // (use-prompt-actions/submit.ts:1151-1154).
       final target = dispatchTarget;
       final writtenBefore = writtenBeforeDispatch;
-      if (target != null &&
+      final replyLost =
+          target != null &&
           writtenBefore != null &&
           gateway is TuiGatewayClient &&
           gateway.promptSubmitsWrittenFor(target) > writtenBefore &&
-          !(error is TuiGatewayRpcError && error.code != null)) {
-        _promptSubmitReplyLost = true;
-      }
+          !(error is TuiGatewayRpcError && error.code != null);
+      if (replyLost) _promptSubmitReplyLost = true;
       if (_turnEpoch != turnEpoch || _runTerminal || _disposed) return false;
       // A local pre-submit refusal is not a remote failure/ambiguous ACK and
       // must never enable fallback. Withdraw only this operation's overlay.
@@ -23129,6 +23815,12 @@ class ActiveChat with WidgetsBindingObserver {
       }
       final rejectedBeforeAcceptance =
           activeChatPromptWasRejectedBeforeAcceptance(error);
+      if (queued &&
+          error is TuiGatewayRpcError &&
+          error.code == 4090 &&
+          error.reason == _sessionOwnerBusyReason) {
+        _queuedSubmitRefusedForOwnerTurn = true;
+      }
       if (idempotentSubmission && !rejectedBeforeAcceptance) {
         // Anunciada pero incompatible (method-not-found, eco/payload inválido o
         // timeout): se invalida durante esta generación. No hay fallback porque
@@ -23152,6 +23844,30 @@ class ActiveChat with WidgetsBindingObserver {
         _ownershipConflictGeneration += 1;
         _queueDrainSuspended = true;
       }
+      if (error is TuiGatewayRpcError &&
+          error.method == 'prompt.submit' &&
+          error.reason == 'admission_unknown') {
+        // M1+M2: an exact retry of an admission the owner lost mid-turn.
+        // It was admitted (never replay it) and no turn will run: the run
+        // closes without an error and the lost-turn card offers Discard
+        // (Desktop submit.ts:1268-1290).
+        _submitAckedEpoch = turnEpoch;
+        _activityWatchdogTimer?.cancel();
+        _cancelSilentTurnProbe();
+        _activityWatchdogTimer = null;
+        await _closeEndedTurnWithoutError(turnEpoch);
+        return true;
+      }
+      if (replyLost &&
+          !queued &&
+          !ownershipConflict &&
+          truncateBeforeUserOrdinal == null) {
+        // M2: the prompt.submit was written and the socket died before its
+        // answer. Hermes may be running it: the session is not retired and
+        // the chat does not say «not sent». It follows the session as a
+        // reconnect does (roster + resume) and decides on what Hermes shows.
+        return _followSubmitWithLostReply(gateway, turnEpoch, error);
+      }
       _activityWatchdogTimer?.cancel();
       _cancelSilentTurnProbe();
       _activityWatchdogTimer = null;
@@ -23165,6 +23881,16 @@ class ActiveChat with WidgetsBindingObserver {
       if (!submissionAttempted && sessionConfig.allowTransportFallback) {
         return fallback();
       } else {
+        if (kDebugMode && !_desktopStartRefusedByDashboard) {
+          debugPrint(
+            activeChatPromptFailureDiagnostic(
+              error,
+              steer: steer,
+              queued: queued,
+              submissionAttempted: submissionAttempted,
+            ),
+          );
+        }
         _failRun(
           _desktopStartRefusedByDashboard
               ? dashboardSignInRequiredError
@@ -23173,6 +23899,127 @@ class ActiveChat with WidgetsBindingObserver {
         return false;
       }
     }
+  }
+
+  /// How long a send whose reply was lost waits for Hermes to show the turn
+  /// before it is reported as unconfirmed (the recovery's first rounds).
+  static const Duration submitReplyLostProofWindow = Duration(seconds: 30);
+
+  /// M2. The official app keeps the session attached and says «Couldn't
+  /// confirm delivery … Check the conversation before sending again» (it
+  /// never resends by itself); Desktop keeps the message until the server
+  /// confirms it (submit.ts:1373-1411). Here the turn recovery that a
+  /// dropped socket starts (roster `session.active_list` + `session.resume`,
+  /// then the durable transcript) is the proof:
+  /// * the turn runs: the chat follows it live and the send counts as
+  ///   accepted;
+  /// * the recovery settled it from the stored rows: accepted when the
+  ///   stored history holds the prompt;
+  /// * nothing proves it within [submitReplyLostProofWindow]: the run fails
+  ///   with the honest «couldn't confirm» copy, the outbox keeps the turn
+  ///   `ambiguous` and the composer gets its text back. Nothing is resent.
+  Future<bool> _followSubmitWithLostReply(
+    HermesDesktopGateway gateway,
+    int turnEpoch,
+    Object error,
+  ) async {
+    debugPrint('[active-chat] prompt.submit reply lost; following the session');
+    final delivery = _activeTurnDelivery;
+    _scheduleDesktopTurnRecovery(
+      gateway,
+      turnEpoch,
+      error,
+      meterReason: 'submit_reply_lost',
+    );
+    final recovery = _desktopTurnRecovery;
+    Future<bool> provenNow() => _lostReplySubmitProven(delivery);
+    if (recovery != null) {
+      // The proof is checked while the recovery runs: a proven send does
+      // not wait for the recovery's own confirmations.
+      var settled = false;
+      unawaited(
+        recovery
+            .catchError((Object _) {})
+            .whenComplete(() => settled = true),
+      );
+      final deadline = DateTime.now().add(submitReplyLostProofWindow);
+      while (!settled && DateTime.now().isBefore(deadline)) {
+        await Future.any<void>([
+          recovery.catchError((Object _) {}),
+          Future<void>.delayed(const Duration(seconds: 2)),
+        ]);
+        if (_disposed || _turnEpoch != turnEpoch) return false;
+        if (settled) break;
+        if (await provenNow()) {
+          if (_disposed || _turnEpoch != turnEpoch) return false;
+          _submitAckedEpoch = turnEpoch;
+          return true;
+        }
+      }
+    }
+    if (_disposed || _turnEpoch != turnEpoch) return false;
+    if (_runTerminal &&
+        (state == ChatPipelineState.failed ||
+            state == ChatPipelineState.cancelled)) {
+      return false;
+    }
+    // The turn the recovery adopted may be another surface's: only this
+    // send's own admission or its own stored row proves it.
+    final proven = await provenNow();
+    if (_disposed || _turnEpoch != turnEpoch) return false;
+    if (proven) {
+      _submitAckedEpoch = turnEpoch;
+      return true;
+    }
+    if (!_runTerminal) {
+      final following =
+          _desktopRuntimeSessionId != null &&
+          _usingDesktopGateway &&
+          !identical(_desktopTurnRecovery, recovery) &&
+          (state == ChatPipelineState.waiting ||
+              state == ChatPipelineState.streaming ||
+              _turnRegistry.state.turnLive);
+      // A running turn that is not proven this send: the chat keeps showing
+      // it, the send stays unconfirmed (outbox `ambiguous`, text back in the
+      // composer with «couldn't confirm»).
+      if (!following) _failRun(_activeChatDeliveryUnconfirmedMessage);
+    }
+    return false;
+  }
+
+  /// M2 proof that a send whose reply was lost reached Hermes, never by
+  /// its words alone: on the canonical authority its `submission_id` is
+  /// listed as a pending admission; on any wire the stored history holds
+  /// exactly one new user row after the durable boundary the send captured
+  /// ([PreparedTurn.retryBoundary]), with its text and not older than the
+  /// turn: the same evidence the composer settle and Retry use
+  /// ([ambiguousTurnTranscriptEvidence]). A send without an outbox record
+  /// has no boundary and is never proven by the transcript.
+  Future<bool> _lostReplySubmitProven(ActiveTurnDelivery? delivery) async {
+    if (delivery == null) return false;
+    final turn = delivery.current;
+    final gateway = _desktopGateway;
+    if (gateway is TuiGatewayClient &&
+        gateway.canonicalAdmissionListed(
+          _desktopStoredSessionId ?? serverSessionId,
+          turn.clientTurnId,
+        )) {
+      return true;
+    }
+    final List<Map<String, dynamic>> chronological;
+    try {
+      chronological = await _loadStoredMessages(
+        _storedSessionProfile,
+      ).timeout(liveTurnProbeTimeout);
+    } catch (_) {
+      return false;
+    }
+    return ambiguousTurnTranscriptEvidence(
+          turn,
+          chronological,
+          requireRowAfterTurnCreation: true,
+        ) ==
+        AmbiguousRetryEvidence.delivered;
   }
 
   /// Owner adoption of a canonical attach. The client holds the frames that
@@ -23267,6 +24114,9 @@ class ActiveChat with WidgetsBindingObserver {
       if (sessionId != serverSessionId) {
         gateway.claimCanonicalOwner(sessionId, this);
       }
+      _replayGapSubscription ??= gateway.replayHistoryGaps.listen(
+        (runtime) => _onReplayHistoryGap(gateway, runtime),
+      );
     }
     _desktopEventSubscription ??= gateway.events.listen(
       _onDesktopEvent,
@@ -23366,6 +24216,58 @@ class ActiveChat with WidgetsBindingObserver {
       },
     );
   }
+
+  /// M4 (official49-reconnect.md): the reconnect replay of [runtime] came
+  /// back `truncated`, so its window was skipped (Desktop parity) while the
+  /// live stream went on. What was missed is read from history instead of
+  /// left as a gap:
+  /// * idle: one passive transcript read, as after a restored compaction;
+  /// * this chat's turn still streaming: the live turn is left alone (REST
+  ///   cannot hold an unfinished reply; its finished parts arrive with the
+  ///   turn's own end) and Hermes is asked now, once, whether the turn ended
+  ///   inside the skipped window (`session.active_list`, the silent-turn
+  ///   probe, Desktop session-states.ts:347-546); only «ended» settles it.
+  /// Another runtime, another gateway or a chat waiting on the user: nothing.
+  void _onReplayHistoryGap(TuiGatewayClient gateway, String runtime) {
+    if (_disposed ||
+        !identical(gateway, _desktopGateway) ||
+        runtime.isEmpty ||
+        (runtime != _desktopRuntimeSessionId && runtime != serverSessionId)) {
+      return;
+    }
+    TrafficCounter.instance.rehydration('replay_truncated');
+    if (isStreaming) {
+      final turnEpoch = _turnEpoch;
+      // Only a probe that will really ask replaces the armed one: otherwise
+      // (a recovery or an in-place read already reconciling) the turn keeps
+      // its own timer.
+      if (_runTerminal ||
+          !_silentTurnProbeApplies(turnEpoch) ||
+          (_desktopRuntimeSessionId ?? '').isEmpty) {
+        return;
+      }
+      _silentTurnProbeTimer?.cancel();
+      _silentTurnProbeTimer = null;
+      _silentTurnProbeGeneration += 1;
+      unawaited(_probeSilentTurn(turnEpoch));
+      return;
+    }
+    // A read the reconnect itself has running is newer than the cut: a
+    // second one would only supersede it ([_messageLoadEpoch]).
+    if (_replayGapReadInFlight ||
+        _recoveryLoopsActive > 0 ||
+        _inPlaceRehydrationInFlight) {
+      return;
+    }
+    _replayGapReadInFlight = true;
+    unawaited(
+      loadMessages(profile: _storedSessionProfile, passiveOnly: true)
+          .catchError((Object _) {})
+          .whenComplete(() => _replayGapReadInFlight = false),
+    );
+  }
+
+  bool _replayGapReadInFlight = false;
 
   int _inPlaceRehydrationEpoch = -1;
   int _inPlaceRehydrationStep = 0;
@@ -23582,6 +24484,9 @@ class ActiveChat with WidgetsBindingObserver {
         _desktopAutomaticReattach = null;
         _settleOrphanedTransport(gateway, 'reattach');
       }
+      if (_desktopAutomaticReattach == null && !resumeReconciliationInFlight) {
+        _drainQueueAfterReturnReattach();
+      }
     });
     _desktopAutomaticReattach = recovery;
     _desktopAutomaticReattachForConvergence = _viewerTurnConvergenceIsCurrent;
@@ -23751,6 +24656,9 @@ class ActiveChat with WidgetsBindingObserver {
             connectionRequestAtResumeStart: connectionRequestAtResumeStart,
           );
           _restorePendingApproval(snapshot);
+          if (followsRunningTurn) {
+            _applyReplyChunksHeldDuringRecovery(runtimeId);
+          }
           if (followsRunningTurn &&
               !needsInput &&
               state == ChatPipelineState.connecting) {
@@ -24130,6 +25038,7 @@ class ActiveChat with WidgetsBindingObserver {
     _desktopTurnStartedAt = null;
     final nextEpoch = ++_turnEpoch;
     _terminalCommitGate = _TerminalCommitGate(nextEpoch);
+    _noticeTurn = ReplyNoticeTurn();
     return nextEpoch;
   }
 
@@ -24858,12 +25767,14 @@ class ActiveChat with WidgetsBindingObserver {
         _notifications == null) {
       return;
     }
-    final content = assistantContent.trim();
+    final content = deliveredAssistantContent.trim();
     if (content.isEmpty) return;
     final text = GeneratedMediaService.stripDirectives(content).trim();
+    final noticeTurn = _currentNoticeTurn;
     await _deliverTerminalNotification(
-      () => _notifications.replyReady(
-        preview: text.length > 140 ? '${text.substring(0, 140)}…' : text,
+      () => _notifications.turnReplyReady(
+        turn: noticeTurn,
+        preview: NotificationService.replyPreviewSource(text),
         instance: connection.label,
         session: sessionTitle.isNotEmpty ? sessionTitle : sessionId,
         connId: connection.id,
@@ -24892,23 +25803,57 @@ class ActiveChat with WidgetsBindingObserver {
 
   /// Whether the stored history holds [prompt] as a user row (another
   /// surface may have written after it, so not only the newest); null when
-  /// it could not be read.
+  /// it could not be read, or when the read could not prove it covered the
+  /// whole stored history.
+  ///
+  /// This deliberately takes a fresh read instead of the per-turn shared one:
+  /// the send verdict is made at settle time, and a shared response taken a
+  /// moment earlier (before the server stored the prompt) is exactly the stale
+  /// evidence that produced the false card.
   Future<bool?> _durableTranscriptHasNewestPrompt(String prompt) async {
-    final List<Map<String, dynamic>> transcript;
+    final RecoveryTranscriptReadResult read;
     try {
-      transcript = await _loadRecoveryTranscriptShared(
+      read = await _loadRecoveryTranscript(
         serverSessionId,
         _storedSessionProfile,
+        provePagedRead: true,
       ).timeout(liveTurnProbeTimeout);
     } catch (_) {
       return null;
     }
+    return _durableTranscriptPromptVerdict(read, prompt);
+  }
+
+  /// Test seam for the send-confirmation verdict.
+  @visibleForTesting
+  Future<bool?> durableTranscriptHasNewestPromptForTesting(String prompt) =>
+      _durableTranscriptHasNewestPrompt(prompt);
+
+  /// `true` when [prompt] is present: a positive find never needs a complete
+  /// read. An absence is `false` only when the read proved coverage of the
+  /// whole history (`read.complete`); otherwise it is `null`: a partial or
+  /// shifted read cannot prove that a delivered prompt never existed, and
+  /// must not become the «no se confirmó» card.
+  ///
+  /// The announced-count check is an extra guard only while a count is known
+  /// (a hydration snapshot or an expected stored count). After an ordinary
+  /// load there is none and the REST transcript page carries no total, so
+  /// `read.complete` is then the whole proof.
+  bool? _durableTranscriptPromptVerdict(
+    RecoveryTranscriptReadResult read,
+    String prompt,
+  ) {
     final wanted = _normalizedPromptText(prompt);
-    return transcript.any(
+    final found = read.messages.any(
       (message) =>
           isRealUserTurn(message) &&
           _normalizedPromptText(message['content']) == wanted,
     );
+    if (found) return true;
+    if (!read.complete || !_restTranscriptCoversAnnouncedCount(read.messages)) {
+      return null;
+    }
+    return false;
   }
 
   /// [_failRun]'s close without its error row or failure notice: the turn
@@ -25684,10 +26629,10 @@ class ActiveChat with WidgetsBindingObserver {
     }
     final List<Map<String, dynamic>> transcript;
     try {
-      transcript = await _loadRecoveryTranscriptShared(
+      transcript = (await _loadRecoveryTranscriptShared(
         serverSessionId,
         _storedSessionProfile,
-      );
+      )).messages;
     } catch (_) {
       return false;
     }
@@ -26100,19 +27045,40 @@ class ActiveChat with WidgetsBindingObserver {
       snapshot.identityAliasesConsistent &&
       snapshot.storedSessionId == (_desktopStoredSessionId ?? serverSessionId);
 
-  Future<List<Map<String, dynamic>>> _loadRecoveryTranscript(
+  /// Reads the recovery transcript and says whether the read proved that it
+  /// covered the whole stored history (see [RecoveryTranscriptReadResult]).
+  ///
+  /// The paginated path used to answer a bare list, losing the difference
+  /// between «the whole history has no such row» and «these pages have no such
+  /// row». Pages are read newest-first while the session may keep growing: the
+  /// newest page can move mid-walk, and an older page can silently stop
+  /// announcing pagination. Neither proves absence, so both now finish as an
+  /// incomplete read instead of a false «the message was not stored» verdict.
+  ///
+  /// [provePagedRead]: the send verdict needs that proof without a Desktop
+  /// gateway too (a mobile chat whose socket dropped is exactly the case it
+  /// judges), so it walks the REST pages here instead of trusting
+  /// [ApiClient.getMessages]: that reader stops at a page without pagination
+  /// metadata and cannot see a row stored at the head mid-walk, and both
+  /// answered a tail as the whole history (#239, PR #240 review).
+  Future<RecoveryTranscriptReadResult> _loadRecoveryTranscript(
     String storedId,
-    String profile,
-  ) async {
+    String profile, {
+    bool provePagedRead = false,
+  }) async {
     final gateway = _desktopGateway;
     if (_storedMessageLoader != null ||
-        !(_attachDesktopRuntimeOnLoad ||
-            _allowUnownedDesktopSnapshotForTesting) ||
-        gateway == null ||
-        !gateway.isConnected ||
-        gateway is! HermesDesktopSessionHistoryGateway ||
-        _desktopRuntimeSessionId == null) {
-      return _loadStoredMessages(profile);
+        (!provePagedRead &&
+            (!(_attachDesktopRuntimeOnLoad ||
+                    _allowUnownedDesktopSnapshotForTesting) ||
+                gateway == null ||
+                !gateway.isConnected ||
+                gateway is! HermesDesktopSessionHistoryGateway ||
+                _desktopRuntimeSessionId == null))) {
+      // Injected test loaders hand back the whole history in one answer.
+      // Other recovery reads keep getMessages, which walks the pages but does
+      // not prove that they stayed coherent: its tail is taken as the whole.
+      return (messages: await _loadStoredMessages(profile), complete: true);
     }
     final pages = <List<Map<String, dynamic>>>[];
     final signatures = <String>{};
@@ -26127,6 +27093,10 @@ class ActiveChat with WidgetsBindingObserver {
           message,
     ];
     var offset = 0;
+    var complete = false;
+    List<Map<String, dynamic>>? newestPage;
+    String? newestPageSignature;
+    var newestPageReturned = 0;
     while (true) {
       final page = await _requestStoredMessagesPage(
         storedSessionId: storedId,
@@ -26134,22 +27104,107 @@ class ActiveChat with WidgetsBindingObserver {
         limit: 500,
         offset: offset,
         allowNativeHistory: false,
+        // A recovery read must not move the scroll's compacted-history
+        // anchor (_withCompactedDisplayLookahead): the walk ignores
+        // hasEarlier, and its terminal page is not where the view is.
+        compactedDisplayLookahead: false,
       );
       if (!page.messagesFullyParsed || !page.paginationFullyParsed) {
         throw StateError('Incomplete recovery transcript');
       }
-      if (!page.paginationProvided) return withContent(page.messages);
+      if (!page.paginationProvided) {
+        // A legacy one-shot answer at offset 0 is the whole history. Losing
+        // the metadata after pagination already advanced proves only the rows
+        // read so far: never present this tail as the whole transcript.
+        pages.add(page.messages);
+        complete = offset == 0;
+        break;
+      }
       if (page.limit != 500 || page.offset != offset) {
         throw StateError('Invalid recovery pagination');
       }
+      if (newestPage != null) {
+        // Against the page read just before (the next newer one), not the
+        // newest: a row stored after page two shifts page three only.
+        _requireRecoveryPageContinuity(pages.last, page.messages);
+      } else {
+        newestPage = page.messages;
+        newestPageSignature = jsonEncode(page.messages);
+        newestPageReturned = page.returned;
+      }
       pages.add(page.messages);
-      if (page.returned < 500) break;
+      if (page.returned < 500) {
+        complete = true;
+        break;
+      }
       if (!signatures.add(jsonEncode(page.messages))) {
         throw StateError('Recovery pagination stalled');
       }
       offset += page.returned;
     }
-    return withContent([for (final page in pages.reversed) ...page]);
+    if (provePagedRead && complete && newestPageSignature != null) {
+      // Positive proof that the newest edge did not move while the older
+      // pages were read: re-read it and demand the same rows. A page that
+      // changed means offset pagination was not coherent, and absence in the
+      // union is unproven. Only the send verdict asks for it: for the other
+      // recovery readers a single page is already one coherent answer, and
+      // the re-read cost them a request and a failure while the agent wrote.
+      final head = await _requestStoredMessagesPage(
+        storedSessionId: storedId,
+        profile: profile,
+        limit: 500,
+        offset: 0,
+        allowNativeHistory: false,
+        compactedDisplayLookahead: false,
+      );
+      if (!head.messagesFullyParsed ||
+          !head.paginationFullyParsed ||
+          !head.paginationProvided ||
+          head.limit != 500 ||
+          head.offset != 0 ||
+          head.returned != newestPageReturned ||
+          jsonEncode(head.messages) != newestPageSignature) {
+        throw StateError('Unstable recovery transcript');
+      }
+    }
+    return (
+      messages: withContent([for (final page in pages.reversed) ...page]),
+      complete: complete,
+    );
+  }
+
+  /// A newer page and the next older page must not overlap (and, when every
+  /// row carries a row id, the older page must sit strictly below the newer
+  /// one). Overlap is what a row inserted at the head during the walk looks
+  /// like: offsets shift older by one and a row is read twice while the new
+  /// row itself was never in a page. Such a walk proves nothing about absence.
+  void _requireRecoveryPageContinuity(
+    List<Map<String, dynamic>> newer,
+    List<Map<String, dynamic>> older,
+  ) {
+    if (newer.isEmpty || older.isEmpty) return;
+    Set<int> rowIdsOf(List<Map<String, dynamic>> rows) {
+      final ids = <int>{};
+      for (final row in rows) {
+        final rowId = canonicalTranscriptIdentity(row)?.rowId;
+        if (rowId != null) ids.add(rowId);
+      }
+      return ids;
+    }
+
+    final newerRowIds = rowIdsOf(newer);
+    final olderRowIds = rowIdsOf(older);
+    if (newerRowIds.length == newer.length &&
+        olderRowIds.length == older.length) {
+      if (olderRowIds.reduce(math.max) >= newerRowIds.reduce(math.min)) {
+        throw StateError('Recovery pagination shifted');
+      }
+      return;
+    }
+    final newerRows = <String>{for (final row in newer) jsonEncode(row)};
+    if (older.any((row) => newerRows.contains(jsonEncode(row)))) {
+      throw StateError('Recovery pagination shifted');
+    }
   }
 
   /// Resume only: a complete, causally anchored TURN can settle without
@@ -26354,16 +27409,17 @@ class ActiveChat with WidgetsBindingObserver {
         _turnEpochInvalidated.future,
       );
       if (read == null ||
+          !read.complete ||
           !_canRecoverTurn(turnEpoch) ||
           loadEpoch != _messageLoadEpoch ||
           storedId != serverSessionId ||
           profile != _storedSessionProfile) {
         return _RecoveryTranscriptRead.unread;
       }
-      if (!_restTranscriptCoversAnnouncedCount(read)) {
+      if (!_restTranscriptCoversAnnouncedCount(read.messages)) {
         return _RecoveryTranscriptRead.unread;
       }
-      transcript = read;
+      transcript = read.messages;
     } catch (_) {
       return _RecoveryTranscriptRead.unread;
     }
@@ -26413,6 +27469,11 @@ class ActiveChat with WidgetsBindingObserver {
   /// Production [ApiClient.getMessages] already walks pages to the end.
   /// Injected test loaders have no pagination metadata, so an announced
   /// count still larger than the list means the GET is a tail, not coverage.
+  ///
+  /// Without an announced count this answers true and proves nothing. That is
+  /// the usual state: the count comes only from an expected stored count or a
+  /// Desktop snapshot, and [_markTranscriptComplete] clears it. It never
+  /// stands in for a completeness proof of the read.
   bool _restTranscriptCoversAnnouncedCount(
     List<Map<String, dynamic>> transcript,
   ) {
@@ -26680,6 +27741,15 @@ class ActiveChat with WidgetsBindingObserver {
   }
 
   void _onDesktopEvent(TuiGatewayEvent event) {
+    if (event.type == TuiGatewayClient.lostTurnsChangedEvent) {
+      // M1: the lost-turn card follows the authority's pending rows.
+      if (!_disposed &&
+          (event.sessionId == _desktopStoredSessionId ||
+              event.sessionId == _desktopRuntimeSessionId)) {
+        _emit(ActiveChatEvent.queueChanged);
+      }
+      return;
+    }
     final runtimeId = _desktopRuntimeSessionId;
     if (runtimeId == null) {
       _holdReplyChunkDuringRecovery(event);
@@ -26971,9 +28041,13 @@ class ActiveChat with WidgetsBindingObserver {
         );
         _clearDesktopCompactingIndicator();
         state = ChatPipelineState.waiting;
+        _noticeTurn.submissionId = event.submissionId;
         _applyDesktopSessionInfo(payload);
         _emit(ActiveChatEvent.waiting);
         return;
+      }
+      if (!_runTerminal && payload['running'] == true) {
+        _noticeTurn.submissionId ??= event.submissionId;
       }
       _applyDesktopSessionInfo(payload);
       return;
@@ -27200,6 +28274,9 @@ class ActiveChat with WidgetsBindingObserver {
     }
     if (!_usingDesktopGateway || _runTerminal) return;
 
+    if (event.submissionId != null) {
+      _noticeTurn.submissionId = event.submissionId;
+    }
     if (isTerminal) _recordDesktopTerminalFence(event);
 
     final isLifecycleEvidence = const {
@@ -28315,8 +29392,6 @@ class ActiveChat with WidgetsBindingObserver {
     DesktopSessionSnapshot snapshot,
   ) => activeChatViewerRejoinsRunningForeignTurn(
     snapshotRunning: snapshot.running,
-    canonicalSessions:
-        gateway is TuiGatewayClient && gateway.usesCanonicalSessions,
     attachesRuntimeOnLoad: _attachDesktopRuntimeOnLoad,
     ownershipConflict: mutationsBlockedByOwnershipConflict,
   );
@@ -29777,7 +30852,10 @@ class ActiveChat with WidgetsBindingObserver {
       ..addAll(ordered);
   }
 
-  Future<bool> enqueuePreparedTurn(ActiveTurnDelivery delivery) async {
+  Future<bool> enqueuePreparedTurn(
+    ActiveTurnDelivery delivery, {
+    bool Function()? admitted,
+  }) async {
     if (_queueAdmissionFrozen || mutationsBlockedByOwnershipConflict) {
       return false;
     }
@@ -29808,6 +30886,10 @@ class ActiveChat with WidgetsBindingObserver {
     );
     _preparedTurnOwners[id] = owner;
     _preparedTurnsQueuedThisProcess.add(id);
+    if (_pendingSteerFallbackEnqueue) {
+      _pendingSteerFallbackEnqueue = false;
+      _steerOriginTurnIds.add(id);
+    }
     _pendingPreparedTurnIds.add(id);
     _pendingPreparedQueueOrders.add(queueOrder);
     try {
@@ -29819,6 +30901,7 @@ class ActiveChat with WidgetsBindingObserver {
         return false;
       }
       if (_disposed ||
+          admitted?.call() == false ||
           queueGeneration != _queueGeneration ||
           owner.state != _PreparedTurnOwnershipState.pendingSave) {
         await _cancelOwnedPreparedTurn(owner);
@@ -30500,6 +31583,7 @@ class ActiveChat with WidgetsBindingObserver {
       }
       try {
         final turn = delivery.current;
+        _steerOriginTurnIds.add(turn.clientTurnId);
         final disposition = await steer(
           appendBotMentionNote(turn.fullText, turn.mentionAnnotation),
           mentionsFrozen: true,
@@ -30510,6 +31594,7 @@ class ActiveChat with WidgetsBindingObserver {
         if (disposition == DesktopRedirectDisposition.rejected) {
           await delivery.markRejectedBeforeAcceptance();
         } else {
+          _steerOriginTurnIds.remove(turn.clientTurnId);
           await delivery.markAccepted();
           await delivery.markTerminalAndDelete();
         }
@@ -30530,6 +31615,42 @@ class ActiveChat with WidgetsBindingObserver {
     }
   }
 
+  /// A submit refused before acceptance («Nothing was sent») leaves the
+  /// images it staged on the runtime in no known place: RT-37 removes them
+  /// (SESSION_OWNER_BUSY) and the other refusals leave them for whichever
+  /// prompt is submitted next, which would carry them instead. The batch
+  /// takes them back and goes pending again, so its retry uploads them anew
+  /// and the message never leaves without its images.
+  Future<void> _unstageRejectedAttachments(
+    HermesDesktopAttachmentGateway? attachmentGateway,
+    ActiveTurnDelivery? delivery,
+    String runtimeId, {
+    required List<String> legacyImagePaths,
+  }) async {
+    final staged = <String>[
+      ...legacyImagePaths,
+      for (final attachment
+          in delivery?.current.activeAttachments ?? const <AttachmentDraft>[])
+        if (attachment.isImage &&
+            attachment.remoteRef != null &&
+            attachment.isAttachedTo(
+              runtimeId,
+              transport: AttachmentRemoteTransport.desktop,
+            ))
+          attachment.remoteRef!,
+    ];
+    for (final path in staged) {
+      try {
+        // Already gone after RT-37: the detach answers `detached: false`.
+        await attachmentGateway?.detachImage(runtimeId, path);
+      } catch (_) {}
+    }
+    await delivery?.markRejectedBeforeAcceptance(
+      invalidateRemoteSessionId: runtimeId,
+      invalidateTransport: AttachmentRemoteTransport.desktop,
+    );
+  }
+
   Future<bool> sendQueuedNow(
     String id, {
     bool queueIfInterruptUnsupported = false,
@@ -30548,6 +31669,9 @@ class ActiveChat with WidgetsBindingObserver {
     final preparedId = id.startsWith('prepared:')
         ? id.substring('prepared:'.length)
         : null;
+    if (queueIfInterruptUnsupported || isStreaming) {
+      _steerOriginTurnIds.add(preparedId ?? id);
+    }
     if (preparedId == null) {
       _queuedTextRetryTimer?.cancel();
       _queuedTextRetryTimer = null;
@@ -30560,6 +31684,7 @@ class ActiveChat with WidgetsBindingObserver {
       if (_blockedPreparedTurnId == preparedId) _blockedPreparedTurnId = null;
       _emit(ActiveChatEvent.queueChanged);
     }
+    _releaseOwnerTurnWait();
     if (!queueIfInterruptUnsupported) promoteQueuedTurn(id);
     // El interrupt existe para alcanzar la cola: el park se levanta antes de
     // interrumpir y de nuevo al asentarse, pues Stop parkea cualquier cola real.
@@ -30632,6 +31757,7 @@ class ActiveChat with WidgetsBindingObserver {
         final clientTurnId = delivery.current.clientTurnId;
         _preparedTurnQueue.removeWhere((item) => item.delivery == delivery);
         _preparedTurnOwners.remove(clientTurnId);
+        _retireRefusedAttemptCard(clientTurnId);
         _clearQueuedRetryState(clientTurnId);
         if (_blockedPreparedTurnId == clientTurnId) {
           _blockedPreparedTurnId = null;
@@ -30695,12 +31821,14 @@ class ActiveChat with WidgetsBindingObserver {
       }
       if (owner != null) owner.state = _PreparedTurnOwnershipState.terminal;
       _preparedTurnQueue.remove(target);
+      _retireRefusedAttemptCard(clientTurnId);
       if (identical(_preparedTurnOwners[clientTurnId], owner)) {
         _preparedTurnOwners.remove(clientTurnId);
       }
       if (_blockedPreparedTurnId == clientTurnId) {
         _blockedPreparedTurnId = null;
       }
+      _steerOriginTurnIds.remove(clientTurnId);
       _unparkQueueLeaseIfEmpty();
       _emit(ActiveChatEvent.queueChanged);
       return true;
@@ -30723,6 +31851,7 @@ class ActiveChat with WidgetsBindingObserver {
     if (index < 0) return false;
     final updated = [...items]..removeAt(index);
     _clearQueuedRetryState(id);
+    _steerOriginTurnIds.remove(id);
     _messageQueue
       ..clear()
       ..addAll(updated);
@@ -30756,6 +31885,8 @@ class ActiveChat with WidgetsBindingObserver {
     _queueEditHeldId = null;
     _messageQueue.clear();
     _uncertainQueuedTextIds.clear();
+    _steerOriginTurnIds.clear();
+    _pendingSteerFallbackEnqueue = false;
     final prepared = _preparedTurnQueue.toList(growable: false);
     _preparedTurnQueue.clear();
     _blockedPreparedTurnId = null;
@@ -30885,6 +32016,7 @@ class ActiveChat with WidgetsBindingObserver {
         'role': 'user',
         'content': next,
         '_desktopAcceptedQueued': true,
+        desktopQueuedFromSnapshotKey: true,
         '_clientTurnId': ?_desktopAcceptedQueuedClientTurnId,
         '_desktopSnapshotKind': 'queued',
         '_desktopSnapshotKey':
@@ -30916,6 +32048,45 @@ class ActiveChat with WidgetsBindingObserver {
         ? normalized
         : '$previous\n\n$normalized';
     _emit(ActiveChatEvent.queueChanged);
+  }
+
+  /// CHAT-01: one return to the foreground binds the session once. Until the
+  /// return's reconciliation and its viewer reattach have bound the runtime,
+  /// the service owns that bind (as [serviceOwnsResumeReattach] says for the
+  /// screen): a queued prompt would send its own `session.resume` beside the
+  /// reattach's, on an `active_list` answer taken before the reattach's cut
+  /// that can still say idle for a turn started right after it. The queue
+  /// waits; [_drainQueueAfterReturnReattach] drains it once they settle.
+  bool _queueWaitsForReturnReattach() {
+    if (!_returnBindPending) return false;
+    if (_desktopRuntimeSessionId != null ||
+        !_transportForeground ||
+        (_desktopAutomaticReattach == null && !resumeReconciliationInFlight)) {
+      _returnBindPending = false;
+      return false;
+    }
+    _queueDrainAfterReturnReattach = true;
+    return true;
+  }
+
+  void _drainQueueAfterReturnReattach() {
+    if (!_queueDrainAfterReturnReattach) return;
+    _queueDrainAfterReturnReattach = false;
+    if (_disposed || !_hasQueuedWork || _queueDrainSuspended || isStreaming) {
+      return;
+    }
+    // Not a bare drain: with the runtime just bound it would skip the busy
+    // authority and bind its own submit before the chat adopts a turn the
+    // reattach found running. `session.active_list` decides, as Desktop's
+    // `shouldAutoDrain`: idle drains, busy leaves the queue to the turn's end.
+    final storedId = _passiveRosterStoredSessionId;
+    if (_desktopGateway is HermesDesktopSessionActivityGateway &&
+        storedId != null &&
+        storedId.isNotEmpty) {
+      unawaited(refreshPassiveRemoteActivity());
+    } else {
+      Timer.run(_drainQueue);
+    }
   }
 
   Future<bool> _desktopQueueDrainIsAuthorized() async {
@@ -31015,6 +32186,7 @@ class ActiveChat with WidgetsBindingObserver {
 
   Future<void> _drainQueue() async {
     if (_disposed ||
+        _queueWaitsForOwnerTurn ||
         _busyRedirectsInFlight != 0 ||
         mutationsBlockedByOwnershipConflict ||
         _queueLease == QueueLease.parked ||
@@ -31024,6 +32196,7 @@ class ActiveChat with WidgetsBindingObserver {
         _preparedTurnDrainInFlight) {
       return;
     }
+    if (_queueWaitsForReturnReattach()) return;
     if (!await _desktopQueueDrainIsAuthorized()) return;
     if (_disposed ||
         _busyRedirectsInFlight != 0 ||
@@ -31035,6 +32208,8 @@ class ActiveChat with WidgetsBindingObserver {
         _preparedTurnDrainInFlight) {
       return;
     }
+    // The return's reattach may have started during the authority read.
+    if (_queueWaitsForReturnReattach()) return;
     if (_queueHeldForOwnTerminal) {
       // `queued:true` is only sent behind a settled turn: the late terminal of
       // the interrupted one would otherwise be taken for the terminal of this
@@ -31100,6 +32275,7 @@ class ActiveChat with WidgetsBindingObserver {
       }
       _preparedTurnDrainInFlight = true;
       _queueDrainInFlightId = 'prepared:${turn.clientTurnId}';
+      _queuedSubmitRefusedForOwnerTurn = false;
       try {
         final accepted = await send(
           fullText: turn.fullText,
@@ -31109,6 +32285,7 @@ class ActiveChat with WidgetsBindingObserver {
           profile: turn.profile,
           nativeAttachments: turn.activeAttachments,
           queued: true,
+          steer: _steerOriginTurnIds.contains(turn.clientTurnId),
           delivery: next.delivery,
           allowTransportFallbackOverride: next.allowTransportFallback,
         );
@@ -31116,7 +32293,9 @@ class ActiveChat with WidgetsBindingObserver {
             _preparedTurnQueue.isNotEmpty &&
             identical(_preparedTurnQueue.first, next)) {
           _preparedTurnQueue.removeFirst();
+          _ownerTurnWaitAttempt = 0;
           _clearQueuedRetryState(next.turn.clientTurnId);
+          _steerOriginTurnIds.remove(next.turn.clientTurnId);
           final owner = _preparedTurnOwners[next.turn.clientTurnId];
           if (owner?.delivery == next.delivery) {
             _preparedTurnOwners.remove(next.turn.clientTurnId);
@@ -31126,8 +32305,15 @@ class ActiveChat with WidgetsBindingObserver {
           _emit(ActiveChatEvent.queueChanged);
         } else if (!accepted) {
           _blockedPreparedTurnId = next.turn.clientTurnId;
+          _withdrawRefusedQueuedAttempt(next);
+          final waitsForOwner = _queuedSubmitRefusedForOwnerTurn;
+          _queuedSubmitRefusedForOwnerTurn = false;
           _emit(ActiveChatEvent.queueChanged);
-          _scheduleQueuedRetry(next.turn.clientTurnId);
+          if (waitsForOwner) {
+            _waitForOwnerTurn();
+          } else {
+            _scheduleQueuedRetry(next.turn.clientTurnId);
+          }
         }
       } finally {
         _preparedTurnDrainInFlight = false;
@@ -31157,6 +32343,7 @@ class ActiveChat with WidgetsBindingObserver {
         history: _buildHistoryFromMessages(),
         profile: _turnProfile,
         queued: true,
+        steer: _steerOriginTurnIds.contains(next.id),
         allowTransportFallbackOverride: next.allowTransportFallback,
       );
       sentDelivery = _activeTurnDelivery;
@@ -31170,6 +32357,7 @@ class ActiveChat with WidgetsBindingObserver {
     if (accepted) {
       _messageQueue.removeFirst();
       _clearQueuedRetryState(next.id);
+      _steerOriginTurnIds.remove(next.id);
       _unparkQueueLeaseIfEmpty();
       _emit(ActiveChatEvent.queueChanged);
       return;
@@ -31194,6 +32382,69 @@ class ActiveChat with WidgetsBindingObserver {
     // Desktop reintenta de forma acotada (`MAX_AUTO_DRAIN_ATTEMPTS`) y deja la
     // entrada para un envío manual al agotarse.
     _scheduleQueuedTextRetry(next.id);
+  }
+
+  /// A queued attempt refused before acceptance went back to the queue, whose
+  /// row is now its only copy: its bubble would show it as sent while it
+  /// still waits there. The error card stays (it says why it waits) until the
+  /// next attempt replaces it. A delivery whose transport may have reached
+  /// Hermes keeps its bubble: it may be stored.
+  void _withdrawRefusedQueuedAttempt(QueuedPreparedTurn item) {
+    if (item.delivery.transportStarted || item.delivery.acknowledged) return;
+    _withdrawAttemptBubbles(item.turn.clientTurnId, keepErrors: true);
+  }
+
+  void _waitForOwnerTurn() {
+    _queueWaitsForOwnerTurn = true;
+    _armOwnerTurnWait();
+  }
+
+  void _armOwnerTurnWait() {
+    if (_disposed || _ownerTurnWaitTimer != null) return;
+    final attempt = _ownerTurnWaitAttempt++;
+    final delay = Duration(
+      milliseconds: math.min(
+        1000 * (1 << math.min(attempt, 4)),
+        _queuedTransportWaitCap.inMilliseconds,
+      ),
+    );
+    _ownerTurnWaitTimer = Timer(delay, () {
+      _ownerTurnWaitTimer = null;
+      unawaited(_probeOwnerTurnForQueue());
+    });
+  }
+
+  /// Without the roster capability nothing can say the turn ended: the head
+  /// is tried again at this pace, still without spending its budget.
+  Future<void> _probeOwnerTurnForQueue() async {
+    if (_disposed || !_queueWaitsForOwnerTurn) return;
+    if (_desktopGateway is HermesDesktopSessionActivityGateway) {
+      // Says idle → [_releaseOwnerTurnWait] runs from there and drains.
+      await refreshPassiveRemoteActivity();
+      if (_disposed || !_queueWaitsForOwnerTurn) return;
+      if (_passiveRemoteActivityState != DesktopPassiveActivityState.idle) {
+        _armOwnerTurnWait();
+        return;
+      }
+    }
+    _releaseOwnerTurnWait();
+    if (!_queueDrainSuspended && !isStreaming) unawaited(_drainQueue());
+  }
+
+  /// The owner's turn ended (or the user asked to send now): the head blocked
+  /// only by that refusal may go again.
+  void _releaseOwnerTurnWait() {
+    if (!_queueWaitsForOwnerTurn) return;
+    _queueWaitsForOwnerTurn = false;
+    _ownerTurnWaitTimer?.cancel();
+    _ownerTurnWaitTimer = null;
+    // The pace resets only once a send is accepted: a roster that says idle
+    // while the owner still refuses must not turn this into a 1 s loop.
+    final head = _preparedTurnQueue.firstOrNull?.turn;
+    if (head != null && _blockedPreparedTurnId == head.clientTurnId) {
+      _blockedPreparedTurnId = null;
+    }
+    _emit(ActiveChatEvent.queueChanged);
   }
 
   /// Reintento acotado de la cabeza de texto rechazada. Réplica de
@@ -32643,6 +33894,7 @@ class ActiveChat with WidgetsBindingObserver {
         _activeTurnTranscriptBoundaryScopeIsCurrent() &&
         _passiveBoundaryStillMatchesLatestDurableUser();
     final turnEpoch = _advanceTurnEpoch();
+    _lastStartedTurn = turnEpoch;
     if (rebasePassiveBoundary) {
       // The passive busy edge happened before REST could publish this turn.
       // Preserve that stronger causal boundary across the new turn epoch.
@@ -32797,6 +34049,10 @@ class ActiveChat with WidgetsBindingObserver {
     // conservamos la suscripción; llamar a send/submitPrompt lo duplicaría.
     _messageLoadEpoch += 1;
     final turnEpoch = _advanceTurnEpoch();
+    _lastStartedTurn = turnEpoch;
+    _noticeTurn
+      ..locallyStarted = true
+      ..localSubmissionId = _desktopAcceptedQueuedClientTurnId;
     // El turno queued ya fue aceptado antes de que llegue aquí; una lectura
     // intermedia puede contener su user durable y no prueba que sea anterior.
     _captureActiveTurnTranscriptBoundary(
@@ -33322,15 +34578,19 @@ class ActiveChat with WidgetsBindingObserver {
     }
 
     final content = assistantContent.trim();
-    if (content.isNotEmpty && _shouldNotifyReplies && _notifications != null) {
+    // A silent reply is a finished turn with nothing to announce.
+    final delivered = deliveredAssistantContent.trim();
+    if (delivered.isNotEmpty &&
+        _shouldNotifyReplies &&
+        _notifications != null) {
       final notificationText = GeneratedMediaService.stripDirectives(
-        content,
+        delivered,
       ).trim();
+      final noticeTurn = _currentNoticeTurn;
       await _deliverTerminalNotification(
-        () => _notifications.replyReady(
-          preview: notificationText.length > 140
-              ? '${notificationText.substring(0, 140)}…'
-              : notificationText,
+        () => _notifications.turnReplyReady(
+          turn: noticeTurn,
+          preview: NotificationService.replyPreviewSource(notificationText),
           instance: connection.label,
           session: sessionTitle.isNotEmpty ? sessionTitle : sessionId,
           connId: connection.id,
@@ -35205,18 +36465,55 @@ class ActiveChat with WidgetsBindingObserver {
           gateway.connectForeground().then((_) => true),
         );
         if (connected == null || !_stopIsCurrent(stop)) return false;
-        final snapshot = await _stopOperationBeforeDeadline(
-          stop,
-          _resumeDesktopSessionForRecovery(
-            gateway,
-            storedSessionId,
-            profile: profile,
-            legacyModel: model,
-            deferRuntimeCommit: true,
-          ),
-        );
-        if (snapshot == null || !_stopIsCurrent(stop)) return false;
-        if (!_commitDesktopRecoverySnapshot(gateway, snapshot)) return false;
+        // M3: the roster-bound attach is the recovery real Hermes confirms
+        // (the turn loop takes it too); the deferred commit below never
+        // confirms on the production client.
+        DesktopRosterBoundRecovery? roster;
+        if (gateway is HermesDesktopRosterBoundRecoveryGateway) {
+          try {
+            roster = await _stopOperationBeforeDeadline(
+              stop,
+              _resumeAdvertisedDesktopSessionForRecovery(
+                gateway,
+                storedSessionId,
+                profile: profile,
+              ),
+            );
+          } catch (error) {
+            if (!_stopIsCurrent(stop)) return false;
+            if (_isDashboardAuthRequired(error)) rethrow;
+          }
+          if (!_stopIsCurrent(stop)) {
+            if (roster != null) {
+              _releaseOwnerAttach(gateway, recovery: roster);
+            }
+            return false;
+          }
+        }
+        final snapshot =
+            roster?.snapshot ??
+            await _stopOperationBeforeDeadline(
+              stop,
+              _resumeDesktopSessionForRecovery(
+                gateway,
+                storedSessionId,
+                profile: profile,
+                legacyModel: model,
+                deferRuntimeCommit: true,
+              ),
+            );
+        if (snapshot == null || !_stopIsCurrent(stop)) {
+          if (roster != null) _releaseOwnerAttach(gateway, recovery: roster);
+          return false;
+        }
+        final committed = roster != null
+            ? (gateway as HermesDesktopRosterBoundRecoveryGateway)
+                  .consumeRosterBoundRecovery(roster)
+            : _commitDesktopRecoverySnapshot(gateway, snapshot);
+        if (!committed) {
+          if (roster != null) _releaseOwnerAttach(gateway, recovery: roster);
+          return false;
+        }
         _desktopStoredSessionId = snapshot.storedSessionId;
         _adoptDesktopRuntime(
           snapshot.runtimeSessionId,
@@ -35524,6 +36821,7 @@ class ActiveChat with WidgetsBindingObserver {
     _clearDesktopCompactingIndicator();
     // Invalida todos los callbacks del transporte que se está abandonando.
     _advanceTurnEpoch();
+    _cancelledAtTurnRevision = _turnEpoch;
     _messageLoadEpoch += 1;
     _turnSubmittedAtMs = null;
     _activityWatchdogTimer?.cancel();
@@ -35569,6 +36867,39 @@ class ActiveChat with WidgetsBindingObserver {
     if (!deferConfirmation) {
       _emit(ActiveChatEvent.cancelled);
       _drainOrTerminal(expectedEpoch: _turnEpoch);
+    }
+  }
+
+  /// Desktop injectHiddenPrompt: a tool-boundary steer with no local echo.
+  /// A definite refusal can queue. An uncertain write must not be repeated.
+  Future<bool> steerPreview(String text, bool Function() admitted) async {
+    final gateway = _desktopGateway;
+    final runtime = _desktopRuntimeSessionId;
+    if (connection.readOnly ||
+        !admitted() ||
+        !isStreaming ||
+        needsInput ||
+        mutationsBlockedByOwnershipConflict ||
+        desktopCompressionInFlight ||
+        hasAuthoritativePassiveRemoteActivity ||
+        !_usingDesktopGateway ||
+        gateway == null ||
+        runtime == null) {
+      return false;
+    }
+    try {
+      await TuiGatewayClient.withCompressionAuthorization(
+        () =>
+            admitted() &&
+            !_disposed &&
+            _desktopRuntimeSessionId == runtime &&
+            !mutationsBlockedByOwnershipConflict,
+        () => gateway.steer(runtime, text),
+      );
+      return true;
+    } catch (error) {
+      if (activeChatSteerFailureIsSafeToQueue(error)) return false;
+      rethrow;
     }
   }
 
@@ -35655,6 +36986,13 @@ class ActiveChat with WidgetsBindingObserver {
           for (final row in _messages)
             if (_isDurableSteerEcho(row)) canonicalTranscriptIdentity(row)!,
         ],
+        sentAfterRowId: _messages
+            .map(canonicalTranscriptRowId)
+            .whereType<int>()
+            .fold<int?>(
+              null,
+              (newest, id) => newest == null || id > newest ? id : newest,
+            ),
       );
       // Admission precedes the RPC: an echo/history can arrive before its ACK.
       _steerRecords.add(record);
@@ -35712,6 +37050,7 @@ class ActiveChat with WidgetsBindingObserver {
 
         if (disposition == DesktopRedirectDisposition.rejected) {
           rollbackOptimisticMessage();
+          if (!interrupt) _pendingSteerFallbackEnqueue = true;
           return (disposition: disposition, usedLegacySteer: usedLegacySteer);
         }
 
@@ -35745,6 +37084,23 @@ class ActiveChat with WidgetsBindingObserver {
         return (disposition: disposition, usedLegacySteer: usedLegacySteer);
       } catch (error) {
         rollbackOptimisticMessage();
+        if (kDebugMode) {
+          final isRpc = error is TuiGatewayRpcError;
+          debugPrint(
+            '[active-chat] live_correction_failed '
+            'mode=steer '
+            'interrupt=$interrupt '
+            'method=${isRpc ? error.method : 'none'} '
+            'code=${isRpc && error.code != null ? error.code : 'none'} '
+            'reason=${isRpc ? _sanitizePromptFailureReason(error.reason) : 'none'} '
+            'type=${error.runtimeType}',
+          );
+        }
+        if (!interrupt &&
+            (activeChatSteerFailureIsSafeToQueue(error) ||
+                (error is StateError && error.message.startsWith('run_not_')))) {
+          _pendingSteerFallbackEnqueue = true;
+        }
         if (!interrupt && error is TuiGatewayRpcError && error.code == -32601) {
           _busySteerUnsupported = true;
           _emit(ActiveChatEvent.busyInputModeChanged);
@@ -35833,6 +37189,9 @@ class ActiveChat with WidgetsBindingObserver {
         _resumeReconcileFlight = null;
       }
       _notifyResumeReconciliationSettled();
+      if (_desktopAutomaticReattach == null && !resumeReconciliationInFlight) {
+        _drainQueueAfterReturnReattach();
+      }
       if (!_disposed && _transportForeground && _resumeTransportPending) {
         // A newer lifecycle edge cancelled this flight; finish its resume too.
         scheduleMicrotask(() => unawaited(reconcileAfterResume()));
@@ -36375,11 +37734,14 @@ class ActiveChat with WidgetsBindingObserver {
     _queuedRetryTimer = null;
     _queuedTransportWaitTimer?.cancel();
     _queuedTransportWaitTimer = null;
+    _ownerTurnWaitTimer?.cancel();
+    _ownerTurnWaitTimer = null;
     _queuedTextRetryTimer?.cancel();
     _queuedTextRetryTimer = null;
     _tokenFlushTimer?.cancel();
     _terminalTimer?.cancel();
     _desktopEventSubscription?.cancel();
+    _replayGapSubscription?.cancel();
     final gateway = _desktopGateway;
     if (gateway is TuiGatewayClient) gateway.releaseCanonicalOwner(this);
     if (gateway is ConnectionLinkSource) {
@@ -37632,12 +38994,12 @@ class ActiveChatService {
                   profile: owner.isEmpty ? null : owner,
                   readOnly: chat.connection.readOnly,
                   hideSensitive:
-                      chat._notifications?.hideSensitiveContent ?? true,
+                      chat._notifications?.hideSensitiveContentChoice ?? true,
                 ) ??
                 homeWidgetNeedForPrompt(
                   chat.pendingInteractivePrompt?.request,
                   hideSensitive:
-                      chat._notifications?.hideSensitiveContent ?? true,
+                      chat._notifications?.hideSensitiveContentChoice ?? true,
                 )
           : null,
     );
@@ -38160,6 +39522,24 @@ class ActiveChatService {
   /// timestamp, not a timer: a resume leaves nothing pending behind it).
   DateTime? _networkBackoffSealedAt;
   DateTime? _lastNetworkChangeAt;
+
+  /// Unparks every tracked chat and warm gateway before foreground recovery
+  /// runs (CHAT-01). `HermesAppState` registers as a `WidgetsBindingObserver`
+  /// before any `ActiveChat`, so calling this first ensures `wakeAfterResume()`,
+  /// `requestImmediateTransportRecovery()`, and `reconcileAfterResume()` do not
+  /// discard visible chats while `_transportForeground == false` or sockets
+  /// remain `_backgroundParked == true`.
+  void prepareForegroundResume() {
+    for (final parked in _warmGateways.values.toList()) {
+      final gateway = parked.gateway;
+      if (gateway is TuiGatewayClient) {
+        gateway.setBackgroundParked(false);
+      }
+    }
+    for (final chat in _chats.values.toList()) {
+      chat._unparkForForegroundResume(scheduleReconcile: false);
+    }
+  }
 
   /// Validated-network signal (`available`): probes every live socket and
   /// wakes each chat. Like Desktop's `forceReconnectNow`, only the
@@ -38764,6 +40144,8 @@ class ActiveChatService {
     if (sessionId.isEmpty) return null;
     final tasks = status.tasks;
     return LiveTurnSnapshot(
+      turn: chat._currentNoticeTurn,
+      notifyOnFinish: chat._shouldNotifyReplies,
       connId: chat.connection.id,
       profile: chat.sessionProfile,
       sessionId: sessionId,

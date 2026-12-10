@@ -1,0 +1,111 @@
+{
+  "event": "needs.changed",
+  "frame": {
+    "jsonrpc": "2.0",
+    "method": "event",
+    "params": {
+      "type": "needs.changed",
+      "payload": {
+        "count": 5,
+        "needs": [
+          {
+            "id": "need_apr_AAAAAAAAAAAAAAAAAAAAA7",
+            "kind": "approval",
+            "work": "wrk_Lg1nF1xAAAAAAAAAAAAAAA",
+            "session": "cas_C0deAAAAAAAAAAAAAAAAAA",
+            "agent": "claude",
+            "title": "Arreglar el inicio de sesión",
+            "since": 1795800125.0,
+            "approval": {
+              "request_id": "apr_AAAAAAAAAAAAAAAAAAAAA7",
+              "title": "Run this command?",
+              "command": "npm test",
+              "choices": [
+                "deny",
+                "once"
+              ],
+              "cwd": "/home/me/work/tienda/.worktrees/arreglar-el-inicio-de-sesion"
+            },
+            "subagent": null
+          },
+          {
+            "id": "need_wrk_Pr0p0salAAAAAAAAAAAAAA",
+            "kind": "proposal",
+            "work": "wrk_Pr0p0salAAAAAAAAAAAAAA",
+            "session": null,
+            "agent": "claude",
+            "title": "Exportar pedidos a Excel",
+            "since": 1795800200.0,
+            "subagent": null
+          },
+          {
+            "id": "need_signed_out_codex",
+            "kind": "signed_out",
+            "work": "wrk_F0rmAAAAAAAAAAAAAAAAAA",
+            "session": "cas_F0rmC0dexAAAAAAAAAAAAA",
+            "agent": "codex",
+            "title": "Formulario de contacto",
+            "since": 1795800090.0,
+            "login": "codex login",
+            "subagent": null
+          },
+          {
+            "id": "need_apr_SubAAAAAAAAAAAAAAAAAAA",
+            "kind": "approval",
+            "work": "wrk_Lg1nF1xAAAAAAAAAAAAAAA",
+            "session": "cas_C0deAAAAAAAAAAAAAAAAAA",
+            "agent": "claude",
+            "title": "Arreglar el inicio de sesión",
+            "since": 1795800126.0,
+            "subagent": {
+              "id": "toolu_01EscribirPruebas0002",
+              "name": "general-purpose"
+            },
+            "approval": {
+              "request_id": "apr_SubAAAAAAAAAAAAAAAAAAA",
+              "title": "Run this command?",
+              "command": "npm test -- sesion",
+              "choices": [
+                "deny",
+                "once"
+              ],
+              "cwd": "/home/me/work/tienda/.worktrees/arreglar-el-inicio-de-sesion",
+              "subagent": {
+                "id": "toolu_01EscribirPruebas0002",
+                "name": "general-purpose"
+              }
+            }
+          },
+          {
+            "id": "need_apr_He1pAAAAAAAAAAAAAAAAAA",
+            "kind": "approval",
+            "work": "wrk_Lg1nF1xAAAAAAAAAAAAAAA",
+            "session": "cas_He1perAAAAAAAAAAAAAAAA",
+            "agent": "codex",
+            "title": "Arreglar el inicio de sesión",
+            "since": 1795800128.0,
+            "subagent": {
+              "id": "sa-0-1a2b3c4d",
+              "name": "Codex"
+            },
+            "approval": {
+              "request_id": "apr_He1pAAAAAAAAAAAAAAAAAA",
+              "title": "Run this command?",
+              "command": "npm test -- cierre",
+              "choices": [
+                "deny",
+                "once"
+              ],
+              "cwd": "/home/me/work/tienda/.worktrees/arreglar-el-inicio-de-sesion",
+              "subagent": {
+                "id": "sa-0-1a2b3c4d",
+                "name": "Codex"
+              }
+            }
+          }
+        ]
+      }
+    }
+  },
+  "notes": "At most 1/s. `count` is the amber number everywhere."
+}

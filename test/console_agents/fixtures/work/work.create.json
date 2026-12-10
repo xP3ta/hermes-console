@@ -1,0 +1,1633 @@
+{
+  "method": "work.create",
+  "request": {
+    "jsonrpc": "2.0",
+    "id": 2,
+    "method": "work.create",
+    "params": {
+      "title": "Arreglar el inicio de sesión",
+      "brief": "Corrige que la sesión caduque antes de tiempo. Máximo 7 días. Añade una prueba.",
+      "plan": "Corregir la caducidad, máximo 7 días, y probarlo.",
+      "agents": [
+        {
+          "agent": "claude",
+          "role": "code"
+        },
+        {
+          "agent": "codex",
+          "role": "review"
+        }
+      ],
+      "folder": "/home/me/work/tienda",
+      "worktree": {
+        "mode": "new"
+      },
+      "host": "local",
+      "permissions": "ask",
+      "origin": {
+        "kind": "chat",
+        "session": "fb4d759a"
+      },
+      "start": true,
+      "client_request_id": "android-7d1c2a9e"
+    }
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 2,
+    "result": {
+      "work": {
+        "id": "wrk_Lg1nF1xAAAAAAAAAAAAAAA",
+        "title": "Arreglar el inicio de sesión",
+        "brief": "Corrige que la sesión caduque antes de tiempo. Máximo 7 días. Añade una prueba.",
+        "plan": "Corregir la caducidad, máximo 7 días, y probarlo.",
+        "state": "running",
+        "attention": null,
+        "needs_count": 0,
+        "archived": false,
+        "created_by": {
+          "kind": "owner",
+          "profile": null,
+          "label": null,
+          "session": null,
+          "client": "android"
+        },
+        "origin": {
+          "kind": "chat",
+          "session": "fb4d759a",
+          "url": null,
+          "ref": null,
+          "title": null
+        },
+        "host": {
+          "id": "local",
+          "kind": "local",
+          "label": "Mi servidor"
+        },
+        "folder": "/home/me/work/tienda",
+        "worktree": {
+          "path": "/home/me/work/tienda/.worktrees/arreglar-el-inicio-de-sesion",
+          "branch": "hermes/arreglar-el-inicio-de-sesion",
+          "base": "main",
+          "repo_root": "/home/me/work/tienda",
+          "created": true
+        },
+        "permissions": "ask",
+        "apps": {
+          "mcp": []
+        },
+        "agents": [
+          {
+            "session": "cas_C0deAAAAAAAAAAAAAAAAAA",
+            "agent": "claude",
+            "label": "Claude Code",
+            "mark": "claudecode-color.svg",
+            "role": "code",
+            "parent": null,
+            "subagent_id": null,
+            "depth": null,
+            "permissions": "ask",
+            "task": null,
+            "permission_notes": [],
+            "state": "running",
+            "turn": "running",
+            "steer": "native",
+            "apps": "none",
+            "helpers": {
+              "request": "on",
+              "native": "activity"
+            },
+            "account": null
+          },
+          {
+            "session": "cas_Rev1ewAAAAAAAAAAAAAAAA",
+            "agent": "codex",
+            "label": "Codex",
+            "mark": "codex-color.svg",
+            "role": "review",
+            "parent": null,
+            "subagent_id": null,
+            "depth": null,
+            "permissions": "ask",
+            "task": null,
+            "permission_notes": [],
+            "state": "stopped",
+            "turn": "idle",
+            "steer": "native",
+            "apps": "none",
+            "helpers": {
+              "request": "unavailable",
+              "native": "activity"
+            },
+            "account": null
+          }
+        ],
+        "subagents": [],
+        "helpers": {
+          "running": 0,
+          "waiting": 0,
+          "done": 0,
+          "failed": 0,
+          "total": 0
+        },
+        "stages": [
+          {
+            "kind": "code",
+            "by": {
+              "kind": "agent",
+              "id": "cas_C0deAAAAAAAAAAAAAAAAAA",
+              "label": "Claude Code"
+            },
+            "state": "now",
+            "round": 1,
+            "started_at": 1795800021.0,
+            "ended_at": null,
+            "text": null,
+            "tasks": []
+          },
+          {
+            "kind": "review",
+            "by": {
+              "kind": "agent",
+              "id": "cas_Rev1ewAAAAAAAAAAAAAAAA",
+              "label": "Codex"
+            },
+            "state": "next",
+            "round": 1,
+            "started_at": null,
+            "ended_at": null,
+            "text": null,
+            "tasks": []
+          },
+          {
+            "kind": "save",
+            "by": {
+              "kind": "owner",
+              "id": null,
+              "label": null
+            },
+            "state": "next",
+            "round": 1,
+            "started_at": null,
+            "ended_at": null,
+            "text": null,
+            "tasks": []
+          }
+        ],
+        "current": {
+          "stage": 0,
+          "session": "cas_C0deAAAAAAAAAAAAAAAAAA",
+          "kind": "starting",
+          "task": null,
+          "tool": null,
+          "since": 1795800021.0
+        },
+        "review": {
+          "round": 1,
+          "max_rounds": 2,
+          "verdict": null
+        },
+        "changes": null,
+        "summary": null,
+        "created_at": 1795800000.0,
+        "updated_at": 1795800021.0,
+        "rev": 30,
+        "tests": null
+      }
+    }
+  },
+  "examples": [
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 50,
+        "method": "work.create",
+        "params": {
+          "title": "Exportar pedidos a Excel",
+          "brief": "Añade un botón que exporte los pedidos del mes a .xlsx.",
+          "plan": "Botón de exportar y una prueba.",
+          "agents": [
+            {
+              "agent": "claude",
+              "role": "code"
+            }
+          ],
+          "folder": "/home/me/work/tienda",
+          "permissions": "edits",
+          "origin": {
+            "kind": "chat",
+            "session": "fb4d759a"
+          },
+          "start": true,
+          "created_by_tool": {
+            "profile": "atlas",
+            "session": "fb4d759a",
+            "tool_call_id": "call-24"
+          },
+          "client_request_id": "call-24"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 50,
+        "result": {
+          "work": {
+            "id": "wrk_Pr0p0salAAAAAAAAAAAAAA",
+            "title": "Exportar pedidos a Excel",
+            "brief": "Añade un botón que exporte los pedidos del mes a .xlsx.",
+            "plan": "Botón de exportar y una prueba.",
+            "state": "proposed",
+            "attention": {
+              "kind": "proposal",
+              "session": null,
+              "since": 1795800200.0
+            },
+            "needs_count": 1,
+            "archived": false,
+            "created_by": {
+              "kind": "bot",
+              "profile": "atlas",
+              "label": "Atlas",
+              "session": "fb4d759a",
+              "client": null
+            },
+            "origin": {
+              "kind": "chat",
+              "session": "fb4d759a",
+              "url": null,
+              "ref": null,
+              "title": null
+            },
+            "host": {
+              "id": "local",
+              "kind": "local",
+              "label": "Mi servidor"
+            },
+            "folder": "/home/me/work/tienda",
+            "worktree": null,
+            "permissions": "edits",
+            "apps": {
+              "mcp": []
+            },
+            "agents": [
+              {
+                "session": null,
+                "agent": "claude",
+                "label": "Claude Code",
+                "mark": "claudecode-color.svg",
+                "role": "code",
+                "parent": null,
+                "subagent_id": null,
+                "depth": null,
+                "permissions": "edits",
+                "task": null,
+                "permission_notes": [],
+                "state": null,
+                "turn": "idle",
+                "steer": "native",
+                "apps": "none",
+                "helpers": {
+                  "request": "on",
+                  "native": "activity"
+                },
+                "account": null
+              }
+            ],
+            "subagents": [],
+            "helpers": {
+              "running": 0,
+              "waiting": 0,
+              "done": 0,
+              "failed": 0,
+              "total": 0
+            },
+            "stages": [
+              {
+                "kind": "plan",
+                "by": {
+                  "kind": "bot",
+                  "id": "atlas",
+                  "label": "Atlas"
+                },
+                "state": "waiting",
+                "round": 1,
+                "started_at": 1795800200.0,
+                "ended_at": null,
+                "text": "Botón de exportar y una prueba.",
+                "tasks": []
+              },
+              {
+                "kind": "code",
+                "by": {
+                  "kind": "agent",
+                  "id": null,
+                  "label": "Claude Code"
+                },
+                "state": "next",
+                "round": 1,
+                "started_at": null,
+                "ended_at": null,
+                "text": null,
+                "tasks": []
+              },
+              {
+                "kind": "save",
+                "by": {
+                  "kind": "owner",
+                  "id": null,
+                  "label": null
+                },
+                "state": "next",
+                "round": 1,
+                "started_at": null,
+                "ended_at": null,
+                "text": null,
+                "tasks": []
+              }
+            ],
+            "current": {
+              "stage": 0,
+              "session": null,
+              "kind": "waiting_owner",
+              "task": null,
+              "tool": null,
+              "since": 1795800200.0
+            },
+            "review": null,
+            "changes": null,
+            "summary": null,
+            "created_at": 1795800200.0,
+            "updated_at": 1795800200.0,
+            "rev": 43,
+            "tests": null
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 51,
+        "method": "work.create",
+        "params": {
+          "title": "x",
+          "brief": "y",
+          "permissions": "full",
+          "confirm_full": true,
+          "created_by_tool": {
+            "profile": "atlas",
+            "session": "fb4d759a",
+            "tool_call_id": "call-25"
+          },
+          "client_request_id": "call-25"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 51,
+        "error": {
+          "code": -32000,
+          "message": "a bot's work cannot have full access",
+          "data": {
+            "reason": "bot_forbidden"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 60,
+        "method": "work.create",
+        "params": {
+          "title": "Arreglar el inicio de sesión",
+          "brief": "Corrige que la sesión caduque antes de tiempo. Máximo 7 días. Añade una prueba.",
+          "plan": "Corregir la caducidad, máximo 7 días, y probarlo.",
+          "agents": [
+            {
+              "agent": "claude",
+              "role": "code"
+            },
+            {
+              "agent": "codex",
+              "role": "code",
+              "task": "Solo las pruebas, en tests/."
+            },
+            {
+              "agent": "codex",
+              "role": "review"
+            }
+          ],
+          "folder": "/home/me/work/tienda",
+          "worktree": {
+            "mode": "new"
+          },
+          "host": "local",
+          "permissions": "ask",
+          "origin": {
+            "kind": "chat",
+            "session": "fb4d759a"
+          },
+          "start": true,
+          "client_request_id": "android-two-coders"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 60,
+        "result": {
+          "work": {
+            "id": "wrk_Lg1nF1xAAAAAAAAAAAAAAA",
+            "title": "Arreglar el inicio de sesión",
+            "brief": "Corrige que la sesión caduque antes de tiempo. Máximo 7 días. Añade una prueba.",
+            "plan": "Corregir la caducidad, máximo 7 días, y probarlo.",
+            "state": "running",
+            "attention": null,
+            "needs_count": 0,
+            "archived": false,
+            "created_by": {
+              "kind": "owner",
+              "profile": null,
+              "label": null,
+              "session": null,
+              "client": "android"
+            },
+            "origin": {
+              "kind": "chat",
+              "session": "fb4d759a",
+              "url": null,
+              "ref": null,
+              "title": null
+            },
+            "host": {
+              "id": "local",
+              "kind": "local",
+              "label": "Mi servidor"
+            },
+            "folder": "/home/me/work/tienda",
+            "worktree": {
+              "path": "/home/me/work/tienda/.worktrees/arreglar-el-inicio-de-sesion",
+              "branch": "hermes/arreglar-el-inicio-de-sesion",
+              "base": "main",
+              "repo_root": "/home/me/work/tienda",
+              "created": true
+            },
+            "permissions": "ask",
+            "apps": {
+              "mcp": []
+            },
+            "agents": [
+              {
+                "session": "cas_C0deAAAAAAAAAAAAAAAAAA",
+                "agent": "claude",
+                "label": "Claude Code",
+                "mark": "claudecode-color.svg",
+                "role": "code",
+                "parent": null,
+                "subagent_id": null,
+                "depth": null,
+                "permissions": "ask",
+                "task": null,
+                "permission_notes": [],
+                "state": "running",
+                "turn": "running",
+                "steer": "native",
+                "apps": "none",
+                "helpers": {
+                  "request": "on",
+                  "native": "activity"
+                },
+                "account": null
+              },
+              {
+                "session": "cas_C0der2AAAAAAAAAAAAAAAA",
+                "agent": "codex",
+                "label": "Codex",
+                "mark": "codex-color.svg",
+                "role": "code",
+                "parent": null,
+                "subagent_id": null,
+                "depth": null,
+                "permissions": "ask",
+                "task": "Solo las pruebas, en tests/.",
+                "permission_notes": [],
+                "state": "running",
+                "turn": "running",
+                "steer": "native",
+                "apps": "none",
+                "helpers": {
+                  "request": "unavailable",
+                  "native": "activity"
+                },
+                "account": null
+              },
+              {
+                "session": "cas_Rev1ewAAAAAAAAAAAAAAAA",
+                "agent": "codex",
+                "label": "Codex",
+                "mark": "codex-color.svg",
+                "role": "review",
+                "parent": null,
+                "subagent_id": null,
+                "depth": null,
+                "permissions": "ask",
+                "task": null,
+                "permission_notes": [],
+                "state": "stopped",
+                "turn": "idle",
+                "steer": "native",
+                "apps": "none",
+                "helpers": {
+                  "request": "unavailable",
+                  "native": "activity"
+                },
+                "account": null
+              }
+            ],
+            "subagents": [],
+            "helpers": {
+              "running": 0,
+              "waiting": 0,
+              "done": 0,
+              "failed": 0,
+              "total": 0
+            },
+            "stages": [
+              {
+                "kind": "code",
+                "by": {
+                  "kind": "agent",
+                  "id": "cas_C0deAAAAAAAAAAAAAAAAAA",
+                  "label": "Claude Code"
+                },
+                "state": "now",
+                "round": 1,
+                "started_at": 1795800021.0,
+                "ended_at": null,
+                "text": null,
+                "tasks": [],
+                "others": [
+                  {
+                    "kind": "agent",
+                    "id": "cas_C0der2AAAAAAAAAAAAAAAA",
+                    "label": "Codex"
+                  }
+                ]
+              },
+              {
+                "kind": "review",
+                "by": {
+                  "kind": "agent",
+                  "id": "cas_Rev1ewAAAAAAAAAAAAAAAA",
+                  "label": "Codex"
+                },
+                "state": "next",
+                "round": 1,
+                "started_at": null,
+                "ended_at": null,
+                "text": null,
+                "tasks": []
+              },
+              {
+                "kind": "save",
+                "by": {
+                  "kind": "owner",
+                  "id": null,
+                  "label": null
+                },
+                "state": "next",
+                "round": 1,
+                "started_at": null,
+                "ended_at": null,
+                "text": null,
+                "tasks": []
+              }
+            ],
+            "current": {
+              "stage": 0,
+              "session": "cas_C0deAAAAAAAAAAAAAAAAAA",
+              "kind": "starting",
+              "task": null,
+              "tool": null,
+              "since": 1795800021.0
+            },
+            "review": {
+              "round": 1,
+              "max_rounds": 2,
+              "verdict": null
+            },
+            "changes": null,
+            "summary": null,
+            "created_at": 1795800000.0,
+            "updated_at": 1795800021.0,
+            "rev": 30,
+            "tests": null
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 76,
+        "method": "work.create",
+        "params": {
+          "title": "Arreglar el menú",
+          "brief": "El menú se corta en móvil (ver captura).",
+          "attachments": [
+            "att_Pic0AAAAAAAAAAAAAAAAAA"
+          ],
+          "client": "android",
+          "client_request_id": "and-7f3c"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 76,
+        "result": {
+          "work": {
+            "id": "wrk_Lg1nF1xAAAAAAAAAAAAAAA",
+            "title": "Arreglar el inicio de sesión",
+            "brief": "Corrige que la sesión caduque antes de tiempo. Máximo 7 días. Añade una prueba.",
+            "plan": "Corregir la caducidad, máximo 7 días, y probarlo.",
+            "state": "running",
+            "attention": null,
+            "needs_count": 0,
+            "archived": false,
+            "created_by": {
+              "kind": "owner",
+              "profile": null,
+              "label": null,
+              "session": null,
+              "client": "android"
+            },
+            "origin": {
+              "kind": "chat",
+              "session": "fb4d759a",
+              "url": null,
+              "ref": null,
+              "title": null
+            },
+            "host": {
+              "id": "local",
+              "kind": "local",
+              "label": "Mi servidor"
+            },
+            "folder": "/home/me/work/tienda",
+            "worktree": {
+              "path": "/home/me/work/tienda/.worktrees/arreglar-el-inicio-de-sesion",
+              "branch": "hermes/arreglar-el-inicio-de-sesion",
+              "base": "main",
+              "repo_root": "/home/me/work/tienda",
+              "created": true
+            },
+            "permissions": "ask",
+            "apps": {
+              "mcp": []
+            },
+            "agents": [
+              {
+                "session": "cas_C0deAAAAAAAAAAAAAAAAAA",
+                "agent": "claude",
+                "label": "Claude Code",
+                "mark": "claudecode-color.svg",
+                "role": "code",
+                "parent": null,
+                "subagent_id": null,
+                "depth": null,
+                "permissions": "ask",
+                "task": null,
+                "permission_notes": [],
+                "state": "running",
+                "turn": "running",
+                "steer": "native",
+                "apps": "none",
+                "helpers": {
+                  "request": "on",
+                  "native": "activity"
+                },
+                "account": null
+              },
+              {
+                "session": "cas_Rev1ewAAAAAAAAAAAAAAAA",
+                "agent": "codex",
+                "label": "Codex",
+                "mark": "codex-color.svg",
+                "role": "review",
+                "parent": null,
+                "subagent_id": null,
+                "depth": null,
+                "permissions": "ask",
+                "task": null,
+                "permission_notes": [],
+                "state": "stopped",
+                "turn": "idle",
+                "steer": "native",
+                "apps": "none",
+                "helpers": {
+                  "request": "unavailable",
+                  "native": "activity"
+                },
+                "account": null
+              }
+            ],
+            "subagents": [],
+            "helpers": {
+              "running": 0,
+              "waiting": 0,
+              "done": 0,
+              "failed": 0,
+              "total": 0
+            },
+            "stages": [
+              {
+                "kind": "code",
+                "by": {
+                  "kind": "agent",
+                  "id": "cas_C0deAAAAAAAAAAAAAAAAAA",
+                  "label": "Claude Code"
+                },
+                "state": "now",
+                "round": 1,
+                "started_at": 1795800021.0,
+                "ended_at": null,
+                "text": null,
+                "tasks": []
+              },
+              {
+                "kind": "review",
+                "by": {
+                  "kind": "agent",
+                  "id": "cas_Rev1ewAAAAAAAAAAAAAAAA",
+                  "label": "Codex"
+                },
+                "state": "next",
+                "round": 1,
+                "started_at": null,
+                "ended_at": null,
+                "text": null,
+                "tasks": []
+              },
+              {
+                "kind": "save",
+                "by": {
+                  "kind": "owner",
+                  "id": null,
+                  "label": null
+                },
+                "state": "next",
+                "round": 1,
+                "started_at": null,
+                "ended_at": null,
+                "text": null,
+                "tasks": []
+              }
+            ],
+            "current": {
+              "stage": 0,
+              "session": "cas_C0deAAAAAAAAAAAAAAAAAA",
+              "kind": "starting",
+              "task": null,
+              "tool": null,
+              "since": 1795800021.0
+            },
+            "review": {
+              "round": 1,
+              "max_rounds": 2,
+              "verdict": null
+            },
+            "changes": null,
+            "summary": null,
+            "created_at": 1795800000.0,
+            "updated_at": 1795800021.0,
+            "rev": 30,
+            "tests": null
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 60,
+        "method": "work.create",
+        "params": {
+          "title": "Arreglar el inicio de sesión",
+          "brief": "Corrige que la sesión caduque antes de tiempo. Máximo 7 días. Añade una prueba.",
+          "plan": "Corregir la caducidad, máximo 7 días, y probarlo.",
+          "agents": [
+            {
+              "agent": "claude",
+              "role": "code",
+              "account": "trabajo"
+            },
+            {
+              "agent": "codex",
+              "role": "review",
+              "account": "default"
+            }
+          ],
+          "folder": "/home/me/work/tienda",
+          "worktree": {
+            "mode": "new"
+          },
+          "host": "local",
+          "permissions": "ask",
+          "origin": {
+            "kind": "chat",
+            "session": "fb4d759a"
+          },
+          "start": true,
+          "client_request_id": "desktop-acc-1",
+          "client": "desktop"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 60,
+        "result": {
+          "work": {
+            "id": "wrk_Lg1nF1xAAAAAAAAAAAAAAA",
+            "title": "Arreglar el inicio de sesión",
+            "brief": "Corrige que la sesión caduque antes de tiempo. Máximo 7 días. Añade una prueba.",
+            "plan": "Corregir la caducidad, máximo 7 días, y probarlo.",
+            "state": "running",
+            "attention": null,
+            "needs_count": 0,
+            "archived": false,
+            "created_by": {
+              "kind": "owner",
+              "profile": null,
+              "label": null,
+              "session": null,
+              "client": "android"
+            },
+            "origin": {
+              "kind": "chat",
+              "session": "fb4d759a",
+              "url": null,
+              "ref": null,
+              "title": null
+            },
+            "host": {
+              "id": "local",
+              "kind": "local",
+              "label": "Mi servidor"
+            },
+            "folder": "/home/me/work/tienda",
+            "worktree": {
+              "path": "/home/me/work/tienda/.worktrees/arreglar-el-inicio-de-sesion",
+              "branch": "hermes/arreglar-el-inicio-de-sesion",
+              "base": "main",
+              "repo_root": "/home/me/work/tienda",
+              "created": true
+            },
+            "permissions": "ask",
+            "apps": {
+              "mcp": []
+            },
+            "agents": [
+              {
+                "session": "cas_C0deAAAAAAAAAAAAAAAAAA",
+                "agent": "claude",
+                "label": "Claude Code",
+                "mark": "claudecode-color.svg",
+                "role": "code",
+                "parent": null,
+                "subagent_id": null,
+                "depth": null,
+                "permissions": "ask",
+                "task": null,
+                "permission_notes": [],
+                "state": "running",
+                "turn": "running",
+                "steer": "native",
+                "apps": "none",
+                "helpers": {
+                  "request": "on",
+                  "native": "activity"
+                },
+                "account": "trabajo"
+              },
+              {
+                "session": "cas_Rev1ewAAAAAAAAAAAAAAAA",
+                "agent": "codex",
+                "label": "Codex",
+                "mark": "codex-color.svg",
+                "role": "review",
+                "parent": null,
+                "subagent_id": null,
+                "depth": null,
+                "permissions": "ask",
+                "task": null,
+                "permission_notes": [],
+                "state": "stopped",
+                "turn": "idle",
+                "steer": "native",
+                "apps": "none",
+                "helpers": {
+                  "request": "unavailable",
+                  "native": "activity"
+                },
+                "account": null
+              }
+            ],
+            "subagents": [],
+            "helpers": {
+              "running": 0,
+              "waiting": 0,
+              "done": 0,
+              "failed": 0,
+              "total": 0
+            },
+            "stages": [
+              {
+                "kind": "code",
+                "by": {
+                  "kind": "agent",
+                  "id": "cas_C0deAAAAAAAAAAAAAAAAAA",
+                  "label": "Claude Code"
+                },
+                "state": "now",
+                "round": 1,
+                "started_at": 1795800021.0,
+                "ended_at": null,
+                "text": null,
+                "tasks": []
+              },
+              {
+                "kind": "review",
+                "by": {
+                  "kind": "agent",
+                  "id": "cas_Rev1ewAAAAAAAAAAAAAAAA",
+                  "label": "Codex"
+                },
+                "state": "next",
+                "round": 1,
+                "started_at": null,
+                "ended_at": null,
+                "text": null,
+                "tasks": []
+              },
+              {
+                "kind": "save",
+                "by": {
+                  "kind": "owner",
+                  "id": null,
+                  "label": null
+                },
+                "state": "next",
+                "round": 1,
+                "started_at": null,
+                "ended_at": null,
+                "text": null,
+                "tasks": []
+              }
+            ],
+            "current": {
+              "stage": 0,
+              "session": "cas_C0deAAAAAAAAAAAAAAAAAA",
+              "kind": "starting",
+              "task": null,
+              "tool": null,
+              "since": 1795800021.0
+            },
+            "review": {
+              "round": 1,
+              "max_rounds": 2,
+              "verdict": null
+            },
+            "changes": null,
+            "summary": null,
+            "created_at": 1795800000.0,
+            "updated_at": 1795800021.0,
+            "rev": 30,
+            "tests": null
+          }
+        }
+      },
+      "note": "§10.20: each agent runs as the Console Code account chosen (`default` = the dashboard's own sign-in, echoed as null); the claude session gets CLAUDE_CONFIG_DIR=~/.ccode/accounts/claude/trabajo"
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 77,
+        "method": "work.create",
+        "params": {
+          "title": "Notas",
+          "brief": "Ordena las notas.",
+          "agents": [
+            {
+              "agent": "claude",
+              "role": "code"
+            }
+          ],
+          "folder": "/home/me/notas",
+          "permissions": "edits",
+          "origin": {
+            "kind": "chat",
+            "session": "fb4d759a"
+          },
+          "start": true,
+          "created_by_tool": {
+            "profile": "atlas",
+            "session": "fb4d759a",
+            "tool_call_id": "call-31"
+          },
+          "client_request_id": "call-31",
+          "worktree": {
+            "mode": "none"
+          }
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 77,
+        "result": {
+          "work": {
+            "id": "wrk_N0tasAAAAAAAAAAAAAAAAA",
+            "title": "Notas",
+            "brief": "Añade un botón que exporte los pedidos del mes a .xlsx.",
+            "plan": null,
+            "state": "proposed",
+            "attention": {
+              "kind": "proposal",
+              "session": null,
+              "since": 1795800200.0
+            },
+            "needs_count": 1,
+            "archived": false,
+            "created_by": {
+              "kind": "bot",
+              "profile": "atlas",
+              "label": "Atlas",
+              "session": "fb4d759a",
+              "client": null
+            },
+            "origin": {
+              "kind": "chat",
+              "session": "fb4d759a",
+              "url": null,
+              "ref": null,
+              "title": null
+            },
+            "host": {
+              "id": "local",
+              "kind": "local",
+              "label": "Mi servidor"
+            },
+            "folder": "/home/me/notas",
+            "worktree": null,
+            "permissions": "edits",
+            "apps": {
+              "mcp": []
+            },
+            "agents": [
+              {
+                "session": null,
+                "agent": "claude",
+                "label": "Claude Code",
+                "mark": "claudecode-color.svg",
+                "role": "code",
+                "parent": null,
+                "subagent_id": null,
+                "depth": null,
+                "permissions": "edits",
+                "task": null,
+                "permission_notes": [],
+                "state": null,
+                "turn": "idle",
+                "steer": "native",
+                "apps": "none",
+                "helpers": {
+                  "request": "on",
+                  "native": "activity"
+                },
+                "account": null
+              }
+            ],
+            "subagents": [],
+            "helpers": {
+              "running": 0,
+              "waiting": 0,
+              "done": 0,
+              "failed": 0,
+              "total": 0
+            },
+            "stages": [
+              {
+                "kind": "plan",
+                "by": {
+                  "kind": "bot",
+                  "id": "atlas",
+                  "label": "Atlas"
+                },
+                "state": "waiting",
+                "round": 1,
+                "started_at": 1795800200.0,
+                "ended_at": null,
+                "text": null,
+                "tasks": []
+              },
+              {
+                "kind": "code",
+                "by": {
+                  "kind": "agent",
+                  "id": null,
+                  "label": "Claude Code"
+                },
+                "state": "next",
+                "round": 1,
+                "started_at": null,
+                "ended_at": null,
+                "text": null,
+                "tasks": []
+              },
+              {
+                "kind": "save",
+                "by": {
+                  "kind": "owner",
+                  "id": null,
+                  "label": null
+                },
+                "state": "next",
+                "round": 1,
+                "started_at": null,
+                "ended_at": null,
+                "text": null,
+                "tasks": []
+              }
+            ],
+            "current": {
+              "stage": 0,
+              "session": null,
+              "kind": "waiting_owner",
+              "task": null,
+              "tool": null,
+              "since": 1795800200.0
+            },
+            "review": null,
+            "changes": null,
+            "summary": null,
+            "created_at": 1795800200.0,
+            "updated_at": 1795800200.0,
+            "rev": 43,
+            "tests": null,
+            "confirm_reason": "no_worktree"
+          }
+        }
+      },
+      "note": "§10.25 (1.2.0-c50): a bot's thread with autonomy «auto» that waits all the same says why on the Work row while it is proposed (confirm_reason, here no_worktree: no worktree of its own on this server); gone once confirmed. Only when there is a reason."
+    }
+  ],
+  "errors": [
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 3,
+        "method": "work.create",
+        "params": {
+          "title": "Arreglar el inicio de sesión",
+          "brief": "Corrige que la sesión caduque antes de tiempo. Máximo 7 días. Añade una prueba.",
+          "plan": "Corregir la caducidad, máximo 7 días, y probarlo.",
+          "agents": [
+            {
+              "agent": "claude",
+              "role": "code"
+            },
+            {
+              "agent": "codex",
+              "role": "review"
+            }
+          ],
+          "folder": "/home/me/work/tienda",
+          "worktree": {
+            "mode": "new"
+          },
+          "host": "local",
+          "permissions": "full",
+          "origin": {
+            "kind": "chat",
+            "session": "fb4d759a"
+          },
+          "start": true,
+          "client_request_id": "android-7d1c2a9e"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 3,
+        "error": {
+          "code": -32602,
+          "message": "full access needs confirm_full: true",
+          "data": {
+            "reason": "confirm_required"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 4,
+        "method": "work.create",
+        "params": {
+          "title": "Arreglar el inicio de sesión",
+          "brief": "Corrige que la sesión caduque antes de tiempo. Máximo 7 días. Añade una prueba.",
+          "plan": "Corregir la caducidad, máximo 7 días, y probarlo.",
+          "agents": [
+            {
+              "agent": "claude",
+              "role": "code"
+            },
+            {
+              "agent": "codex",
+              "role": "review"
+            }
+          ],
+          "folder": "/etc",
+          "worktree": {
+            "mode": "new"
+          },
+          "host": "local",
+          "permissions": "ask",
+          "origin": {
+            "kind": "chat",
+            "session": "fb4d759a"
+          },
+          "start": true,
+          "client_request_id": "android-7d1c2a9e"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 4,
+        "error": {
+          "code": -32000,
+          "message": "that folder is outside the allowed roots",
+          "data": {
+            "reason": "forbidden_cwd"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 5,
+        "method": "work.create",
+        "params": {
+          "title": "Arreglar el inicio de sesión",
+          "brief": "Corrige que la sesión caduque antes de tiempo. Máximo 7 días. Añade una prueba.",
+          "plan": "Corregir la caducidad, máximo 7 días, y probarlo.",
+          "agents": [
+            {
+              "agent": "claude",
+              "role": "code"
+            },
+            {
+              "agent": "codex",
+              "role": "review"
+            }
+          ],
+          "folder": "/home/me/notas",
+          "worktree": {
+            "mode": "new"
+          },
+          "host": "local",
+          "permissions": "ask",
+          "origin": {
+            "kind": "chat",
+            "session": "fb4d759a"
+          },
+          "start": true,
+          "client_request_id": "android-7d1c2a9e"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 5,
+        "error": {
+          "code": -32000,
+          "message": "that folder is not inside a git repository",
+          "data": {
+            "reason": "not_a_repo"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 61,
+        "method": "work.create",
+        "params": {
+          "title": "Arreglar el inicio de sesión",
+          "brief": "Corrige que la sesión caduque antes de tiempo. Máximo 7 días. Añade una prueba.",
+          "plan": "Corregir la caducidad, máximo 7 días, y probarlo.",
+          "agents": [
+            {
+              "agent": "claude",
+              "role": "code"
+            },
+            {
+              "agent": "codex",
+              "role": "code"
+            }
+          ],
+          "folder": "/home/me/work/tienda",
+          "worktree": {
+            "mode": "new"
+          },
+          "host": "local",
+          "permissions": "ask",
+          "origin": {
+            "kind": "chat",
+            "session": "fb4d759a"
+          },
+          "start": true,
+          "client_request_id": "android-no-task"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 61,
+        "error": {
+          "code": -32602,
+          "message": "each extra coder needs its own task",
+          "data": {
+            "reason": "task_required"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 61,
+        "method": "work.create",
+        "params": {
+          "title": "Exportar pedidos a Excel",
+          "brief": "Añade un botón que exporte los pedidos del mes a .xlsx.",
+          "plan": "Botón de exportar y una prueba.",
+          "agents": [
+            {
+              "agent": "claude",
+              "role": "code",
+              "account": "trabajo"
+            }
+          ],
+          "folder": "/home/me/work/tienda",
+          "permissions": "edits",
+          "origin": {
+            "kind": "chat",
+            "session": "fb4d759a"
+          },
+          "start": true,
+          "created_by_tool": {
+            "profile": "atlas",
+            "session": "fb4d759a",
+            "tool_call_id": "call-25"
+          },
+          "client_request_id": "call-25"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 61,
+        "error": {
+          "code": -32000,
+          "message": "a bot's thread runs with the dashboard's own sign-in; the person chooses accounts",
+          "data": {
+            "reason": "refused"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 62,
+        "method": "work.create",
+        "params": {
+          "title": "Arreglar el inicio de sesión",
+          "brief": "Corrige que la sesión caduque antes de tiempo. Máximo 7 días. Añade una prueba.",
+          "plan": "Corregir la caducidad, máximo 7 días, y probarlo.",
+          "agents": [
+            {
+              "agent": "claude",
+              "role": "code",
+              "account": "trabajo"
+            },
+            {
+              "agent": "codex",
+              "role": "review",
+              "account": "default"
+            }
+          ],
+          "folder": "/home/me/work/tienda",
+          "worktree": {
+            "mode": "none"
+          },
+          "host": "ssh_Ct10xAAAAAAAAAAAAAAAAA",
+          "permissions": "ask",
+          "origin": {
+            "kind": "chat",
+            "session": "fb4d759a"
+          },
+          "start": true,
+          "client_request_id": "desktop-acc-2",
+          "client": "desktop"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 62,
+        "error": {
+          "code": -32000,
+          "message": "Console Code accounts are only used on this server, not on another host",
+          "data": {
+            "reason": "refused"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 63,
+        "method": "work.create",
+        "params": {
+          "title": "Arreglar el inicio de sesión",
+          "brief": "Corrige que la sesión caduque antes de tiempo. Máximo 7 días. Añade una prueba.",
+          "plan": "Corregir la caducidad, máximo 7 días, y probarlo.",
+          "agents": [
+            {
+              "agent": "claude",
+              "role": "code",
+              "account": "antigua"
+            }
+          ],
+          "folder": "/home/me/work/tienda",
+          "worktree": {
+            "mode": "new"
+          },
+          "host": "local",
+          "permissions": "ask",
+          "origin": {
+            "kind": "chat",
+            "session": "fb4d759a"
+          },
+          "start": true,
+          "client_request_id": "desktop-acc-3",
+          "client": "desktop"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 63,
+        "error": {
+          "code": -32000,
+          "message": "the account 'antigua' of Claude Code is not on this server",
+          "data": {
+            "reason": "not_found"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 64,
+        "method": "work.create",
+        "params": {
+          "title": "Arreglar el inicio de sesión",
+          "brief": "Corrige que la sesión caduque antes de tiempo. Máximo 7 días. Añade una prueba.",
+          "plan": "Corregir la caducidad, máximo 7 días, y probarlo.",
+          "agents": [
+            {
+              "agent": "claude",
+              "role": "code",
+              "account": "trabajo"
+            }
+          ],
+          "folder": "/home/me/work/tienda",
+          "worktree": {
+            "mode": "new"
+          },
+          "host": "local",
+          "permissions": "ask",
+          "origin": {
+            "kind": "chat",
+            "session": "fb4d759a"
+          },
+          "start": true,
+          "client_request_id": "desktop-acc-4",
+          "client": "desktop",
+          "adopt": {
+            "agent": "claude",
+            "agent_session": "3f2b0c9e-0000-4000-8000-0000000000aa"
+          }
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 64,
+        "error": {
+          "code": -32000,
+          "message": "a conversation from outside continues only with the dashboard's own sign-in",
+          "data": {
+            "reason": "refused"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 65,
+        "method": "work.create",
+        "params": {
+          "title": "Exportar pedidos a Excel",
+          "brief": "Añade un botón que exporte los pedidos del mes a .xlsx.",
+          "plan": "Botón de exportar y una prueba.",
+          "agents": [
+            {
+              "agent": "claude",
+              "role": "code"
+            }
+          ],
+          "folder": "/home/me/work/tienda",
+          "permissions": "edits",
+          "origin": {
+            "kind": "chat",
+            "session": "fb4d759a"
+          },
+          "start": true,
+          "created_by_tool": {
+            "profile": "atlas",
+            "session": "fb4d759a",
+            "tool_call_id": "call-31"
+          },
+          "client_request_id": "call-31"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 65,
+        "error": {
+          "code": -32000,
+          "message": "Claude Code is not available here (signed_out)",
+          "data": {
+            "reason": "refused",
+            "retry": true
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 66,
+        "method": "work.create",
+        "params": {
+          "title": "Exportar pedidos a Excel",
+          "brief": "Añade un botón que exporte los pedidos del mes a .xlsx.",
+          "plan": "Botón de exportar y una prueba.",
+          "agents": [
+            {
+              "agent": "claude",
+              "role": "code"
+            }
+          ],
+          "folder": "/home/me/work/tienda",
+          "permissions": "edits",
+          "origin": {
+            "kind": "chat",
+            "session": "fb4d759a"
+          },
+          "start": true,
+          "created_by_tool": {
+            "profile": "atlas",
+            "session": "fb4d759a",
+            "tool_call_id": "call-17"
+          },
+          "client_request_id": "call-17"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 66,
+        "error": {
+          "code": -32000,
+          "message": "this bot proposal was already handled and made no thread (unknown_agent)",
+          "data": {
+            "reason": "refused",
+            "handled": true
+          }
+        }
+      }
+    }
+  ],
+  "notes": "Created by the owner from Android: no `plan` stage. Same client_request_id again returns the same work. examples[0]: the §10.12 fallback (a client materializes a work_create read from REST history): bot limits apply and the profile's autonomy decides `start` (confirm -> proposed, whatever the client sends). §10.19: `attachments` (ids from attachments.prepare) go with the brief to every coder; the answer is as without them. The bot's channel and created_by_tool refuse attachments (bot_forbidden). §10.20 (feature `accounts`): `agents[].account` = an id of agents.list `accounts` (owner only; `default` or none = the dashboard's own sign-in). Refused (`refused`) for a bot (created_by_tool, the bot's tool), on an SSH host, for an agent without accounts and with `adopt`; `not_found` if the folder is not there. §10.23: a bot call (created_by_tool) that made no thread answers `data.retry`: true = refused for a reason that may not hold later (errors[65]: the agent signed out; also switched off, no agent available, limit, rate_limited, busy, host_unreachable, host_untrusted, internal, bot_forbidden): a later replay may make it, only as `proposed`; false = handled for good. The «already handled» answer carries `data.handled: true` (errors[66]): not shown to the person."
+}

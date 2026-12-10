@@ -364,15 +364,9 @@ void main() {
             find.byKey(const ValueKey('chat-inline-activity')),
             findsOneWidget,
           );
-          expect(
-            find.byKey(const ValueKey('delegates-capsule')),
-            findsNothing,
-          );
-          expect(
-            find.byKey(const ValueKey('chat-jump-to-prompt')),
-            findsNothing,
-            reason: 'prompt is visible',
-          );
+          // The one pill (owner, 29 nov; it replaced the capsule) is not
+          // there while nothing is delegated.
+          expect(find.byKey(const ValueKey('work-pill')), findsNothing);
           if (processCase) {
             gateway.processes = const AgentCenterSnapshot(
               snapshots: [],
@@ -388,7 +382,9 @@ void main() {
             );
             await chat.refreshBackgroundProcessesForTesting();
             await settle();
-            final pill = find.byKey(const ValueKey('delegates-capsule'));
+            // The one pill over the input carries the process (it replaced
+            // the capsule, owner 29 nov).
+            final pill = find.byKey(const ValueKey('work-pill'));
             expect(pill, findsOneWidget);
             expect(
               find.descendant(
@@ -405,14 +401,28 @@ void main() {
               ),
               findsNothing,
             );
+            // Drawn above the composer (its 48 dp target reaches the box).
             expect(
               tester.getBottomLeft(pill).dy,
               lessThan(tester.getTopLeft(find.byType(ConsoleComposer)).dy),
             );
-            expect(find.byKey(const ValueKey('chat-queue-chip')), findsNothing);
+            // Nothing queued: the pill has no «en cola» segment.
+            expect(find.byKey(const ValueKey('work-pill-queue')), findsNothing);
+            // v34 (T3): what runs is said in the chat, never in the pill:
+            // no «Trabajando» nor spinner in it.
             expect(
-              find.byKey(const ValueKey('delegates-sprite-halo')),
-              findsOneWidget,
+              find.descendant(
+                of: pill,
+                matching: find.byKey(const ValueKey('work-pill-status')),
+              ),
+              findsNothing,
+            );
+            expect(
+              find.descendant(
+                of: pill,
+                matching: find.byType(CircularProgressIndicator),
+              ),
+              findsNothing,
             );
             await tester.tap(pill);
             await tester.pump(const Duration(milliseconds: 400));
@@ -438,15 +448,25 @@ void main() {
           );
           await tester.enterText(field, 'Y después resúmelo');
           await tester.pump();
-          tester
-              .widget<ConsoleComposer>(find.byType(ConsoleComposer))
-              .onQueue!();
+          // No long press any more (v30): the message goes to the queue.
+          expect(chat.enqueue('Y después resúmelo'), isTrue);
+          await tester.enterText(field, '');
           await settle();
           expect(chat.queuedEntries.single.text, 'Y después resúmelo');
-          final chip = find.byKey(const ValueKey('chat-queue-chip'));
+          // The queue is the one pill's «1 en cola» (the queue chip
+          // before, owner's v30).
+          final pill = find.byKey(const ValueKey('work-pill'));
+          final chip = find.descendant(
+            of: pill,
+            matching: find.byKey(const ValueKey('work-pill-queue')),
+          );
           expect(chip, findsOneWidget);
           expect(
-            tester.getBottomLeft(chip).dy,
+            find.descendant(of: chip, matching: find.text('1 en cola')),
+            findsOneWidget,
+          );
+          expect(
+            tester.getBottomLeft(pill).dy,
             lessThanOrEqualTo(
               tester.getTopLeft(find.byType(ConsoleComposer)).dy,
             ),

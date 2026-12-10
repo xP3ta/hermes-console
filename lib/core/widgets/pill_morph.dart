@@ -218,7 +218,7 @@ class PillMorphSurface extends StatefulWidget {
     this.target,
     this.maxWidth = 560,
     this.maxHeight,
-    this.radius = 24,
+    this.radius = sheetRadius,
     this.scrimOpacity = 0.32,
     this.scrimTop,
     this.surfaceKey,
@@ -226,6 +226,15 @@ class PillMorphSurface extends StatefulWidget {
     this.borderColor,
     super.key,
   });
+
+  /// The corner of a pill's sheet: every floating sheet of a chat has it.
+  static const double sheetRadius = 24;
+
+  /// Between a pill's sheet and the screen's edges.
+  static const double edgeMargin = 10;
+
+  /// The grip at the top of a pill's sheet.
+  static const Size handleSize = Size(32, 4);
 
   final Animation<double> animation;
 
@@ -368,8 +377,12 @@ class PillMorphSurfaceState extends State<PillMorphSurface>
     final screen = MediaQuery.sizeOf(context);
     final padding = MediaQuery.paddingOf(context);
     final insets = MediaQuery.viewInsetsOf(context);
-    final bottomInset = math.max(padding.bottom, insets.bottom) + 10;
-    final width = math.min(widget.maxWidth, screen.width - 20);
+    final bottomInset =
+        math.max(padding.bottom, insets.bottom) + PillMorphSurface.edgeMargin;
+    final width = math.min(
+      widget.maxWidth,
+      screen.width - 2 * PillMorphSurface.edgeMargin,
+    );
     final maxHeight =
         widget.maxHeight ??
         math.max(0.0, (screen.height - padding.top - bottomInset - 24) * 0.85);

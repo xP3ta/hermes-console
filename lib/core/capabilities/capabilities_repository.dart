@@ -77,7 +77,6 @@ enum CapabilityFeature {
   mcpCatalog,
   mcpServers,
   mcpStatus,
-  toolsets,
   mcpLogs,
   hostedConnectors,
   connectorPolicy,
@@ -178,6 +177,17 @@ class CapabilitiesRepository implements HermesMcpProvisioningGateway {
   /// `true` supported, `false` unsupported, `null` not probed yet.
   bool? supports(CapabilityFeature feature) => _support[feature];
 
+  /// What this repository has probed so far, to keep with a cached read.
+  Map<CapabilityFeature, bool> get probedSupport => Map.unmodifiable(_support);
+
+  /// Takes what another repository of the same server probed (a cached
+  /// read shown without loading), never overriding its own probes.
+  void adoptSupport(Map<CapabilityFeature, bool> probed) {
+    for (final entry in probed.entries) {
+      _support.putIfAbsent(entry.key, () => entry.value);
+    }
+  }
+
   String get _q {
     final value = profile.trim();
     if (value.isEmpty || value == 'default') return '';
@@ -215,6 +225,14 @@ class CapabilitiesRepository implements HermesMcpProvisioningGateway {
       throw const CapabilityFailure(CapabilityFailureKind.forbidden);
     } on DashboardHttpException catch (error) {
       final status = error.statusCode;
+      // A 404 that names its reason is the route answering, not a missing
+      // route: an unknown `?profile=` («Profile 'x' does not exist.») must
+      // read as a failure with that reason, never latch the feature off for
+      // the repository's lifetime as an empty «unsupported» list.
+      final detail = _detailOf(error.body);
+      if (status == 404 && detail.isNotEmpty && detail != 'Not Found') {
+        throw CapabilityFailure(CapabilityFailureKind.rejected, detail: detail);
+      }
       if (status == 404 || status == 405) {
         _support[feature] = false;
         throw const CapabilityFailure(CapabilityFailureKind.unsupported);
@@ -590,12 +608,23 @@ class CapabilitiesRepository implements HermesMcpProvisioningGateway {
   Future<List<CapabilityItem>> installedPlugins() =>
       _call(CapabilityFeature.pluginInstalled, () async {
         final result = await rest.get(_withProfile('dashboard/plugins/hub'));
-        return _list(result['plugins'])
+        final rows = _list(result['plugins']);
+        _hiddenPlugins = {
+          for (final row in rows)
+            if (row['user_hidden'] == true) '${row['name'] ?? ''}'.trim(),
+        };
+        return rows
             .where((row) => row['user_hidden'] != true)
             .map(CapabilityItem.installedPlugin)
             .whereType<CapabilityItem>()
             .toList(growable: false);
       });
+
+  /// Plugins the dashboard hides (`dashboard.hidden_plugins`), by name, as
+  /// of the last [installedPlugins] read: a list built from
+  /// `plugins.manage` leaves them out too.
+  Set<String> get hiddenPlugins => _hiddenPlugins;
+  Set<String> _hiddenPlugins = const {};
 
   /// `true` when the hub is on the default/unscoped profile, where the
   /// server's launch-profile REST flags are authoritative.
@@ -778,25 +807,6 @@ class CapabilitiesRepository implements HermesMcpProvisioningGateway {
         return _list(result['servers'])
             .map(CapabilityItem.mcpServer)
             .whereType<CapabilityItem>()
-            .toList(growable: false);
-      });
-
-  /// Read-only enrichment for MCP counts; unsupported gateways keep their
-  /// runtime/static counts. A toolset is not a server enable/disable control:
-  /// tools.configure accepts built-ins or individual server:tool selectors.
-  Future<List<DesktopToolsetEntry>> toolsets() =>
-      _call(CapabilityFeature.toolsets, () async {
-        final result = await _rpc(
-          'tools.list',
-          const {},
-          feature: CapabilityFeature.toolsets,
-        );
-        if (result['toolsets'] is! List) {
-          throw const FormatException('toolsets expected');
-        }
-        return _list(result['toolsets'])
-            .map(DesktopToolsetEntry.tryParse)
-            .whereType<DesktopToolsetEntry>()
             .toList(growable: false);
       });
 
@@ -1040,22 +1050,28 @@ class CapabilitiesRepository implements HermesMcpProvisioningGateway {
   Future<HostedConnectorsSnapshot> hostedConnectors() async {
     try {
       return await _call(CapabilityFeature.hostedConnectors, () async {
-        final list = await _rpc('connectors.list', {'owner': _account});
+        // The catalog and the accounts are asked beside the list, not
+        // after it (the owner, 8 dic: two portal trips in series before the
+        // page painted), as Desktop's three independent queries
+        // (apps/desktop/src/app/capabilities/connectors/data/queries.ts:86,
+        // :93, :100). Each failure is its own: the page joins what came.
+        final listing = _rpc('connectors.list', {'owner': _account});
+        Future<Map<String, dynamic>> optional(String method) =>
+            _rpc(method, const {}).then<Map<String, dynamic>>(
+              (value) => value,
+              onError: (Object _) => <String, dynamic>{},
+            );
+        final extras = Future.wait([
+          optional('connectors.catalog'),
+          optional('connectors.accounts'),
+        ]);
+        final list = await listing;
         if (list['available'] != true) {
           return const HostedConnectorsSnapshot(
             availability: ConnectorAvailability.unavailable,
           );
         }
-        final extra = await Future.wait([
-          _rpc(
-            'connectors.catalog',
-            const {},
-          ).catchError((_) => <String, dynamic>{}),
-          _rpc(
-            'connectors.accounts',
-            const {},
-          ).catchError((_) => <String, dynamic>{}),
-        ]);
+        final extra = await extras;
         return HostedConnectorsSnapshot.join(
           list: list,
           catalog: extra[0],

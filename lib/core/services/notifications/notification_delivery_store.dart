@@ -317,6 +317,7 @@ class NotificationDeliveryStore {
     'approval',
     'chat_reply',
     'goal_transition',
+    'work_need',
   };
   static const sourceKinds = <String>{
     'approval',
@@ -325,6 +326,7 @@ class NotificationDeliveryStore {
     'kanban',
     'chat_reply',
     'local_agent',
+    'work',
   };
   static const eventKindsBySource = <String, Set<String>>{
     'approval': <String>{'pending'},
@@ -335,6 +337,8 @@ class NotificationDeliveryStore {
     'kanban': <String>{'done', 'blocked', 'triage', 'crashed', 'timed_out'},
     'chat_reply': <String>{'terminal'},
     'local_agent': <String>{'status'},
+    // The needs of «Hilos» (`WorkNeedNotice.kinds`).
+    'work': <String>{'approval', 'signed_out', 'proposal', 'host_key', 'limit'},
   };
   static const lastStatesBySource = <String, Set<String>>{
     'approval': <String>{'pending', 'responded', 'cancelled'},
@@ -361,6 +365,7 @@ class NotificationDeliveryStore {
     },
     'chat_reply': <String>{'completed', 'failed', 'cancelled'},
     'local_agent': <String>{'active', 'paused', 'done', 'waiting', 'blocked'},
+    'work': <String>{'snapshot'},
   };
   static const presentationSurfaces = <String>{'alert', 'inline'};
 
@@ -525,6 +530,13 @@ class NotificationDeliveryStore {
         case 'chat_reply':
           if (event.sessionId == null || event.sessionId!.isEmpty) {
             throw ArgumentError('chat reply requires sessionId');
+          }
+          break;
+        case 'work_need':
+          // The thread (`taskId`), or the conversation of a card that belongs
+          // to none (`sessionId`).
+          if (identity.objectId != (event.taskId ?? event.sessionId)) {
+            throw ArgumentError('work need requires its thread or session');
           }
           break;
       }
@@ -1213,6 +1225,35 @@ WHERE conn_id = ? AND profile = ? AND run_id = ?
         <Object?>[now, connId, profile.trim().toLowerCase(), runId],
       );
     });
+  }
+
+  /// Marks the notices of [connId]'s needs that are no longer listed: all of
+  /// them but [keep] (event keys).
+  Future<int> markWorkNeedsCancelPending({
+    required String connId,
+    required Set<String> keep,
+  }) async {
+    _requireIdentifier(connId, 'connId');
+    final now = _clock();
+    final keys = keep.toList(growable: false);
+    final except = keys.isEmpty
+        ? ''
+        : '  AND event_key NOT IN (${List.filled(keys.length, '?').join(',')})';
+    return _exclusive(
+      (transaction) => transaction.rawUpdate(
+        '''
+UPDATE delivery_event
+SET status = 'cancel_pending',
+    lease_token = CASE WHEN status = 'leased' THEN lease_token ELSE NULL END,
+    lease_until = CASE WHEN status = 'leased' THEN lease_until ELSE NULL END,
+    updated_at = ?
+WHERE conn_id = ? AND destination_kind = 'work_need'
+  AND status IN ('pending', 'presented', 'leased')
+$except
+''',
+        <Object?>[now, connId, ...keys],
+      ),
+    );
   }
 
   Future<int> markApprovalCancelPending({

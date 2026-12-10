@@ -179,15 +179,15 @@ class _DockAnchoredPopoverFrame extends StatelessWidget {
 
     Widget content = child;
     if (decorated) {
-      // Mismo shape/color/elevación que `_HermesFloatingSurfaceFrame`, para
-      // que ambas superficies flotantes se sientan la misma pieza en vez de
-      // que cada pantalla llamante lo reinvente con su propio radio a mano
-      // (Cron y Tareas divergían: 22 vs 20 — bug A3).
+      // Mismo shape/color que `_HermesFloatingSurfaceFrame`, para que ambas
+      // superficies flotantes se sientan la misma pieza en vez de que cada
+      // pantalla llamante lo reinvente con su propio radio a mano (Cron y
+      // Tareas divergían: 22 vs 20 — bug A3). Sin sombra de elevación (L3b):
+      // este Material no leía la sombra transparente del tema del diálogo.
       final theme = Theme.of(context);
       content = Material(
         color: theme.dialogTheme.backgroundColor,
         surfaceTintColor: Colors.transparent,
-        elevation: theme.dialogTheme.elevation ?? 12,
         shape:
             theme.dialogTheme.shape ??
             RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),

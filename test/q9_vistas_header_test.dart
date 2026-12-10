@@ -1,8 +1,10 @@
 // Vistas v3 (QA 9709, the owner): the chat's header with [Vistas] [Ajustes],
-// two round buttons apart, and «Vistas» a switch that shows its state; and
-// the header of the same glass as the composer (Navegador's strip: one blur
-// for all its pieces, the composer's veil, the soft fade), with today's
-// solid header wherever the device or the reader asks for no blur.
+// two round buttons apart, and «Vistas» a switch that shows its state. The
+// header was of the same glass as the composer (Navegador's strip: one blur
+// for all its pieces, the composer's veil, the soft fade); solido-1459 (the owner:
+// solid surfaces like the official app, the same on every phone) makes it
+// today's solid header everywhere: no blur, the chrome's solid fill, no
+// shadow, and the page colour solid down to the header's extent.
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -113,40 +115,67 @@ Widget _chat({
 List<BackdropFilterLayer> _filters(WidgetTester tester) =>
     tester.layers.whereType<BackdropFilterLayer>().toList();
 
-/// Where the one blur is, on screen: its clip, through the offsets of the
-/// layers above it (the strips are repaint boundaries; no transforms here).
-Rect _blurRect(WidgetTester tester) {
-  final clip = tester.layers.whereType<ClipPathLayer>().singleWhere(
-    (layer) => layer.firstChild is BackdropFilterLayer,
-  );
-  var rect = clip.clipPath!.getBounds();
-  for (ContainerLayer? layer = clip.parent; layer != null;) {
-    if (layer is OffsetLayer) rect = rect.shift(layer.offset);
-    layer = layer.parent;
-  }
-  return rect;
-}
-
-Rect _face(WidgetTester tester, Key key) => tester.getRect(
-  find.descendant(
-    of: find.byKey(key),
-    matching: find.byKey(const ValueKey('floating-header-button-face')),
-  ),
+/// barra-1463 (the owner, v46 A): the header's buttons are bare icons, as T3's;
+/// the circles do not come back. The icon of the button [key].
+Rect _glyph(WidgetTester tester, Key key) => tester.getRect(
+  find.descendant(of: find.byKey(key), matching: find.byType(Icon)).first,
 );
 
-Color _faceColor(WidgetTester tester, Key key) =>
+/// The button [key] is a bare icon in the chrome's [ink], on the header's
+/// solid band; negative: no circle under it.
+void _expectBare(WidgetTester tester, Key key, Color ink) {
+  expect(
+    find.descendant(
+      of: find.byKey(key),
+      matching: find.byKey(const ValueKey('floating-header-button-face')),
+    ),
+    findsNothing,
+    reason: '$key: no circle',
+  );
+  final icon = tester.widget<Icon>(
+    find.descendant(of: find.byKey(key), matching: find.byType(Icon)).first,
+  );
+  expect(icon.color, ink, reason: '$key');
+}
+
+/// The shadows under the island's surface.
+List<BoxShadow>? _islandShadows(WidgetTester tester) =>
     (tester
                 .widget<DecoratedBox>(
-                  find.descendant(
-                    of: find.byKey(key),
-                    matching: find.byKey(
-                      const ValueKey('floating-header-button-face'),
-                    ),
-                  ),
+                  find
+                      .descendant(
+                        of: find.byType(IslandSurface),
+                        matching: find.byType(DecoratedBox),
+                      )
+                      .first,
                 )
                 .decoration
             as ShapeDecoration)
-        .color!;
+        .shadows;
+
+/// barra-1463 (T3): the chat header's band, the theme's surface, opaque,
+/// down to the header's extent; below it only the card's corners
+/// ([FloatingChatHeader.scrimTail]), no fade.
+void _expectSolidScrim(WidgetTester tester, HermesThemeColors colors) {
+  final scrim = _scrim(tester);
+  expect(scrim.color, FloatingChatHeader.bandColor(colors));
+  expect(scrim.color.a, 1);
+  final height = tester
+      .getRect(find.byKey(const ValueKey('floating-header-scrim')))
+      .height;
+  // L2 (the owner, 04-dic): the card's edge goes up to the row; the notice lane
+  // under it is the card's, not the band's.
+  expect(
+    scrim.extent,
+    closeTo(
+      height -
+          FloatingChatHeader.scrimTail -
+          (FloatingChatHeader.heightFor(TextScaler.noScaling) -
+              FloatingChatHeader.rowHeight),
+      0.001,
+    ),
+  );
+}
 
 Color _islandFill(WidgetTester tester) => tester
     .widget<Material>(
@@ -159,15 +188,13 @@ Color _islandFill(WidgetTester tester) => tester
     )
     .color!;
 
-LinearGradient _scrim(WidgetTester tester) =>
-    (tester
-                .widget<DecoratedBox>(
-                  find.byKey(const ValueKey('floating-header-scrim')),
-                )
-                .decoration
-            as BoxDecoration)
-        .gradient!
-        as LinearGradient;
+ChatHeaderBandPainter _scrim(WidgetTester tester) =>
+    tester
+            .widget<CustomPaint>(
+              find.byKey(const ValueKey('floating-header-scrim')),
+            )
+            .painter!
+        as ChatHeaderBandPainter;
 
 void main() {
   tearDown(() {
@@ -177,53 +204,42 @@ void main() {
 
   group('the header of glass', () {
     for (final id in ['classic-dark', 'console-light']) {
-      testWidgets('$id: one blur for the whole header; every piece in the '
-          'composer\'s veil, with no shadow; the soft fade', (tester) async {
+      testWidgets('$id: solido-1459: no blur for the whole header; every '
+          'piece in the chrome\'s solid fill, with no shadow; the solid '
+          'band', (tester) async {
         _size(tester, const Size(390, 844));
         final theme = AppTheme.fromId(id);
         await tester.pumpWidget(_app(_chat(), theme: theme));
         await tester.pump();
         expect(tester.takeException(), isNull);
-        // One layer for hamburger, island, «Vistas» and «Ajustes».
-        expect(_filters(tester), hasLength(1));
+        // No layer for hamburger, island, «Vistas» and «Ajustes».
+        expect(_filters(tester), isEmpty);
+        expect(find.byType(BackdropFilter), findsNothing);
         final colors = theme.hermes;
-        final veil = FrostedBackdrop.glassVeil(colors);
+        final chrome = HermesChrome.of(colors);
+        expect(chrome.fill.a, 1);
+        // v46 A: the buttons are bare icons in the chrome's ink, on the
+        // solid band; the island keeps the solid fill.
         for (final key in [_menu, _views, _settings]) {
-          expect(_faceColor(tester, key), veil, reason: '$key');
+          _expectBare(tester, key, chrome.ink);
         }
-        expect(_islandFill(tester), veil);
-        expect(
-          tester
-              .widget<DecoratedBox>(
-                find
-                    .descendant(
-                      of: find.byType(IslandSurface),
-                      matching: find.byType(DecoratedBox),
-                    )
-                    .first,
-              )
-              .decoration,
-          isA<ShapeDecoration>().having((d) => d.shadows, 'shadows', isNull),
-        );
-        // Never a solid band: denser over the status bar, lighter towards
-        // the pieces' foot, gone below.
-        final scrim = _scrim(tester);
-        expect(
-          [for (final c in scrim.colors) c.a],
-          [
-            closeTo(HermesGlassStrip.fadeTop, 0.002),
-            closeTo(HermesGlassStrip.fadeStatus, 0.002),
-            closeTo(HermesGlassStrip.fadeEdge, 0.002),
-            0,
-          ],
-        );
-        expect(scrim.colors.first.r, closeTo(colors.background.r, 0.01));
+        expect(_islandFill(tester), chrome.opaque);
+        expect(_islandFill(tester).a, 1);
+        expect(_islandShadows(tester), HermesChrome.floatingShadow);
+        expect(_islandShadows(tester), isEmpty);
+        // A solid band: the page colour, opaque, down to the header's
+        // extent; gone below.
+        _expectSolidScrim(tester, colors);
       });
     }
 
+    // r150-contraste (the owner): the system's high contrast no longer changes the
+    // look (HermesContrast.isHigh is always false). The no-filter result of the
+    // high contrast case below still holds because every surface is solid
+    // anyway (solido-1459), not because of high contrast.
     for (final (name, reduceMotion, highContrast, blurAllowed) in const [
       ('reduced motion', true, false, true),
-      ('high contrast', false, true, true),
+      ('high contrast (ignored: solid anyway)', false, true, true),
       ('a device that does not blur', false, false, false),
     ]) {
       testWidgets('$name: no blur, today\'s header (solid pieces, solid '
@@ -231,29 +247,26 @@ void main() {
         FrostedBackdropPolicy.blurAllowed.value = blurAllowed;
         _size(tester, const Size(390, 844));
         await tester.pumpWidget(
-          _app(
-            _chat(),
-            reduceMotion: reduceMotion,
-            highContrast: highContrast,
-          ),
+          _app(_chat(), reduceMotion: reduceMotion, highContrast: highContrast),
         );
         await tester.pump();
         expect(_filters(tester), isEmpty);
         final colors = AppTheme.fromId('classic-dark').hermes;
         final chrome = HermesChrome.of(colors);
         for (final key in [_menu, _views, _settings]) {
-          expect(_faceColor(tester, key), chrome.fill, reason: '$key');
+          _expectBare(tester, key, chrome.ink);
         }
         expect(_islandFill(tester), chrome.opaque);
         final scrim = _scrim(tester);
-        expect(scrim.colors[1].a, 1, reason: 'solid down to the extent');
+        expect(scrim.color.a, 1, reason: 'solid down to the extent');
       });
     }
 
     // Navegador's API: the chat may put the header and its pinned chip in
     // one strip; the header then joins it instead of opening its own.
-    testWidgets('inside a strip of the screen: still one blur, the chip '
-        'and the header together', (tester) async {
+    // solido-1459: the strip blurs nothing; the pieces stay solid.
+    testWidgets('inside a strip of the screen: no blur, the chip and the '
+        'header together, solid', (tester) async {
       _size(tester, const Size(390, 844));
       await tester.pumpWidget(
         _app(
@@ -280,9 +293,21 @@ void main() {
       );
       await tester.pump();
       expect(tester.takeException(), isNull);
-      expect(_filters(tester), hasLength(1));
+      expect(_filters(tester), isEmpty);
+      expect(find.byType(BackdropFilter), findsNothing);
+      expect(
+        find.ancestor(
+          of: find.byKey(_menu),
+          matching: find.byType(HermesGlassStrip),
+        ),
+        findsOneWidget,
+        reason: 'the header joined the screen\'s strip',
+      );
       final colors = AppTheme.fromId('classic-dark').hermes;
-      expect(_faceColor(tester, _menu), FrostedBackdrop.glassVeil(colors));
+      final chrome = HermesChrome.of(colors);
+      _expectBare(tester, _menu, chrome.ink);
+      expect(_islandFill(tester), chrome.opaque);
+      _expectSolidScrim(tester, colors);
     });
 
     testWidgets('without glass (the default): no blur, as before', (
@@ -292,13 +317,14 @@ void main() {
       await tester.pumpWidget(_app(_chat(glass: false)));
       await tester.pump();
       expect(_filters(tester), isEmpty);
-      expect(_scrim(tester).colors[1].a, 1);
+      expect(_scrim(tester).color.a, 1);
     });
   });
 
   // REVIEW-Q9-VISTAS3 P2: on the open Fold the Chats screen shows the
-  // list's header (a HermesAppBar strip, 0) beside the chat's. One blur
-  // for the zone, and it is the chat's.
+  // list's header (a HermesAppBar strip, 0) beside the chat's. It was one
+  // blur for the zone, the chat's. solido-1459: no blur for either; both
+  // headers solid, whatever their rank.
   group('the open Fold: the list and the chat side by side', () {
     Widget fold({int priority = FloatingChatHeader.chatGlassPriority}) => Row(
       children: [
@@ -324,75 +350,86 @@ void main() {
       ],
     );
 
-    testWidgets('ONE backdrop filter, the chat header\'s', (tester) async {
+    void expectSolidFold(WidgetTester tester) {
+      expect(tester.takeException(), isNull);
+      expect(_filters(tester), isEmpty);
+      expect(find.byType(BackdropFilter), findsNothing);
+      final colors = AppTheme.fromId('classic-dark').hermes;
+      final chrome = HermesChrome.of(colors);
+      for (final key in [_menu, _views, _settings]) {
+        _expectBare(tester, key, chrome.ink);
+      }
+      expect(_islandFill(tester), chrome.opaque);
+      _expectSolidScrim(tester, colors);
+      // The list's header: the chat's frame (L2, the owner 04-dic: «marco
+      // redondo en TODAS las pantallas»), opaque; no veil, no glass band.
+      final frame = find.byKey(const ValueKey('hermes-app-bar-frame'));
+      expect(frame, findsOneWidget);
+      final painter =
+          tester.widget<CustomPaint>(frame).painter! as ChatHeaderBandPainter;
+      expect(painter.color.a, 1);
+      expect(find.byKey(const ValueKey('hermes-app-bar-veil')), findsNothing);
+      expect(find.byKey(const ValueKey('hermes-app-bar-glass')), findsNothing);
+      expect(tester.getRect(frame).right, lessThanOrEqualTo(360 + 0.5));
+    }
+
+    testWidgets('solido-1459: NO backdrop filter, neither the chat header\'s '
+        'nor the list\'s; both solid', (tester) async {
       _size(tester, const Size(884, 1000));
       await tester.pumpWidget(_app(fold()));
-      // Who blurs is told after the frame.
+      // Who would blur was told after the frame.
       await tester.pump();
       await tester.pump();
-      expect(tester.takeException(), isNull);
-      expect(_filters(tester), hasLength(1));
-      final colors = AppTheme.fromId('classic-dark').hermes;
-      final veil = FrostedBackdrop.glassVeil(colors);
-      for (final key in [_menu, _views, _settings]) {
-        expect(_faceColor(tester, key), veil, reason: '$key');
-      }
-      expect(_islandFill(tester), veil);
-      // The blur is over the chat's header, right of the 360 dp list.
-      expect(_blurRect(tester).left, greaterThanOrEqualTo(360 - 0.5));
+      expectSolidFold(tester);
     });
 
-    // The control: the rank decides who blurs, not who was mounted first
-    // (a tie has no defined winner, gint72). Below the list's (0), the
-    // list's header takes the one blur. Navegador's C2 (Q9-CRISTAL R2): a
-    // strip that loses the zone keeps the glass's look, its veil, and only
-    // loses the blur (gint73: it no longer goes back to the solid chrome).
-    testWidgets('ranked below the list, the chat\'s header keeps its veil '
-        'but not the blur: the rank decides who blurs', (tester) async {
+    // The control: the rank used to decide who blurs (gint72, C2). With
+    // solido-1459 nobody does: below the list's (0), the chat's header is
+    // the same solid header, and the list's takes no blur either.
+    testWidgets('solido-1459: ranked below the list, the chat\'s header is '
+        'the same solid header: the rank changes nothing', (tester) async {
       _size(tester, const Size(884, 1000));
       await tester.pumpWidget(_app(fold(priority: -1)));
       await tester.pump();
       await tester.pump();
-      expect(_filters(tester), hasLength(1));
-      // The one blur is over the list's header, left of the chat.
-      expect(_blurRect(tester).right, lessThanOrEqualTo(360 + 0.5));
-      final veil = FrostedBackdrop.glassVeil(
-        AppTheme.fromId('classic-dark').hermes,
-      );
-      for (final key in [_menu, _views, _settings]) {
-        expect(_faceColor(tester, key), veil, reason: '$key (C2)');
-      }
+      expectSolidFold(tester);
     });
   });
 
   group('[Vistas] [Ajustes]', () {
     for (final width in const [320.0, 360.0, 390.0, 773.0, 884.0]) {
       for (final scale in const [1.0, 1.3, 2.0]) {
-        testWidgets('${width.toInt()} dp, text ${scale}x: two whole circles '
-            'apart, 48 dp targets, the island between and touching '
+        // barra-1463 (the owner, v46 A): bare icons, as T3's; the circles do
+        // not come back.
+        testWidgets('${width.toInt()} dp, text ${scale}x: two whole bare '
+            'icons apart, 48 dp targets, the island between and touching '
             'nothing', (tester) async {
           _size(tester, Size(width, 900));
           await tester.pumpWidget(_app(_chat(), textScale: scale));
           await tester.pump();
           expect(tester.takeException(), isNull);
           for (final key in [_menu, _views, _settings]) {
-            expect(
-              _face(tester, key).size,
-              const Size.square(FloatingChatHeader.buttonSize),
-            );
             final target = tester.getRect(find.byKey(key));
             expect(target.width, greaterThanOrEqualTo(48));
             expect(target.height, greaterThanOrEqualTo(48));
+            // Whole: the icon inside its target.
+            expect(target.contains(_glyph(tester, key).center), isTrue);
           }
-          final views = _face(tester, _views);
-          final settings = _face(tester, _settings);
+          // Negative: no circle under any of them.
           expect(
-            settings.left - views.right,
-            greaterThanOrEqualTo(HermesSpace.x2),
+            find.byKey(const ValueKey('floating-header-button-face')),
+            findsNothing,
           );
+          final views = tester.getRect(find.byKey(_views));
+          final settings = tester.getRect(find.byKey(_settings));
+          // Apart: the two targets never overlap; the pair stays on screen.
+          expect(settings.left, greaterThanOrEqualTo(views.right));
           expect(settings.right, lessThanOrEqualTo(width));
           final island = tester.getRect(find.byKey(const ValueKey('island')));
-          expect(island.left, greaterThan(_face(tester, _menu).right));
+          expect(
+            island.left,
+            greaterThan(tester.getRect(find.byKey(_menu)).right),
+          );
           expect(island.right, lessThan(views.left));
         });
       }
@@ -400,15 +437,20 @@ void main() {
 
     testWidgets('right to left: nothing overlaps', (tester) async {
       _size(tester, const Size(360, 800));
-      await tester.pumpWidget(
-        _app(_chat(), textDirection: TextDirection.rtl),
-      );
+      await tester.pumpWidget(_app(_chat(), textDirection: TextDirection.rtl));
       await tester.pump();
       expect(tester.takeException(), isNull);
       final island = tester.getRect(find.byKey(const ValueKey('island')));
       for (final key in [_menu, _views, _settings]) {
-        expect(_face(tester, key).overlaps(island), isFalse, reason: '$key');
+        // v46 A: the whole 48 dp target, not only a circle.
+        expect(
+          tester.getRect(find.byKey(key)).overlaps(island),
+          isFalse,
+          reason: '$key',
+        );
       }
+      // The menu still leads the row, mirrored: on the right in RTL.
+      expect(tester.getRect(find.byKey(_menu)).left, greaterThan(island.right));
     });
 
     testWidgets('«Vistas» is a switch: TalkBack hears its name, its state '
@@ -484,27 +526,28 @@ void main() {
       expect(icon.color, chrome.mutedInk);
     });
 
-    testWidgets('on: the filled icon on a soft accent face, still in the '
-        'veil', (tester) async {
+    // barra-1463 (the owner, v46 A): bare icons; «on» is said by the filled icon
+    // in the accent ink, with no face of its own.
+    testWidgets('on: the filled icon in the accent ink, the others in the '
+        'chrome\'s (no face, v46 A)', (tester) async {
       _size(tester, const Size(390, 844));
       await tester.pumpWidget(_app(_chat(viewsOn: true)));
       await tester.pump();
       final colors = AppTheme.fromId('classic-dark').hermes;
-      final veil = FrostedBackdrop.glassVeil(colors);
-      expect(
-        find.descendant(
-          of: find.byKey(_views),
-          matching: find.byIcon(HIcons.view_sidebar),
-        ),
-        findsOneWidget,
+      final chrome = HermesChrome.of(colors);
+      final on = find.descendant(
+        of: find.byKey(_views),
+        matching: find.byIcon(HIcons.view_sidebar),
       );
-      final face = _faceColor(tester, _views);
-      expect(face, isNot(veil));
+      expect(on, findsOneWidget);
+      expect(tester.widget<Icon>(on).color, colors.accentText);
+      expect(colors.accentText, isNot(chrome.ink));
+      // Negative: no face, on or off; the off button keeps the chrome's ink.
+      _expectBare(tester, _settings, chrome.ink);
       expect(
-        face,
-        Color.alphaBlend(colors.accent.withValues(alpha: 0.16), veil),
+        find.byKey(const ValueKey('floating-header-button-face')),
+        findsNothing,
       );
-      expect(_faceColor(tester, _settings), veil);
     });
   });
 }

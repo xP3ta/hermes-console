@@ -9,8 +9,9 @@
 // pieces that come close join (fusion).
 //
 // Impeller only (ImageFilter.shader). Without it, or where the device
-// policy, reduced motion or high contrast say no blur, the strip is the
-// glass, or the chrome, of before.
+// policy or reduced motion say no blur, the strip is the glass, or the
+// chrome, of before. The system's high contrast does not count
+// (HermesContrast, r150-contraste).
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -98,10 +99,6 @@ class HermesLiquid {
     veilLeast: 0.80,
   );
   static const notice = overlay;
-
-  /// An overlay larger than this has opaque backing and a painted rim.
-  /// The limit applies to the real laid-out frame, including text scaling.
-  static const double overlayFilterArea = 120000;
 
   /// An explicit fill (for example the user's dock opacity) is a floor,
   /// never permission for the shader to make it more transparent.

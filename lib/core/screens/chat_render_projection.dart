@@ -208,6 +208,7 @@ final class ChatRenderProjection {
   final String? _headDisplayKind;
   final bool _headHasVisibleText;
   final bool _headHasStructuredReasoning;
+  final bool _headHasUnifiedActivity;
   final Map<Map<String, dynamic>, int> _messageIndexes;
   final Map<int, int> _userOrdinals;
   final Map<int, List<int>> _responseGroups;
@@ -248,7 +249,9 @@ final class ChatRenderProjection {
        _headHasVisibleText =
            source.isNotEmpty && _hasVisibleText(source.first['content']),
        _headHasStructuredReasoning =
-           source.isNotEmpty && _hasCanonicalReasoning(source.first);
+           source.isNotEmpty && _hasCanonicalReasoning(source.first),
+       _headHasUnifiedActivity =
+           source.isNotEmpty && _hasUnifiedActivity(source.first);
 
   factory ChatRenderProjection.build(
     List<Map<String, dynamic>> messages, {
@@ -466,9 +469,16 @@ final class ChatRenderProjection {
         effectiveUserDisplayKind(head) == _headDisplayKind &&
         _hasVisibleText(head['content']) == _headHasVisibleText &&
         _hasCanonicalReasoning(head) == _headHasStructuredReasoning &&
+        _hasUnifiedActivity(head) == _headHasUnifiedActivity &&
         (head['_cancelled'] == true || head['_stopped'] == true) ==
             _headCancelled;
   }
+
+  static bool _hasUnifiedActivity(Map<String, dynamic> message) =>
+      message['role'] == 'assistant' &&
+      normalizeAssistantActivityTrace(
+        message[assistantActivityTraceKey],
+      ).isNotEmpty;
 
   Map<String, dynamic>? get latestUserMessage {
     for (var index = 0; index < _source.length; index++) {

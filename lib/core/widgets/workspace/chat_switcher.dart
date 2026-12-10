@@ -52,6 +52,8 @@ class ChatSwitcherAgent {
     required this.chats,
     this.profile,
     this.more = false,
+    this.threads = const [],
+    this.threadsWaiting = false,
   });
 
   /// Canonical owner key (`default` for the main profile).
@@ -66,14 +68,25 @@ class ChatSwitcherAgent {
   /// read yet): the face and the panel then say «N+».
   final bool more;
 
+  /// The conversations with agents, listed apart under «Agentes»: they are
+  /// not chats and are not counted.
+  final List<ChatSwitcherChat> threads;
+
+  /// A thread (Hilo) the agent leads waits on the owner (an approval, a
+  /// question): it is no row here, it lives in its chat, but it marks the
+  /// face.
+  final bool threadsWaiting;
+
   /// What the face and the panel count: the chats the panel lists, no
   /// more (a server total counts rows no list shows).
   int get count => chats.length;
 
-  bool get working =>
-      chats.any((chat) => chat.mark == ChatSwitcherMark.working);
-  bool get waiting =>
-      chats.any((chat) => chat.mark == ChatSwitcherMark.waiting);
+  bool _marked(ChatSwitcherMark mark) =>
+      chats.any((chat) => chat.mark == mark) ||
+      threads.any((thread) => thread.mark == mark);
+
+  bool get working => _marked(ChatSwitcherMark.working);
+  bool get waiting => threadsWaiting || _marked(ChatSwitcherMark.waiting);
   bool get unread => chats.any((chat) => chat.mark == ChatSwitcherMark.unread);
 
   /// The one mark the face shows: waiting first (it needs the user), then
@@ -87,7 +100,9 @@ class ChatSwitcherAgent {
       : ChatSwitcherMark.none;
 
   bool has(String? chatId) =>
-      chatId != null && chats.any((chat) => chat.id == chatId);
+      chatId != null &&
+      (chats.any((chat) => chat.id == chatId) ||
+          threads.any((thread) => thread.id == chatId));
 }
 
 /// The rail with [child] (the open chat's pane) beside it.
@@ -178,7 +193,7 @@ class _ChatSwitcherRailState extends State<ChatSwitcherRail> {
     final id = widget.currentChatId;
     if (id == null) return null;
     for (final agent in widget.agents) {
-      for (final chat in agent.chats) {
+      for (final chat in agent.chats.followedBy(agent.threads)) {
         if (chat.id == id) return chat.title;
       }
     }
@@ -761,6 +776,31 @@ class _ChatSwitcherPanelState extends State<_ChatSwitcherPanel> {
                   onTap: () =>
                       setState(() => _shown += ChatSwitcherRail.pageSize),
                 ),
+              if (agent.threads.isNotEmpty) ...[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    HermesSpace.x4,
+                    HermesSpace.x3,
+                    HermesSpace.x4,
+                    HermesSpace.x1,
+                  ),
+                  child: Semantics(
+                    header: true,
+                    child: Text(
+                      s.agtTitle,
+                      key: const ValueKey('chat-switcher-threads'),
+                      style: HermesType.support.copyWith(color: mutedInk),
+                    ),
+                  ),
+                ),
+                for (final thread in agent.threads)
+                  _ChatRow(
+                    chat: thread,
+                    current: thread.id == widget.currentChatId,
+                    autofocus: thread.id == widget.currentChatId,
+                    onTap: () => widget.onOpenChat(thread.id),
+                  ),
+              ],
               Divider(
                 height: HermesSpace.x3,
                 thickness: 1,

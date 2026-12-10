@@ -1,0 +1,19 @@
+{
+  "event": "session.info",
+  "frame": {
+    "jsonrpc": "2.0",
+    "method": "event",
+    "params": {
+      "type": "session.info",
+      "session_id": "cas_C0deAAAAAAAAAAAAAAAAAA",
+      "seq": 2,
+      "payload": {
+        "work": {
+          "work": "wrk_Lg1nF1xAAAAAAAAAAAAAAA",
+          "role": "code"
+        }
+      }
+    }
+  },
+  "notes": "§4 event; `work` sent once at creation."
+}

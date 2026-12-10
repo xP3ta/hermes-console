@@ -266,6 +266,15 @@ class NotificationDeliveryCoordinator {
     await _reconcileCancellations();
   });
 
+  Future<void> cancelWorkNeeds({
+    required String connId,
+    required Set<String> keep,
+  }) => _accept(() async {
+    await _initialize();
+    await store.markWorkNeedsCancelPending(connId: connId, keep: keep);
+    await _reconcileCancellations();
+  });
+
   Future<void> cancelApprovalForSession({
     required String connId,
     required String profile,

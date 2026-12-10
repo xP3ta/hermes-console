@@ -35,7 +35,7 @@ Run from the repository root (Python standard library only):
 ```sh
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tool/l10n -p 'test_translate_check.py'
 PYTHONDONTWRITEBYTECODE=1 python3 tool/l10n/mutation_check.py
-PYTHONDONTWRITEBYTECODE=1 python3 tool/l10n/translate_check.py lib/l10n/app_zh.arb
+PYTHONDONTWRITEBYTECODE=1 python3 tool/l10n/translate_check.py lib/l10n/app_en.arb lib/l10n/app_zh.arb
 PYTHONDONTWRITEBYTECODE=1 python3 tool/l10n/translate_check.py lib/l10n/app_pt.arb lib/l10n/app_de.arb lib/l10n/app_fr.arb lib/l10n/app_ja.arb lib/l10n/app_it.arb lib/l10n/app_ko.arb
 ```
 
@@ -58,10 +58,13 @@ source, such as the incomplete-team qualifier in `roomAvatarMembers` for one
 member. Flag such cases for an explicit source/ICU decision; do not turn a
 conditional warning into an unconditional statement to make a check pass.
 
-The base English catalog predates the stricter ICU-type rule: twelve existing
-messages use plain arguments where Spanish uses plurals. This lane leaves the
-template and English unchanged. Validate the new catalogs explicitly rather
-than claiming that all historical catalogs satisfy the new structural rule.
+All eight translated catalogs, English included, pass the checker: keep it
+that way. Where Spanish uses a plural, use one too (identical branches are
+fine); where Spanish has a plain count, use a plain count and wording that is
+right for any number. A message whose zero case has words of its own needs a
+separate key chosen in code, because Chinese, Japanese and Korean cannot
+carry an `=0` branch (`lwpAgoNow`, `lwpChatsCaughtUp`, `lwpA11yChatsNone`,
+`kanbanSkinCountNone`).
 
 When Flutter is available, the coordinator must run:
 

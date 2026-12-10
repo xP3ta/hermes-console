@@ -231,13 +231,16 @@ void main() {
       await tester.tap(find.byKey(_category(SettingsSection.appearance)));
       await tester.pumpAndSettle();
 
-      expect(_inDetail(find.text('Look & Feel')), findsOneWidget);
+      // L7: the page is the one row into Aspecto (no «Look & Feel» left).
+      const entry = ValueKey('settings-appearance');
+      expect(_inDetail(find.byKey(entry)), findsOneWidget);
+      expect(find.text('Look & Feel'), findsNothing);
       expect(find.text('Style'), findsNothing);
       expect(find.text('Glass'), findsNothing);
       expect(find.text('Circle theme change'), findsNothing);
       expect(find.byKey(const ValueKey('settings-theme-reveal')), findsNothing);
 
-      await tester.tap(_inDetail(find.text('Look & Feel')));
+      await tester.tap(_inDetail(find.byKey(entry)));
       await tester.pumpAndSettle();
       expect(_inDetail(find.byType(LookFeelScreen)), findsOneWidget);
       expect(find.text('Style'), findsNothing);

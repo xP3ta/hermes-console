@@ -18,9 +18,12 @@ import 'room_fixtures.dart';
 
 /// The owner (QA 1.4.0, room «prueba» on the Fold's cover screen): a room's
 /// header was an opaque dark band with a hard edge above «Hoy», while a
-/// normal chat scrolls behind the translucent header of the composer's
+/// normal chat scrolled behind the translucent header of the composer's
 /// glass. A room's header takes exactly the chat's treatment: the same
-/// strip, the same soft fade and the same blur policy.
+/// strip, the same fade and the same blur policy. solido-1459 (the owner: solid
+/// surfaces like the official app, the same on every phone): that treatment
+/// is now the solid band, the page colour opaque down to the header's
+/// extent and then its fade, with no blur, for a chat and a room alike.
 final class _FakeTimer implements Timer {
   @override
   void cancel() {}
@@ -47,9 +50,9 @@ final class _Gateway implements RoomGateway {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-Future<void> _pump(WidgetTester tester) async {
+Future<void> _pump(WidgetTester tester, {double width = 412}) async {
   tester.view.devicePixelRatio = 2.625;
-  tester.view.physicalSize = const Size(412 * 2.625, 915 * 2.625);
+  tester.view.physicalSize = Size(width * 2.625, 915 * 2.625);
   tester.view.padding = const FakeViewPadding(top: 63, bottom: 55);
   tester.view.viewPadding = const FakeViewPadding(top: 63, bottom: 55);
   addTearDown(tester.view.reset);
@@ -96,22 +99,81 @@ Future<void> _pump(WidgetTester tester) async {
 
 Finder get _header => find.byKey(const ValueKey('room-header-bar'));
 
-LinearGradient _scrim(WidgetTester tester) =>
-    (tester
-                .widget<DecoratedBox>(
-                  find.descendant(
-                    of: _header,
-                    matching: find.byKey(
-                      const ValueKey('floating-header-scrim'),
-                    ),
-                  ),
-                )
-                .decoration
-            as BoxDecoration)
-        .gradient!
-        as LinearGradient;
+/// barra-1463 (T3): what paints behind the header, the band and the card.
+ChatHeaderBandPainter _scrim(WidgetTester tester) =>
+    tester
+            .widget<CustomPaint>(
+              find.descendant(
+                of: _header,
+                matching: find.byKey(const ValueKey('floating-header-scrim')),
+              ),
+            )
+            .painter!
+        as ChatHeaderBandPainter;
 
 void main() {
+  // barra-1463 tramo 12 (the owner): a room's header is the chat's header of
+  // tramo 11: the room's logo and name in one plain line between the
+  // capsules; no title pill. L2 (the owner, 04-dic): at the start, not centred.
+  for (final width in const [280.0, 340.0, 390.0]) {
+    testWidgets('tramo 12, ${width.toInt()} dp: the room\'s name is a plain '
+        'line at the start with its logo; no pill', (tester) async {
+      await _pump(tester, width: width);
+      expect(tester.takeException(), isNull);
+      final title = find.descendant(
+        of: _header,
+        matching: find.byKey(const ValueKey('chat-header-title')),
+      );
+      expect(title, findsOneWidget);
+      final text = tester.widget<Text>(title);
+      expect(text.data!.toLowerCase(), 'prueba');
+      expect(text.maxLines, 1);
+      expect(text.overflow, TextOverflow.ellipsis);
+      expect(text.style!.fontSize, 15);
+      final rect = tester.getRect(title);
+      // Tramo 12 (the owner, correction): the room's logo (its members' faces)
+      // stays, in one centred line with its name; no pill.
+      final logo = find.descendant(
+        of: _header,
+        matching: find.byKey(const ValueKey('chat-header-title-logo')),
+      );
+      expect(logo, findsOneWidget);
+      expect(tester.getRect(logo).right, lessThanOrEqualTo(rect.left));
+      final line = tester.getRect(
+        find.descendant(
+          of: _header,
+          matching: find.byKey(const ValueKey('chat-header-title-line')),
+        ),
+      );
+      // L2 (the owner, 04-dic, T3 on the Fold): at the start, after the menu's
+      // capsule (or its margin, with no button there), not centred.
+      final start = find.descendant(
+        of: _header,
+        matching: find.byKey(const ValueKey('floating-header-capsule-start')),
+      );
+      final startEdge = start.evaluate().isEmpty
+          ? FloatingChatHeader.capsuleMargin + FloatingChatHeader.titleGap
+          : tester.getRect(start).right + FloatingChatHeader.titleGap;
+      expect(line.left, closeTo(startEdge, 1));
+      for (final end in ['start', 'end']) {
+        final capsule = find.descendant(
+          of: _header,
+          matching: find.byKey(ValueKey('floating-header-capsule-$end')),
+        );
+        if (capsule.evaluate().isEmpty) continue;
+        expect(line.overlaps(tester.getRect(capsule)), isFalse, reason: end);
+      }
+      // Negatives: no title pill (no island at rest) and no face slot.
+      for (final key in ['island', 'floating-header-faces']) {
+        expect(
+          find.descendant(of: _header, matching: find.byKey(ValueKey(key))),
+          findsNothing,
+          reason: key,
+        );
+      }
+    });
+  }
+
   setUpAll(loadInterFont);
   tearDown(() {
     FrostedBackdropPolicy.blurAllowed.value = true;
@@ -119,8 +181,8 @@ void main() {
   });
 
   group('room header: the same glass as a normal chat', () {
-    testWidgets('the header is the chat\'s glass strip with its soft fade, '
-        'never an opaque band', (tester) async {
+    testWidgets('solido-1459: the header is the chat\'s strip with the same '
+        'solid band as a chat, its fade below, and no blur', (tester) async {
       await _pump(tester);
       expect(tester.takeException(), isNull);
       final header = tester.widget<FloatingChatHeader>(_header);
@@ -136,23 +198,39 @@ void main() {
         find.descendant(of: _header, matching: find.byType(HermesGlassStrip)),
         findsOneWidget,
       );
-      // Never a solid band: denser over the status bar, lighter towards
-      // the pieces' foot, gone below.
+      // barra-1463 (T3): the chat's opaque band, the theme's surface, down to
+      // the header's extent; below it only the card's corners, no fade.
       final scrim = _scrim(tester);
       expect(
-        [for (final c in scrim.colors) c.a],
-        [
-          closeTo(HermesGlassStrip.fadeTop, 0.002),
-          closeTo(HermesGlassStrip.fadeStatus, 0.002),
-          closeTo(HermesGlassStrip.fadeEdge, 0.002),
-          0,
-        ],
+        scrim.color,
+        FloatingChatHeader.bandColor(AppTheme.hermesRedDark.hermes),
       );
+      expect(scrim.color.a, 1);
+      final height = tester
+          .getRect(
+            find.descendant(
+              of: _header,
+              matching: find.byKey(const ValueKey('floating-header-scrim')),
+            ),
+          )
+          .height;
+      // L2 (the owner, 04-dic): the card's edge goes up to the row; the notice
+      // lane under it is the card's.
+      expect(
+        scrim.extent,
+        closeTo(
+          height -
+              FloatingChatHeader.scrimTail -
+              (FloatingChatHeader.heightFor(TextScaler.noScaling) -
+                  FloatingChatHeader.rowHeight),
+          0.001,
+        ),
+      );
+      expect(tester.layers.whereType<BackdropFilterLayer>(), isEmpty);
+      expect(find.byType(BackdropFilter), findsNothing);
     });
 
-    testWidgets('the transcript runs under the header region', (
-      tester,
-    ) async {
+    testWidgets('the transcript runs under the header region', (tester) async {
       await _pump(tester);
       final transcript = tester.getRect(
         find.byKey(const ValueKey('room-transcript')),
@@ -175,7 +253,7 @@ void main() {
       FrostedBackdropPolicy.blurAllowed.value = false;
       await _pump(tester);
       expect(tester.layers.whereType<BackdropFilterLayer>(), isEmpty);
-      expect(_scrim(tester).colors[1].a, 1);
+      expect(_scrim(tester).color.a, 1);
     });
   });
 }

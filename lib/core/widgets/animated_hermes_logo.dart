@@ -161,7 +161,7 @@ class _AnimatedHermesLogoState extends State<AnimatedHermesLogo>
                   painter: _OrbitPainter(
                     _orbit.value,
                     accent,
-                    highContrast: lightSurface,
+                    lightSurface: lightSurface,
                   ),
                 ),
               ),
@@ -186,9 +186,12 @@ class _AnimatedHermesLogoState extends State<AnimatedHermesLogo>
 class _OrbitPainter extends CustomPainter {
   final double progress; // 0..1
   final Color accent;
-  final bool highContrast;
 
-  _OrbitPainter(this.progress, this.accent, {required this.highContrast});
+  /// A light theme: stronger strokes so the ring reads on a light page.
+  /// A property of the theme, not the system's high contrast.
+  final bool lightSurface;
+
+  _OrbitPainter(this.progress, this.accent, {required this.lightSurface});
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -203,8 +206,8 @@ class _OrbitPainter extends CustomPainter {
       radius,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = highContrast ? 1.8 : 1.4
-        ..color = accent.withValues(alpha: highContrast ? 0.34 : 0.14),
+        ..strokeWidth = lightSurface ? 1.8 : 1.4
+        ..color = accent.withValues(alpha: lightSurface ? 0.34 : 0.14),
     );
 
     // Arco luminoso que recorre el anillo: da la sensación de la esfera
@@ -215,12 +218,12 @@ class _OrbitPainter extends CustomPainter {
     // visible en Vulkan durante el splash).
     final tailPaint = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = highContrast ? 2.8 : 2.4
+      ..strokeWidth = lightSurface ? 2.8 : 2.4
       ..strokeCap = StrokeCap.round
-      ..color = accent.withValues(alpha: highContrast ? 0.26 : 0.14);
+      ..color = accent.withValues(alpha: lightSurface ? 0.26 : 0.14);
     final headPaint = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = highContrast ? 2.8 : 2.4
+      ..strokeWidth = lightSurface ? 2.8 : 2.4
       ..strokeCap = StrokeCap.round
       ..color = accent.withValues(alpha: 0.82);
     canvas.drawArc(rect, angle, sweep * 0.58, false, tailPaint);
@@ -247,5 +250,5 @@ class _OrbitPainter extends CustomPainter {
   bool shouldRepaint(covariant _OrbitPainter old) =>
       old.progress != progress ||
       old.accent != accent ||
-      old.highContrast != highContrast;
+      old.lightSurface != lightSurface;
 }

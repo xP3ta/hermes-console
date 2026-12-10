@@ -169,6 +169,7 @@ class PreparedTurn {
   final PreparedTurnTransport transport;
   final PreparedTurnState state;
   final bool restoresComposer;
+  final bool hiddenPreview;
   final bool queued;
 
   /// Frontera durable capturada al enviar. `null` = lote anterior a 1.2.13
@@ -194,6 +195,7 @@ class PreparedTurn {
     this.transport = PreparedTurnTransport.unknown,
     this.state = PreparedTurnState.prepared,
     this.restoresComposer = true,
+    this.hiddenPreview = false,
     this.queued = false,
     this.retryBoundary,
   }) : fullText = fullText ?? text;
@@ -217,8 +219,12 @@ class PreparedTurn {
     required String model,
     required String profile,
     bool restoresComposer = true,
+    bool hiddenPreview = false,
   }) {
-    if (this.restoresComposer != restoresComposer) return false;
+    if (this.hiddenPreview != hiddenPreview ||
+        this.restoresComposer != restoresComposer) {
+      return false;
+    }
     if (this.text != text || this.model != model || this.profile != profile) {
       return false;
     }
@@ -270,6 +276,7 @@ class PreparedTurn {
     transport: transport ?? this.transport,
     state: state ?? this.state,
     restoresComposer: restoresComposer ?? this.restoresComposer,
+    hiddenPreview: hiddenPreview,
     queued: queued ?? this.queued,
     retryBoundary: retryBoundary ?? this.retryBoundary,
   );
@@ -295,6 +302,7 @@ class PreparedTurn {
     'transport': transport.name,
     'state': state.name,
     'restores_composer': restoresComposer,
+    if (hiddenPreview) 'hidden_preview': true,
     'queued': queued,
     if (retryBoundary != null) 'retry_boundary': retryBoundary!.toJson(),
   };
@@ -398,6 +406,7 @@ class PreparedTurn {
         'state',
         PreparedTurnState.ambiguous,
       ),
+      hiddenPreview: json['hidden_preview'] == true,
       restoresComposer: json['restores_composer'] as bool? ?? true,
       queued: persistedSchema != 1 && persistedSchema != 2
           ? json['queued'] as bool? ?? false

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../design/hermes_contrast.dart';
 import '../design/modal.dart' show HermesSurfaceHeader, showHermesSurface;
 import '../design/tokens.dart' show HermesSpace, HermesType;
 import '../theme/app_theme.dart';
@@ -207,7 +208,7 @@ class _HermesReasoningPillState extends State<HermesReasoningPill> {
                   ? shown.toDouble()
                   : reasoningMagnet(dragPosition)) /
               (_steps.length - 1);
-    final highContrast = MediaQuery.highContrastOf(context);
+    final highContrast = HermesContrast.isHigh(context);
     final labels = [for (final step in _steps) step.label];
     // Without an explicit level the first step goes to the anchor.
     final anchor = _steps[_anchorIndex].label;

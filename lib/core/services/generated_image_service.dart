@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'generated_media_service.dart';
+import 'tool_result_scan_memo.dart';
 
 import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
@@ -89,6 +90,14 @@ class GeneratedImageService {
   /// [agent_visible_image] se conserva únicamente para retirar ecos de texto.
   static List<GeneratedImageReference> imageReferencesFromResult(
     Object? rawResult,
+  ) => ToolResultScanMemo.scan(
+    ToolResultScan.generatedImage,
+    rawResult,
+    () => _imageReferencesFromResult(rawResult),
+  );
+
+  static List<GeneratedImageReference> _imageReferencesFromResult(
+    Object? rawResult,
   ) {
     final result = _decodeImageResult(rawResult);
     if (result == null || result['success'] == false) {
@@ -133,16 +142,17 @@ class GeneratedImageService {
       if (candidate != null && seen.add(candidate)) echoSources.add(candidate);
     }
 
-    return <GeneratedImageReference>[
+    // Unmodifiable: ToolResultScanMemo serves this same list to every pass.
+    return List<GeneratedImageReference>.unmodifiable([
       GeneratedImageReference(
         kind: localCachePath
             ? GeneratedImageSourceKind.serverCache
             : GeneratedImageSourceKind.https,
         source: httpsUri?.toString() ?? source,
         basename: localCachePath ? match.group(1)! : null,
-        echoSources: echoSources,
+        echoSources: List<String>.unmodifiable(echoSources),
       ),
-    ];
+    ]);
   }
 
   /// Retira únicamente apariciones literales de las fuentes estructuradas.

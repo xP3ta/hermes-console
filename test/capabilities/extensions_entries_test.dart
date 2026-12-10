@@ -1,17 +1,13 @@
 // Every way in lands on the one Extensions screen, on the right tab and with
-// the right profile; the old centre redirects instead of breaking.
+// the right profile.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/capabilities/capabilities_screen.dart';
 import 'package:hermes_android/core/capabilities/capability_models.dart'
     show CapabilityKind;
 import 'package:hermes_android/core/models/connection.dart';
-import 'package:hermes_android/core/models/desktop_control_center.dart';
-import 'package:hermes_android/core/screens/extensions_center_screen.dart';
 import 'package:hermes_android/core/screens/extensions_tools_screen.dart';
-import 'package:hermes_android/core/services/desktop_control_gateway.dart';
 import 'package:hermes_android/core/services/shared_gateway_pool.dart';
-import 'package:hermes_android/core/services/tui_gateway_client.dart';
 import 'package:hermes_android/core/widgets/hermes_premium_ui.dart';
 
 import '../support/inter_font.dart';
@@ -26,16 +22,6 @@ SavedConnection _connection({bool readOnly = false}) => SavedConnection(
   kind: InstanceKind.vps,
   readOnly: readOnly,
 );
-
-class _NoGateway implements HermesDesktopControlGateway {
-  @override
-  Future<ExtensionsInventory> extensionsInventory({
-    String runtimeSessionId = '',
-  }) async => const ExtensionsInventory(plugins: [], toolsets: []);
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
 
 void main() {
   setUpAll(loadInterFont);
@@ -176,32 +162,6 @@ void main() {
       );
       expect(tools.runtimeSessionId, 'runtime-a');
       expect(find.text('Grupos de herramientas'), findsWidgets);
-      await close(tester);
-    });
-  });
-
-  group('the old Extensions centre redirects', () {
-    testWidgets('with a live gateway: the Extensions screen on Plugins', (
-      tester,
-    ) async {
-      final gateway = TuiGatewayClient(_connection());
-      await show(tester, ExtensionsCenterScreen(gateway: gateway));
-      expect(find.byType(CapabilitiesHub), findsOneWidget);
-      expect(selected(tester), ExtensionsTab.plugins);
-      await close(tester);
-      await gateway.close();
-    });
-
-    testWidgets('without a connection to build from: the tool groups', (
-      tester,
-    ) async {
-      await show(tester, ExtensionsCenterScreen(gateway: _NoGateway()));
-      expect(find.byType(ExtensionsToolsScreen), findsOneWidget);
-      expect(find.text('Grupos de herramientas'), findsWidgets);
-      expect(
-        find.text('Funciones integradas de Hermes que el agente puede usar'),
-        findsOneWidget,
-      );
       await close(tester);
     });
   });

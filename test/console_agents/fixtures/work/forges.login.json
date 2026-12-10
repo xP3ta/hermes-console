@@ -1,0 +1,22 @@
+{
+  "method": "forges.login",
+  "request": {
+    "jsonrpc": "2.0",
+    "id": 44,
+    "method": "forges.login",
+    "params": {
+      "source": "github"
+    }
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 44,
+    "result": {
+      "op": "flo_AAAAAAAAAAAAAAAAAAAAA1",
+      "code": "ABCD-1234",
+      "url": "https://github.com/login/device",
+      "expires_at": 1795800900.0
+    }
+  },
+  "notes": "Sample one-time code, not real. The code is never stored or logged."
+}

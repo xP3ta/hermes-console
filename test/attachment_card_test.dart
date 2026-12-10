@@ -12,6 +12,8 @@ import 'package:hermes_android/core/services/generated_media_service.dart';
 import 'package:hermes_android/core/theme/app_theme.dart';
 import 'package:hermes_android/core/widgets/attachment_card.dart';
 import 'package:hermes_android/core/widgets/attachment_history_preview.dart';
+import 'package:hermes_android/core/widgets/chat/embeds/html_preview_frame.dart'
+    show HtmlPreviewFrame;
 import 'package:hermes_android/core/widgets/generated_video_card.dart';
 import 'package:hermes_android/l10n/app_localizations.dart';
 import 'package:hermes_android/l10n/app_localizations_en.dart';
@@ -1780,10 +1782,24 @@ void main() {
       file.deleteSync();
       file = File('${directory.path}/b.html')..writeAsStringSync('<p>b</p>');
       await tester.pumpWidget(host(card()));
-      expect(find.text('Abrir'), findsNothing);
+      // The live preview's place is held while the file comes again: the
+      // stale copy is not drawn and Open is not active yet.
+      bool openActive() =>
+          tester
+              .widget<TextButton>(
+                find.ancestor(
+                  of: find.text('Abrir'),
+                  matching: find.byWidgetPredicate((w) => w is TextButton),
+                ),
+              )
+              .onPressed !=
+          null;
+      expect(find.byType(HtmlPreviewFrame), findsNothing);
+      expect(openActive(), isFalse);
       await io(tester);
       expect(loads, 2);
-      expect(find.text('Abrir'), findsOneWidget);
+      expect(find.byType(HtmlPreviewFrame), findsOneWidget);
+      expect(openActive(), isTrue);
     });
 
     testWidgets('another scope never reuses a remembered file', (tester) async {

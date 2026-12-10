@@ -59,16 +59,39 @@ on `capabilities.supports(GroupMethod.send)`.
 
 All enabled official request paths are lease-bound: `groups.capabilities`,
 `groups.list`, `groups.state`, `groups.create`, `groups.rename`,
-`groups.log`, `groups.send`, `groups.disband`, `groups.stop`, and
-`groups.approve`. Create/rename/stop/approve/disband use the mutation's
-captured lease for their nested `groups.state` readback; send additionally
-reads back `groups.log` on the same lease to prove its ACK landed (see "ACK →
-log proof" above). No nested readback calls `connect()` or captures a
-replacement channel. `groups.promote` remains non-official. Console retires
+`groups.log`, `groups.send`, `groups.disband`, `groups.stop`,
+`groups.approve`, `groups.context`, `groups.continue` and `groups.discard`.
+Create/rename/stop/approve/disband/context/continue/discard use the
+mutation's captured lease for their nested `groups.state` readback; send
+additionally reads back `groups.log` on the same lease to prove its ACK
+landed (see "ACK → log proof" above). No nested readback calls `connect()` or
+captures a replacement channel.
+
+The three methods added for 1.5.0 (Hermes Agent 0.23.4 contract) keep that
+rule and add their own bindings:
+
+- `groups.context` (team settings) carries a caller-chosen `event_id` that a
+  retried save repeats; Hermes answers the first write again
+  (`gateway/hosted_room_context.py::set_room_context`). Console returns the
+  `context` of the same-lease `groups.state` readback, never the mutation's
+  echo, and checks the server's size limits before sending.
+- `groups.continue` names the paused discussion by its opening event
+  (`discussion_event_id`); the server appends `room.continued` only onto
+  the exact log the pause was read from and refuses a discussion a Stop or a
+  newer message moved on (`hosted_room_service.py::_append_continue`).
+- `groups.discard` is the execution-generation-bound action retry lacked:
+  it sends the exact attempt (`member_id`, `task_id`,
+  `execution_generation`) the gateway listed as a `discard` pending action,
+  and is only offered when `groups.capabilities.methods` lists it (only a
+  gateway that owns the room does). A `discard` row without the full
+  attempt is dropped by the parser. `groups.promote` remains non-official. Console retires
 server-advertised `groups.retry`: the public action lacks revision, log
 position, deferred-event identity, and execution-generation binding, so a
 stale action could target a newer task incarnation. `retry` and `promote` are
-rejected before any WebSocket frame is sent.
+rejected before any WebSocket frame is sent. Hermes 0.23.4 now lets
+`groups.retry` carry `member_id` and `execution_generation`
+(`GroupsRetryParams`); re-enabling it is a separate decision (plan D3) and
+needs its own audit, so 1.5.0 keeps it retired and only enables `discard`.
 
 ## Message-send retry cases
 

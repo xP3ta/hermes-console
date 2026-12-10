@@ -1,7 +1,12 @@
 # Google Play — Data Safety form guide
 
 > El propietario decide qué se declara a Google; esta guía describe el código
-> de `1.4.0 (9812)`.
+> de `1.5.0 (14050)`, sin publicar.
+
+**Borrador 2026-11-26 (1.5.0, build 14050)**: se añaden Gateway SSH, las
+tarjetas y los adjuntos HTML del agente y Console Agents. Redactado a partir del changelog;
+no se ha comprobado sobre un AAB ni lo ha aprobado el propietario. `pubspec.lock`
+y los `AndroidManifest.xml` no cambian respecto a `v1.4.4`.
 
 Cómo rellenar el formulario "Seguridad de los datos" en Play Console, coherente
 con `PRIVACY_POLICY.md` y con el comportamiento real de la app. Responde campo a
@@ -36,7 +41,10 @@ AAB firmado final.
 | Texto de búsqueda de skills | El servidor Hermes del usuario, que lo consulta en las fuentes de skills que tenga configuradas (skills.sh, GitHub, otras); la app no contacta con ellas | Solo al buscar en el catálogo de skills |
 | Contenido incrustado en el chat (YouTube, Vimeo, Spotify, X, Instagram, TikTok, Pinterest, mapas) | Ese servicio, desde un WebView aislado: ve la IP y el navegador del móvil. Apagado por defecto para cada tipo; consentimiento solo en el dispositivo | Solo si el usuario activa o permite ese tipo |
 | Navegador integrado (Workspace y enlaces web del chat) | El sitio web que el usuario abre o escribe, o que el agente le muestra: carga la página directamente desde su servidor, que ve la IP y el navegador del móvil y puede guardar cookies en el WebView. Solo `http`/`https`, sin canal de la página hacia la app, sin historial propio ni envío a XPeta Lab. Si el agente lee una página que abrió, su texto va al servidor Hermes del usuario como resultado de la herramienta | Solo cuando el usuario abre una página (o acepta «Ver» una que propone el agente) |
-| Host y credenciales SSH | El host SSH que el usuario escribe (conexión directa) | Solo si el usuario añade un host SSH y abre terminal o SFTP |
+| Host y credenciales SSH | El host SSH que el usuario escribe (conexión directa) | Solo si el usuario añade un host SSH y abre terminal o SFTP, o elige Gateway SSH |
+| Mensajes y peticiones por Gateway SSH | El gateway Hermes del host SSH del usuario, dentro de la conexión SSH | Solo con una conexión Gateway SSH y la app en primer plano |
+| Lo que una página HTML del agente envíe, e IP y navegador del móvil | Los sitios que la página contacte (el bloqueo de red no es completo) | Las tarjetas `::preview` se ejecutan automáticamente salvo que se desactive en Ajustes › Chat. Los adjuntos HTML requieren un toque. Al tocar la tarjeta, la página puede enviar texto directamente al chat. Los enlaces a pantalla completa piden confirmación |
+| Mensajes a los agentes del servidor y el inicio de sesión del Dashboard | El complemento o servicio Console Agents del servidor del usuario y los proveedores que sus agentes tengan configurados allí | Solo si el usuario lo activa o está instalado, y lo usa |
 
 Además, las fotos, imágenes y documentos que el usuario adjunta se envían al
 servidor Hermes que él mismo configura. No llegan al desarrollador, pero deben
@@ -44,7 +52,11 @@ declararse en el formulario porque salen del dispositivo para la funcionalidad
 principal de la app.
 
 (La descarga de mascotas desde `assets.petdex.dev` y de modelos de voz desde
-huggingface.co/GitHub son GET puros: no envían datos del usuario.)
+huggingface.co/GitHub son GET puros: no envían datos del usuario. Lo mismo el
+logotipo de una app administrada por Nous en «Conectores» sin marca incluida:
+GET de `https://logos.composio.dev/api/<app>` sin cookies, credenciales,
+cabeceras propias ni agente de usuario; ese servicio ve la IP del móvil y el
+nombre público de la app, como en Hermes Desktop.)
 
 ## Resumen para el formulario
 
@@ -136,7 +148,7 @@ las respuestas guardadas en Play Console.
 - No hay cuenta ni identificadores de usuario.
 - No hay recolección para publicidad ni analítica (no existe telemetría).
 - Destinos de red: el Dashboard del servidor Hermes y proveedores de IA que configura el usuario + los flujos opt-in
-  de la tabla + descargas de Petdex/Hugging Face/GitHub sin contenido del usuario (la app ya no usa el Gateway, solo el Dashboard).
+  de la tabla + descargas de Petdex/Hugging Face/GitHub sin contenido del usuario (la app usa el Dashboard y, solo con Gateway SSH, el gateway a través de SSH).
   Si se añade un motor/servicio nuevo con red propia, actualizar esta guía y el
   formulario ANTES del release.
 - Avisos con la app cerrada: la escucha opt-in de 1.3.1 (continua, apagada por

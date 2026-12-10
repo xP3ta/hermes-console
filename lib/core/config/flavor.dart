@@ -59,3 +59,15 @@ bool liveVoiceMayContinueHidden({
   required bool microphoneServiceHeld,
   required bool viewAttached,
 }) => continueWhenLocked && microphoneServiceHeld && viewAttached;
+
+/// A2UI prototype: only a QA build that asks for the cards may turn them on.
+bool a2uiCardsBuildAllowed({required String flavor, required bool requested}) =>
+    flavor == 'qa' && requested;
+
+/// A2UI prototype, on in a QA build only:
+///   --dart-define=HERMES_FLAVOR=qa --dart-define=HERMES_A2UI_CARDS=true
+/// Release builds define HERMES_FLAVOR=full or play: a compile-time false,
+/// so the whole feature (≈640 KiB of AOT) is tree-shaken from them.
+const bool kA2uiCardsBuildEnabled =
+    kHermesFlavor == 'qa' &&
+    bool.fromEnvironment('HERMES_A2UI_CARDS', defaultValue: false);

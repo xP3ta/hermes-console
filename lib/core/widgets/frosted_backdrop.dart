@@ -1,7 +1,4 @@
-import 'dart:ui' show ImageFilter;
-
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show RenderBackdropFilter;
 import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:flutter/services.dart';
 
@@ -67,31 +64,21 @@ abstract final class FrostedBackdropPolicy {
   /// class (S, 31, or later), or has this much memory.
   static const int highEndMemoryBytes = 7500 * 1024 * 1024;
 
-  /// Whether a surface below [context] may blur now: the device allows it
-  /// ([blurAllowed], [reducedPerformance]) and the person asked neither for
-  /// less motion nor for more contrast (Android has no «reduce
-  /// transparency» Flutter can read; high contrast stands for it). Listen
-  /// to [changes] to follow it. One rule for every frosted surface: these
-  /// and the header strips (Q9-CRISTAL, `HermesGlassStrip`).
-  static bool blursIn(BuildContext context) =>
-      effectCeiling.value != HermesGlassTier.chrome &&
-      !MediaQuery.disableAnimationsOf(context) &&
-      !MediaQuery.highContrastOf(context) &&
-      !reducedPerformance.value &&
-      blurAllowed.value;
+  /// Whether a surface below [context] may blur now: never (solido-1459,
+  /// The owner: solid surfaces like the official app, the same on every phone;
+  /// the glass looked different on the Pixel and on the Fold). The device
+  /// report is still read and logged ([apply], [lastDecision]), and
+  /// [reducedPerformance] keeps its meaning for onboarding and the voice
+  /// prewarm, but no report, ceiling or validated GPU brings blur back.
+  static bool blursIn(BuildContext context) => false;
 
+  /// The material of every surface: always [HermesGlassTier.chrome], the
+  /// solid fill with its hairline (solido-1459). The glass and liquid tiers
+  /// are left unreachable until el propietario decides after trying it.
   static HermesGlassTier tierIn(
     BuildContext context, {
     required bool shaderSupported,
-  }) {
-    if (!blursIn(context)) return HermesGlassTier.chrome;
-    return effectCeiling.value == HermesGlassTier.liquid &&
-            liquidGpuValidated.value &&
-            knownHighEnd.value &&
-            shaderSupported
-        ? HermesGlassTier.liquid
-        : HermesGlassTier.glass;
-  }
+  }) => HermesGlassTier.chrome;
 
   /// Fires when [blursIn] may have changed for the device.
   static final Listenable changes = Listenable.merge([
@@ -312,12 +299,12 @@ abstract final class _FrostedZones {
 /// The blur is dropped when it cannot be seen or must not be paid for:
 ///  * [sigma] is zero: the surface is painted as is (no clip, no layer);
 ///  * [tint] is opaque: nothing shows through, so a blur has no effect;
-///  * reduced motion, high contrast or [FrostedBackdropPolicy.blurAllowed]
-///    say so: the fill becomes [tint] over the app background, which is how
-///    the surface looks at rest over the empty app canvas, so sharp rows
-///    never show through a translucent surface. Android has no «reduce
-///    transparency» switch Flutter can read; high contrast stands for it,
-///    and the system's own blur switch reaches [FrostedBackdropPolicy];
+///  * reduced motion or [FrostedBackdropPolicy.blurAllowed] say so: the
+///    fill becomes [tint] over the app background, which is how the surface
+///    looks at rest over the empty app canvas, so sharp rows never show
+///    through a translucent surface. The system's high contrast no longer
+///    stands for «reduce transparency» (`HermesContrast`, r150-contraste),
+///    and today no surface blurs at all ([FrostedBackdropPolicy.blursIn]);
 ///  * another surface of its [zone] blurs: this one keeps [tint] as is, a
 ///    translucent veil.
 class FrostedBackdrop extends StatefulWidget {
@@ -398,6 +385,14 @@ class FrostedBackdrop extends StatefulWidget {
   static Color glassVeil(HermesThemeColors colors) =>
       HermesChrome.of(colors).opaque.withValues(alpha: glassVeilOpacity);
 
+  /// What a surface paints while [HermesChrome.solid] (solido-1464): the
+  /// chrome's opaque surface for the glass ([tint] null); an explicit tint
+  /// (a dock's own fill, a viewer's scrim) laid on the page, as its
+  /// opaque fallback always was. Never see-through.
+  static Color solidFill(HermesThemeColors colors, Color? tint) => tint == null
+      ? HermesChrome.of(colors).opaque
+      : Color.alphaBlend(tint, colors.background);
+
   @override
   State<FrostedBackdrop> createState() => _FrostedBackdropState();
 }
@@ -410,12 +405,10 @@ class _FrostedBackdropState extends State<FrostedBackdrop>
   /// Whether this surface is on screen: its route not covered by another.
   bool _visible = true;
   bool _active = true;
-  RenderBackdropFilter? _legacyFilter;
 
+  /// Solid (solido-1459, solido-1464): this surface never holds a filter.
   @override
-  void frostedZoneLost() {
-    _legacyFilter?.enabled = false;
-  }
+  void frostedZoneLost() {}
 
   @override
   FrostedZone get frostedZone => widget.zone;
@@ -478,8 +471,6 @@ class _FrostedBackdropState extends State<FrostedBackdrop>
   @override
   void deactivate() {
     _active = false;
-    frostedZoneLost();
-    _legacyFilter = null;
     if (widget.zone != FrostedZone.none) _FrostedZones.visibilityChanged();
     super.deactivate();
   }
@@ -494,7 +485,6 @@ class _FrostedBackdropState extends State<FrostedBackdrop>
   @override
   void dispose() {
     _active = false;
-    _legacyFilter = null;
     _policy.removeListener(_policyChanged);
     _FrostedZones.leave(this, widget.zone);
     super.dispose();
@@ -521,10 +511,9 @@ class _FrostedBackdropState extends State<FrostedBackdrop>
   Widget build(BuildContext context) {
     final colors = Theme.of(context).hermes;
     final tint = widget.tint ?? FrostedBackdrop.glassVeil(colors);
+    final solid = HermesChrome.solid;
     if (widget.liquid != null) {
-      frostedZoneLost();
-      _legacyFilter = null;
-      final enabled = widget.sigma > 0 && tint.a < 1;
+      final enabled = !solid && widget.sigma > 0 && tint.a < 1;
       return RepaintBoundary(
         key: const ValueKey('frosted-backdrop-boundary'),
         child: HermesGlassStrip(
@@ -540,7 +529,9 @@ class _FrostedBackdropState extends State<FrostedBackdrop>
           child: Builder(
             builder: (context) {
               final glass = HermesGlassStrip.of(context);
-              final fill = !enabled
+              final fill = solid
+                  ? FrostedBackdrop.solidFill(colors, widget.tint)
+                  : !enabled
                   ? tint
                   : glass == null
                   ? Color.alphaBlend(tint, colors.background)
@@ -560,7 +551,7 @@ class _FrostedBackdropState extends State<FrostedBackdrop>
                 decoration: BoxDecoration(
                   borderRadius: widget.borderRadius,
                   boxShadow: enabled && glass == null
-                      ? HermesChrome.of(colors).shadow
+                      ? HermesChrome.floatingShadow
                       : const [],
                 ),
                 child: piece,
@@ -570,10 +561,27 @@ class _FrostedBackdropState extends State<FrostedBackdrop>
         ),
       );
     }
+    // Solid (solido-1464): the opaque fill and its hairline, whatever the
+    // sigma, the tint or the policy; the same clip (none without sigma),
+    // boundary and keys keep the geometry and what sits on the glass. No
+    // shadow. (The zone's bookkeeping goes on: an owner pushes nothing.)
+    if (solid) {
+      final surface = _surface(
+        context,
+        FrostedBackdrop.solidFill(colors, widget.tint),
+      );
+      return RepaintBoundary(
+        key: const ValueKey('frosted-backdrop-boundary'),
+        child: _glassShadow(
+          const [],
+          widget.sigma <= 0
+              ? surface
+              : ClipRRect(borderRadius: widget.borderRadius, child: surface),
+        ),
+      );
+    }
     // Rule 3: in a boundary of its own even without blur.
     if (widget.sigma <= 0) {
-      frostedZoneLost();
-      _legacyFilter = null;
       return RepaintBoundary(
         key: const ValueKey('frosted-backdrop-boundary'),
         child: _surface(context, tint),
@@ -599,41 +607,33 @@ class _FrostedBackdropState extends State<FrostedBackdrop>
       _Frost.veil when widget.tint == null => HermesChrome.of(colors).fill,
       _ => tint,
     };
-    // The same widgets whatever the policy says: `enabled` and an empty
-    // shadow instead of removing them keep the subtree (and any state
-    // below it) mounted when the policy flips.
+    // Solid (solido-1459): no BackdropFilter in the tree, whatever the
+    // policy says; the same clip and boundary keep the geometry.
     final clipped = ClipRRect(
       borderRadius: widget.borderRadius,
-      child: BackdropFilter(
-        enabled: frost == _Frost.blur,
-        filter: ImageFilter.blur(sigmaX: widget.sigma, sigmaY: widget.sigma),
-        child: Builder(
-          builder: (context) {
-            // Bind while this child is active. Revocation can happen while
-            // another member is being unmounted; it must not query Elements.
-            _legacyFilter = context
-                .findAncestorRenderObjectOfType<RenderBackdropFilter>();
-            return _surface(context, fill);
-          },
-        ),
-      ),
+      child: _surface(context, fill),
     );
     return RepaintBoundary(
       key: const ValueKey('frosted-backdrop-boundary'),
-      child: widget._glassChild == null
-          ? clipped
-          // Rule 4: without blur the glass keeps the chrome's soft
-          // shadow, outside the clip; an empty one otherwise.
-          : DecoratedBox(
-              key: const ValueKey('frosted-glass-shadow'),
-              decoration: BoxDecoration(
-                borderRadius: widget.borderRadius,
-                boxShadow: frost == _Frost.fallback
-                    ? HermesChrome.of(colors).shadow
-                    : const [],
-              ),
-              child: clipped,
-            ),
+      // Rule 4: without blur the glass keeps the chrome's soft shadow,
+      // outside the clip; an empty one otherwise.
+      child: _glassShadow(
+        frost == _Frost.fallback ? HermesChrome.floatingShadow : const [],
+        clipped,
+      ),
     );
   }
+
+  /// The glass's shadow box around [clipped]; a builder surface as is.
+  Widget _glassShadow(List<BoxShadow> shadow, Widget clipped) =>
+      widget._glassChild == null
+      ? clipped
+      : DecoratedBox(
+          key: const ValueKey('frosted-glass-shadow'),
+          decoration: BoxDecoration(
+            borderRadius: widget.borderRadius,
+            boxShadow: shadow,
+          ),
+          child: clipped,
+        );
 }

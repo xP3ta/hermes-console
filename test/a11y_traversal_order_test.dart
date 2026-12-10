@@ -49,10 +49,18 @@ void main() {
     final semantics = tester.ensureSemantics();
     try {
       await pumpA11yChat(tester, textScale: 1);
-      // The island (who you are talking to and its state) leads; a reply
-      // is signed with the same name.
-      expectLabelsInOrder(traversalLabels(tester), [
-        'Hermes, Connected',
+      // Tramo 11: the header leads, its title and then its capsule's
+      // Vistas; a reply is signed with the profile's name. Carril J
+      // (ae85a029): the title is the chat's own, not the profile's. L2
+      // (the owner, 04-dic): the title is its own header node, then the
+      // connection under it, then Vistas.
+      final title = a11ySession().title;
+      final labels = traversalLabels(tester);
+      expect(labels.first, title, reason: 'the header title leads');
+      expectLabelsInOrder(labels, [
+        title,
+        'Online',
+        'Views: Chat',
         'Hermes',
         'The release is ready.',
         'Ask Hermes…',

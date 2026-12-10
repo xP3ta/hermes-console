@@ -1,0 +1,56 @@
+{
+  "method": "issues.view",
+  "request": {
+    "jsonrpc": "2.0",
+    "id": 38,
+    "method": "issues.view",
+    "params": {
+      "folder": "/home/me/work/tienda",
+      "source": "github",
+      "kind": "prs",
+      "number": 42
+    }
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 38,
+    "result": {
+      "item": {
+        "number": 42,
+        "title": "Arreglar caducidad",
+        "state": "open",
+        "url": "https://github.com/acme/tienda/pull/42",
+        "labels": [],
+        "author": "me",
+        "created": 1795800500,
+        "updated": 1795800600,
+        "checks": {
+          "passed": 3,
+          "failed": 1,
+          "pending": 0,
+          "total": 4
+        }
+      },
+      "body": "Cambia la caducidad a 7 días.",
+      "comments": [
+        {
+          "author": "ana",
+          "body": "¿Y la prueba?",
+          "created": 1795800700
+        }
+      ],
+      "checks": [
+        {
+          "name": "test",
+          "state": "failed",
+          "url": "https://github.com/acme/tienda/actions/runs/1"
+        },
+        {
+          "name": "lint",
+          "state": "passed",
+          "url": "https://github.com/acme/tienda/actions/runs/2"
+        }
+      ]
+    }
+  }
+}

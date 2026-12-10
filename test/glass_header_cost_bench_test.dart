@@ -8,9 +8,12 @@
 //   pieces   each piece its own blur: what the strip avoids.
 // The whole screen is rasterized (toImage) and timed each frame; the
 // numbers are printed as `[glass-cost-header]` lines for the report (the host
-// rasterizes in software; a device is measured apart). The test
-// asserts what the design promises: the strip pushes one backdrop layer
-// for three pieces.
+// rasterizes in software; a device is measured apart). The test used to
+// assert that the strip pushed one backdrop layer for three pieces.
+// solido-1459 (the owner: solid surfaces like the official app, the same on
+// every phone): no set-up blurs any more. The strip pushes no backdrop
+// layer, the pieces' own FrostedBackdrop.glass mounts no BackdropFilter,
+// and every set-up costs the header of before.
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -181,10 +184,11 @@ void main() {
         case _Header.none:
           expect(layers, 0);
         case _Header.strip:
-          expect(layers, 1, reason: 'one blur for three pieces');
+          expect(layers, 0, reason: 'solido-1459: the strip blurs nothing');
         case _Header.pieces:
-          expect(layers, 3);
+          expect(layers, 0, reason: 'solido-1459: no piece blurs');
       }
+      expect(find.byType(BackdropFilter), findsNothing);
     });
   }
 

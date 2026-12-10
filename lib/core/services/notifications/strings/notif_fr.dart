@@ -218,4 +218,14 @@ const Map<String, String> notifFr = {
   // French name joins; the conjunction is supplied by the localized caller.
   "joinNamesPair": "{first} {conjunction} {second}",
   "joinNamesHead": "{first}, {second}",
+  "hilNeedApproval": "Demande une autorisation",
+  "hilNeedSignedOut": "Connexion requise",
+  "hilNeedProposal": "Attend votre accord",
+  "hilNeedHostKey": "Ordinateur à confirmer",
+  "hilNeedLimit": "En file : attend une place",
+  "workNeedSignedOut": "{who} n’est pas connecté",
+  "workNeedHostKey": "Vérifie l’empreinte de {host}",
+  "workNeedProposal": "{bot} propose « {title} »",
+  "workNeedProposalAny": "Un fil attend ta confirmation",
+  "workNeedHelper": "Laisser {by} lancer {agent} comme assistant ?",
 };

@@ -10,6 +10,7 @@ import 'package:hermes_android/core/services/chat_draft_store.dart';
 import 'package:hermes_android/core/services/global_activity_aggregate.dart';
 import 'package:hermes_android/core/services/sealed_local_files.dart';
 import 'package:hermes_android/core/services/session_archive.dart';
+import 'package:hermes_android/core/services/session_swipe_prefs.dart';
 import 'package:hermes_android/core/services/session_repository.dart';
 import 'package:hermes_android/core/theme/app_theme.dart';
 import 'package:hermes_android/l10n/app_localizations.dart';
@@ -25,18 +26,24 @@ import 'support/test_api_client.dart';
 /// is a PATCH title.
 const _connectionId = 'conn-state-sync';
 
-Map<String, dynamic> _row(String id, {String title = 'Plan', bool? unread}) => {
+Map<String, dynamic> _row(
+  String id, {
+  String title = 'Plan',
+  bool? unread,
+  int lastActive = 20,
+  String source = 'cli',
+}) => {
   'id': id,
   '_lineage_root_id': id,
   'title': title,
   'preview': '',
   'model': 'model-a',
-  'source': 'cli',
+  'source': source,
   'message_count': 4,
   'is_active': false,
-  'started_at': 10,
-  'ended_at': 19,
-  'last_active': 20,
+  'started_at': lastActive - 10,
+  'ended_at': lastActive - 1,
+  'last_active': lastActive,
   'archived': false,
   'hidden': 0,
   'unread': ?unread,
@@ -182,6 +189,7 @@ void main() {
         localizationsDelegates: Strings.localizationsDelegates,
         supportedLocales: Strings.supportedLocales,
         home: SessionListScreen(
+          clockOverride: _listNow,
           connection: _connection(),
           connManager: manager,
           clientOverride: gateway,
@@ -274,6 +282,123 @@ void main() {
     expect(find.byKey(const ValueKey('session-menu-unread')), findsNothing);
   });
 
+  // el propietario, 08-dic: «en conversaciones se pueda ver de primeras las
+  // conversaciones no leídas». v3 (09-dic, maqueta aprobada, estilo T3):
+  // no salta de bloque al cambiar de estado: cada chat se queda en su sitio
+  // (por fecha) y dice «Nuevo» a la derecha; el filtro «Sin leer» de arriba
+  // las reúne, con su cuenta; leída, la fila no se mueve.
+  testWidgets('v3: las sin leer se quedan en su sitio, una vez; el filtro '
+      '«Sin leer» las reúne con su cuenta; leída, no se mueve', (tester) async {
+    final rows = [
+      _row('r1', title: 'Leida uno', unread: false, lastActive: 50),
+      _row('u1', title: 'Pendiente uno', unread: true, lastActive: 40),
+      _row('r2', title: 'Leida dos', unread: false, lastActive: 30),
+      _row('u2', title: 'Pendiente dos', unread: true, lastActive: 20),
+      _row('r3', title: 'Leida tres', unread: false, lastActive: 10),
+      // An automation run, unread: «Chats» leaves it out, «SIN LEER» too.
+      _row(
+        'c1',
+        title: 'Informe nocturno',
+        unread: true,
+        lastActive: 45,
+        source: 'cron',
+      ),
+    ];
+    await pump(tester, rows);
+    await _pumpUntil(tester, find.text('Leida tres'));
+    await tester.pumpAndSettle();
+
+    Finder chip(String text) => find.descendant(
+      of: find.byKey(const ValueKey('session-quick-unread')),
+      matching: find.text(text),
+    );
+    expect(chip('Sin leer · 2'), findsOneWidget);
+    expect(find.text('SIN LEER'), findsNothing);
+    double y(String title) => tester.getTopLeft(find.text(title)).dy;
+    const order = [
+      'Leida uno',
+      'Pendiente uno',
+      'Leida dos',
+      'Pendiente dos',
+      'Leida tres',
+    ];
+    void inPlace() {
+      for (final title in order) {
+        expect(find.text(title, skipOffstage: false), findsOneWidget);
+      }
+      for (var i = 1; i < order.length; i++) {
+        expect(y(order[i - 1]), lessThan(y(order[i])), reason: order[i]);
+      }
+    }
+
+    inPlace();
+    expect(find.text('Informe nocturno', skipOffstage: false), findsNothing);
+    expect(find.byKey(const ValueKey('session-status-new-u1')), findsOneWidget);
+
+    // Opened: read, the row stays where it was; the count goes down.
+    final prefs = await SharedPreferences.getInstance();
+    final archive = await SessionArchive.load(prefs, _connectionId);
+    await archive.markSessionReadOnOpen(Session.fromJson(rows[1]));
+    await tester.pumpAndSettle();
+    expect(chip('Sin leer · 1'), findsOneWidget);
+    expect(find.byKey(const ValueKey('session-status-new-u1')), findsNothing);
+    inPlace();
+
+    // The filter keeps only the unread one.
+    await tester.tap(find.byKey(const ValueKey('session-quick-unread')));
+    await tester.pumpAndSettle();
+    expect(find.text('Pendiente dos'), findsOneWidget);
+    expect(find.text('Pendiente uno'), findsNothing);
+    expect(find.text('Leida uno'), findsNothing);
+
+    // None left: the chip has no count; the filter shows nothing.
+    await archive.markSessionReadOnOpen(Session.fromJson(rows[3]));
+    await tester.pumpAndSettle();
+    expect(chip('Sin leer'), findsOneWidget);
+    expect(find.text('Pendiente dos'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('session-quick-all')));
+    await tester.pumpAndSettle();
+    inPlace();
+  });
+
+  // PR #244 sobre 1.5.0: con «Deslizar para archivar» encendido, una fila
+  // sin leer deslizada a la derecha se archiva (PATCH archived) y sale de
+  // la lista y de la cuenta de «Sin leer»; nunca se borra ni se fija.
+  testWidgets('con «Deslizar para archivar», una fila sin leer archivada '
+      'sale de la lista y de la cuenta', (tester) async {
+    await SessionSwipePrefs.load(await SharedPreferences.getInstance());
+    addTearDown(() => SessionSwipePrefs.debugUse(null));
+    await SessionSwipePrefs.shared.setArchivesOnSwipe(true);
+    final rows = [
+      _row('r1', title: 'Leida uno', unread: false, lastActive: 50),
+      _row('u1', title: 'Pendiente uno', unread: true, lastActive: 40),
+      _row('u2', title: 'Pendiente dos', unread: true, lastActive: 20),
+    ];
+    final patches = await pump(tester, rows);
+    await _pumpUntil(tester, find.text('Pendiente dos'));
+    await tester.pumpAndSettle();
+    Finder chip(String text) => find.descendant(
+      of: find.byKey(const ValueKey('session-quick-unread')),
+      matching: find.text(text),
+    );
+    expect(chip('Sin leer · 2'), findsOneWidget);
+
+    await tester.drag(find.text('Pendiente uno'), const Offset(400, 0));
+    await tester.pumpAndSettle();
+
+    expect(patches, hasLength(1));
+    final body = jsonDecode(patches.single.body) as Map<String, dynamic>;
+    expect(body['archived'], isTrue);
+    // Archivar quita la chincheta en la misma escritura (setArchived); el
+    // gesto nunca fija.
+    expect(body['pinned'] ?? false, isFalse);
+    expect(patches.single.method, 'PATCH');
+    expect(find.text('Pendiente uno', skipOffstage: false), findsNothing);
+    expect(chip('Sin leer · 1'), findsOneWidget);
+    expect(find.text('Pendiente dos'), findsOneWidget);
+    expect(find.text('Leida uno'), findsOneWidget);
+  });
+
   testWidgets('a rename is a PATCH title and the row shows it', (tester) async {
     final patches = await pump(tester, [_row('s1', title: 'Old name')]);
     await _pumpUntil(tester, find.text('Old name'));
@@ -300,3 +425,7 @@ void main() {
     await archive.remoteStateSettled;
   });
 }
+
+/// L11: the list's clock at its fixtures' time. Closed chats older than a
+/// week on that clock fold into «Terminados»; these rows are recent there.
+DateTime _listNow() => DateTime.fromMillisecondsSinceEpoch(3600 * 1000);

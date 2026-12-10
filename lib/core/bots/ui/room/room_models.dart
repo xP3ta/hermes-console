@@ -421,7 +421,16 @@ final class RoomMessageEntry extends RoomTranscriptEntry {
     this.quote,
   });
 
-  bool get isUser => event.actor.kind == 'user';
+  /// The owner's own message (any device). A scheduled post (issue #238)
+  /// is a `user` actor too but is not the owner's: see [isScheduled].
+  bool get isUser => event.actor.isOwner;
+
+  /// A post a cron job delivered to the room: a sender of its own, on the
+  /// left, named after the job.
+  bool get isScheduled => event.actor.isScheduled;
+
+  /// A cron job's notice (`cron-notice:`), styled as a room notice.
+  bool get isScheduledNotice => event.actor.isScheduledNotice;
 
   @override
   String get key => 'msg-${event.eventId}';
@@ -457,11 +466,12 @@ List<HostedGroupEvent> roomThreadMessages(
 ];
 
 /// What a room log event is for the unread rules: the owner's messages
-/// (from any device) are their own, members' messages are news, the rest
-/// (turn lifecycle, activity) is quiet.
+/// (from any device) are their own, members' messages and scheduled posts
+/// (issue #238) are news, the rest (turn lifecycle, activity) is quiet.
 UnreadRowKind roomEventUnreadKind(HostedGroupEvent e) {
   if (e.publicText == null) return UnreadRowKind.quiet;
   return switch (e.kind) {
+    'message.user' when e.actor.isScheduled => UnreadRowKind.news,
     'message.user' => UnreadRowKind.own,
     'message.member' => UnreadRowKind.news,
     _ => UnreadRowKind.quiet,
@@ -526,7 +536,9 @@ List<RoomTranscriptEntry> buildRoomTranscript({
         return RoomReplyQuote(
           eventId: target.eventId,
           preview: preview,
-          speaker: target.kind == 'message.user'
+          speaker: target.actor.isScheduled
+              ? target.actor.publicLabel
+              : target.kind == 'message.user'
               ? null
               : _memberLabel(roomMemberForActor(target.actor, members)) ??
                     target.actor.publicLabel,

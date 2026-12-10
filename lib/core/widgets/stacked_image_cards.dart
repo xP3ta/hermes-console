@@ -1,31 +1,90 @@
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
+import 'package:flutter/scheduler.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../design/tokens.dart';
+import '../services/media_dimensions.dart' show generatedImageDecodeWidth;
 import '../theme/app_theme.dart';
 import 'attachment_card.dart' show showImageGallery;
 
 /// Bookkeeping shared by the cards of one [StackedImageCards]: which images
-/// already have their file (for the gallery) and how to open it.
+/// already have their file (for the gallery and behind-card previews) and how
+/// to open the gallery.
 class ImageStackController {
   final Map<int, File> _ready = {};
   final Map<int, String> _names = {};
+  final ValueNotifier<int> _readyVersion = ValueNotifier<int>(0);
+  int _revision = 0;
+  int _renderedRevision = 0;
+  bool _notifyScheduled = false;
+  bool _disposed = false;
   void Function(int index)? _open;
 
-  /// A card reports its downloaded file and, when known, its name. Plain
-  /// bookkeeping, never a rebuild: the gallery reads it only when the user
-  /// taps.
+  /// Scoped listenable bumped when a card reports a new [File] so only the
+  /// behind-card previews refresh, without rebuilding the deck or chat screen.
+  ValueListenable<int> get readyVersion => _readyVersion;
+
+  /// The ready [File] reported for card [index], or null if not ready yet.
+  File? fileAt(int index) => _ready[index];
+
+  /// Records that the behind-card previews have already read the latest
+  /// reported files in the current frame, avoiding a redundant post-frame
+  /// rebuild when initial reports were consumed during first-frame layout.
+  void markRendered() {
+    _renderedRevision = _revision;
+  }
+
+  /// A card reports its downloaded file and, when known, its name. Updates
+  /// bookkeeping immediately and schedules a scoped post-frame notification
+  /// when the reported file changes.
   void report(int index, File file, {String? name}) {
+    final previous = _ready[index];
     _ready[index] = file;
     if (name == null) {
       _names.remove(index);
     } else {
       _names[index] = name;
     }
+    if (previous?.path == file.path) return;
+    _revision++;
+    _scheduleNotify();
+  }
+
+  /// Drops bookkeeping entries outside `0..<count` if the stack shrinks.
+  void trim(int count) {
+    final before = _ready.length;
+    _ready.removeWhere((i, _) => i >= count);
+    _names.removeWhere((i, _) => i >= count);
+    if (_ready.length != before) {
+      _revision++;
+      _scheduleNotify();
+    }
+  }
+
+  void _scheduleNotify() {
+    if (_disposed || _notifyScheduled) return;
+    final binding = SchedulerBinding.instance;
+    if (binding.schedulerPhase == SchedulerPhase.idle ||
+        binding.schedulerPhase == SchedulerPhase.postFrameCallbacks) {
+      _readyVersion.value = _revision;
+      return;
+    }
+    _notifyScheduled = true;
+    binding.addPostFrameCallback((_) {
+      _notifyScheduled = false;
+      if (_disposed || _renderedRevision == _revision) return;
+      _readyVersion.value = _revision;
+    });
+  }
+
+  void dispose() {
+    _disposed = true;
+    _readyVersion.dispose();
   }
 
   /// Opens the gallery on the card at [index].
@@ -138,10 +197,12 @@ class _StackedImageCardsState extends State<StackedImageCards>
   void didUpdateWidget(StackedImageCards oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (_current >= _count) _current = 0;
+    _controller.trim(_count);
   }
 
   @override
   void dispose() {
+    _controller.dispose();
     _drag.dispose();
     _enter.dispose();
     super.dispose();
@@ -265,38 +326,14 @@ class _StackedImageCardsState extends State<StackedImageCards>
             final cards = <Widget>[
               // Furthest first, so the nearer ones paint over it.
               for (var depth = behind; depth >= 1; depth--)
-                Positioned(
-                  key: ValueKey('image-stack-behind-$depth'),
+                _behindCard(
+                  depth: depth,
                   top: top,
-                  left: 0,
                   width: w,
                   height: h,
-                  child: Transform(
-                    key: ValueKey('image-stack-behind-$depth-turn'),
-                    alignment: Alignment.center,
-                    transform: Matrix4.translationValues(
-                      (rtl ? -offset.dx : offset.dx) * depth,
-                      offset.dy * depth,
-                      0,
-                    )..rotateZ(
-                        (rtl ? -1 : 1) * StackedImageCards.behindTurn * depth,
-                      ),
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        // Dimmer the further back, yet always readable as a
-                        // card on the chat background.
-                        color: Color.lerp(
-                          colors.surfaceVariant,
-                          colors.textPrimary,
-                          0.16 - 0.06 * depth,
-                        )!.withValues(
-                          alpha: StackedImageCards.behindOpacity[depth - 1],
-                        ),
-                        borderRadius: BorderRadius.circular(radius),
-                        border: Border.all(color: colors.divider),
-                      ),
-                    ),
-                  ),
+                  rtl: rtl,
+                  colors: colors,
+                  radius: radius,
                 ),
               Positioned(
                 top: top,
@@ -387,18 +424,94 @@ class _StackedImageCardsState extends State<StackedImageCards>
     );
   }
 
+  Widget _behindCard({
+    required int depth,
+    required double top,
+    required double width,
+    required double height,
+    required bool rtl,
+    required HermesThemeColors colors,
+    required double radius,
+  }) {
+    const offset = StackedImageCards.behindOffset;
+    final opacity = StackedImageCards.behindOpacity[depth - 1];
+    final index = (_current + depth) % _count;
+    final baseColor = Color.lerp(
+      colors.surfaceVariant,
+      colors.textPrimary,
+      0.16 - 0.06 * depth,
+    )!.withValues(alpha: opacity);
+    return Positioned(
+      key: ValueKey('image-stack-behind-$depth'),
+      top: top,
+      left: 0,
+      width: width,
+      height: height,
+      child: ExcludeSemantics(
+        child: Transform(
+          key: ValueKey('image-stack-behind-$depth-turn'),
+          alignment: Alignment.center,
+          transform: Matrix4.translationValues(
+            (rtl ? -offset.dx : offset.dx) * depth,
+            offset.dy * depth,
+            0,
+          )..rotateZ((rtl ? -1 : 1) * StackedImageCards.behindTurn * depth),
+          // LayoutBuilder defers reading fileAt until layout, after the top
+          // IndexedStack's children have reported their ready Files during
+          // build, so behind previews paint on frame 1 with no grey flash.
+          child: LayoutBuilder(
+            builder: (context, _) => ValueListenableBuilder<int>(
+              valueListenable: _controller.readyVersion,
+              builder: (context, _, _) {
+                _controller.markRendered();
+                final file = _controller.fileAt(index);
+                return DecoratedBox(
+                  decoration: BoxDecoration(
+                    // Dimmer the further back, yet always readable as a
+                    // card on the chat background.
+                    color: baseColor,
+                    borderRadius: BorderRadius.circular(radius),
+                    border: Border.all(color: colors.divider),
+                  ),
+                  child: file == null
+                      ? null
+                      : Padding(
+                          padding: const EdgeInsets.all(1),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(
+                              math.max(0.0, radius - 1),
+                            ),
+                            child: Image.file(
+                              file,
+                              fit: BoxFit.cover,
+                              width: double.infinity,
+                              height: double.infinity,
+                              cacheWidth: generatedImageDecodeWidth,
+                              opacity: AlwaysStoppedAnimation<double>(opacity),
+                              gaplessPlayback: true,
+                              excludeFromSemantics: true,
+                              errorBuilder: (_, _, _) =>
+                                  const SizedBox.shrink(),
+                            ),
+                          ),
+                        ),
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  // La de arriba lleva la sombra del chrome (ninguna en sólido, L3b): la
+  // separan de las de detrás su giro y su desplazamiento.
   Widget _topCard(HermesThemeColors colors, double radius) => DecoratedBox(
     key: const ValueKey('image-stack-top'),
     decoration: BoxDecoration(
       color: colors.surfaceVariant,
       borderRadius: BorderRadius.circular(radius),
-      boxShadow: [
-        BoxShadow(
-          color: Colors.black.withValues(alpha: 0.28),
-          blurRadius: 14,
-          offset: const Offset(0, 4),
-        ),
-      ],
+      boxShadow: HermesChrome.of(colors).shadow,
     ),
     child: ClipRRect(
       borderRadius: BorderRadius.circular(radius),

@@ -1,0 +1,45 @@
+{
+  "method": "subagent.steer",
+  "request": {
+    "jsonrpc": "2.0",
+    "id": 71,
+    "method": "subagent.steer",
+    "params": {
+      "session_id": "cas_C0deAAAAAAAAAAAAAAAAAA",
+      "subagent_id": "sa-0-1a2b3c4d",
+      "text": "Mira también la cookie."
+    }
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 71,
+    "result": {
+      "status": "queued",
+      "subagent_id": "sa-0-1a2b3c4d",
+      "text": "Mira también la cookie."
+    }
+  },
+  "examples": [
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 72,
+        "method": "subagent.steer",
+        "params": {
+          "session_id": "cas_C0deAAAAAAAAAAAAAAAAAA",
+          "subagent_id": "toolu_01EscribirPruebas0002",
+          "text": "Añade otra."
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 72,
+        "result": {
+          "status": "rejected",
+          "subagent_id": "toolu_01EscribirPruebas0002",
+          "text": "Añade otra."
+        }
+      }
+    }
+  ]
+}

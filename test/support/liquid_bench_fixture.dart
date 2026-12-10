@@ -2,8 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/design/floating.dart';
-import 'package:hermes_android/core/design/glass_strip.dart';
-import 'package:hermes_android/core/design/liquid_glass.dart';
 import 'package:hermes_android/core/design/tokens.dart';
 import 'package:hermes_android/core/models/dock_config.dart';
 import 'package:hermes_android/core/theme/app_theme.dart';
@@ -127,24 +125,14 @@ Widget liquidBenchScene({
                 child: Builder(
                   builder: (context) {
                     final chrome = HermesChrome.ofContext(context);
-                    return HermesLiquidSurface(
+                    return Material(
                       key: liquidBenchOverlayKey,
+                      color: chrome.opaque,
                       shape: HermesFloatingSurface.rounded(),
-                      liquid: HermesLiquid.overlay,
-                      sigma: 20,
-                      tint: chrome.opaque.withValues(alpha: 0.8),
-                      fallbackFill: chrome.opaque,
-                      maxFilterArea: HermesLiquid.overlayFilterArea,
-                      builder: (context, fill) => Material(
-                        color: fill,
-                        shape: HermesFloatingSurface.rounded(),
-                        child: const SizedBox(
-                          width: 260,
-                          height: 130,
-                          child: Center(
-                            child: Text('Acciones de conversación'),
-                          ),
-                        ),
+                      child: const SizedBox(
+                        width: 260,
+                        height: 130,
+                        child: Center(child: Text('Acciones de conversación')),
                       ),
                     );
                   },

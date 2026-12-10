@@ -51,6 +51,11 @@ class CapabilityPlainRow extends StatelessWidget {
   final bool highlighted;
   final String? semanticHint;
 
+  /// One short line under the description, on its own so the two-line cap
+  /// of the description never hides it: why the switch cannot be used.
+  final String? note;
+  final Key? noteKey;
+
   const CapabilityPlainRow({
     super.key,
     required this.title,
@@ -59,6 +64,8 @@ class CapabilityPlainRow extends StatelessWidget {
     this.onTap,
     this.highlighted = false,
     this.semanticHint,
+    this.note,
+    this.noteKey,
   });
 
   @override
@@ -109,6 +116,19 @@ class CapabilityPlainRow extends StatelessWidget {
                               theme,
                               color: colors.textSecondary,
                             ),
+                          ),
+                        ],
+                        if (note != null && note!.isNotEmpty) ...[
+                          const SizedBox(height: 3),
+                          Text(
+                            note!,
+                            key: noteKey,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: HermesListRow.subtitleStyle(
+                              theme,
+                              color: colors.textSecondary,
+                            )?.copyWith(fontStyle: FontStyle.italic),
                           ),
                         ],
                       ],

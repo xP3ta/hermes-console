@@ -1,7 +1,8 @@
 # Google Play — Permissions justification
 
 Justification of each permission for Google Play review. The table is the
-merged manifest policy of `1.4.0 (9812)`: the app's own
+merged manifest policy for `1.5.0 (14050)`, not released yet; the app's
+manifests and the release policy are unchanged since `v1.4.4`. It covers the app's own
 `android/app/src/main/AndroidManifest.xml` (shared by the `play` and `full`
 flavors; `android/app/src/full/AndroidManifest.xml` declares nothing extra) plus
 what its dependencies add. It is enforced as an exact set by

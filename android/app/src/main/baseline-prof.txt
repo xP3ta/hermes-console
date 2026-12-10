@@ -1,0 +1,54 @@
+# Perfil de arranque propio de Console (L15 · E8). AGP lo compila dentro de
+# assets/dexopt/baseline.prof junto a las reglas de las librerías androidx, y
+# R8 reescribe los nombres. Solo afecta al dex (Kotlin/Java): el Dart ya va
+# compilado en AOT (libapp.so).
+#
+# H = método caliente, S = de arranque, P = tras el arranque. Una línea L…;
+# sin método precarga la clase. Ámbito: lo que se ejecuta antes del primer
+# fotograma de Flutter (Application → MainActivity → motor → plugins).
+
+# Console
+Lcom/hermesagent/hermes_android/HermesApplication;
+HSPLcom/hermesagent/hermes_android/HermesApplication;->**(**)**
+Lcom/hermesagent/hermes_android/MainActivity;
+HSPLcom/hermesagent/hermes_android/MainActivity;->**(**)**
+
+# Arranque del motor de Flutter (embedding v2)
+Lio/flutter/FlutterInjector;
+HSPLio/flutter/FlutterInjector;->**(**)**
+Lio/flutter/embedding/android/FlutterFragmentActivity;
+HSPLio/flutter/embedding/android/FlutterFragmentActivity;->**(**)**
+Lio/flutter/embedding/android/FlutterFragment;
+HSPLio/flutter/embedding/android/FlutterFragment;->**(**)**
+Lio/flutter/embedding/android/FlutterActivityAndFragmentDelegate;
+HSPLio/flutter/embedding/android/FlutterActivityAndFragmentDelegate;->**(**)**
+Lio/flutter/embedding/android/FlutterView;
+HSPLio/flutter/embedding/android/FlutterView;->**(**)**
+Lio/flutter/embedding/android/FlutterSurfaceView;
+HSPLio/flutter/embedding/android/FlutterSurfaceView;->**(**)**
+Lio/flutter/embedding/engine/FlutterEngine;
+HSPLio/flutter/embedding/engine/FlutterEngine;->**(**)**
+Lio/flutter/embedding/engine/FlutterEngineConnectionRegistry;
+HSPLio/flutter/embedding/engine/FlutterEngineConnectionRegistry;->**(**)**
+Lio/flutter/embedding/engine/FlutterJNI;
+HSPLio/flutter/embedding/engine/FlutterJNI;->**(**)**
+Lio/flutter/embedding/engine/loader/FlutterLoader;
+HSPLio/flutter/embedding/engine/loader/FlutterLoader;->**(**)**
+Lio/flutter/embedding/engine/loader/ApplicationInfoLoader;
+HSPLio/flutter/embedding/engine/loader/ApplicationInfoLoader;->**(**)**
+Lio/flutter/embedding/engine/dart/DartExecutor;
+HSPLio/flutter/embedding/engine/dart/DartExecutor;->**(**)**
+Lio/flutter/embedding/engine/dart/DartMessenger;
+HSPLio/flutter/embedding/engine/dart/DartMessenger;->**(**)**
+Lio/flutter/embedding/engine/renderer/FlutterRenderer;
+HSPLio/flutter/embedding/engine/renderer/FlutterRenderer;->**(**)**
+Lio/flutter/plugin/common/MethodChannel;
+HSPLio/flutter/plugin/common/MethodChannel;->**(**)**
+Lio/flutter/plugin/common/StandardMessageCodec;
+HSPLio/flutter/plugin/common/StandardMessageCodec;->**(**)**
+Lio/flutter/plugin/common/StandardMethodCodec;
+HSPLio/flutter/plugin/common/StandardMethodCodec;->**(**)**
+
+# Registro de plugins (generado por Flutter; lo recorre configureFlutterEngine)
+Lio/flutter/plugins/GeneratedPluginRegistrant;
+HSPLio/flutter/plugins/GeneratedPluginRegistrant;->**(**)**

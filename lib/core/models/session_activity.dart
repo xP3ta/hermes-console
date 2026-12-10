@@ -52,6 +52,44 @@ final class SessionActivitySchedule {
   final bool deferredByGoal;
 }
 
+/// Whether a goal in [status] is still at work: active, or waiting on
+/// something. One that ended (done, cleared…) is not, nor is a paused one
+/// («En espera»): the server keeps both until someone clears or resumes
+/// them, and neither may keep a conversation busy.
+bool sessionGoalWorks(String status) =>
+    !_goalEnded.contains(status.trim().toLowerCase()) &&
+    status.trim().toLowerCase() != 'paused';
+
+/// Whether a goal in [status] ended and only waits to be cleared.
+bool sessionGoalEnded(String status) =>
+    _goalEnded.contains(status.trim().toLowerCase());
+
+const Set<String> _goalEnded = {
+  'done',
+  'completed',
+  'complete',
+  'cancelled',
+  'canceled',
+  'failed',
+  'cleared',
+};
+
+/// Whether a loop or heartbeat in [status] still runs. One that ended
+/// (the server leaves a loop «done» until it is cleared) is not.
+bool sessionScheduleRuns(String status) => !sessionScheduleEnded(status);
+
+/// Whether a loop or heartbeat in [status] ended and waits to be cleared.
+bool sessionScheduleEnded(String status) => const {
+  'done',
+  'completed',
+  'complete',
+  'stopped',
+  'failed',
+  'cancelled',
+  'canceled',
+  'cleared',
+}.contains(status.trim().toLowerCase());
+
 final class SessionActivityGoal {
   const SessionActivityGoal({required this.title, required this.status});
 
@@ -135,7 +173,9 @@ final class SessionActivity {
   /// y su progreso «2/4» en la pastilla; contarlas también aquí las narraba dos
   /// veces. Sí siguen contando como actividad ([active], [kind]).
   int get backgroundItemCount =>
-      processes.length + schedules.length + (goal == null ? 0 : 1);
+      processes.length +
+      schedules.where((it) => sessionScheduleRuns(it.status)).length +
+      (goal == null || !sessionGoalWorks(goal!.status) ? 0 : 1);
 
   bool get active =>
       foregroundTurn ||
@@ -148,7 +188,8 @@ final class SessionActivity {
   /// una compactación en curso (ver [compacting]).
   bool get showsActivity => active || compacting;
 
-  bool get willNotifyLater => processes.any((process) => process.notifyOnComplete);
+  bool get willNotifyLater =>
+      processes.any((process) => process.notifyOnComplete);
 
   SessionActivityKind get kind {
     if (compacting) return SessionActivityKind.compacting;
@@ -174,7 +215,8 @@ final class SessionActivity {
     DateTime? earliest;
     for (final process in processes) {
       final candidate = process.startedAt;
-      if (candidate != null && (earliest == null || candidate.isBefore(earliest))) {
+      if (candidate != null &&
+          (earliest == null || candidate.isBefore(earliest))) {
         earliest = candidate;
       }
     }

@@ -4,6 +4,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hermes_android/core/widgets/chat/console_composer.dart'
+    show ConsoleSendFace;
 import 'package:hermes_android/core/widgets/floating_chat_header.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -22,7 +24,6 @@ import 'package:hermes_android/core/services/sftp_transfer_service.dart';
 import 'package:hermes_android/core/services/ssh_manager.dart';
 import 'package:hermes_android/core/services/ssh_session_service.dart';
 import 'package:hermes_android/core/services/turn_outbox_store.dart';
-import 'package:hermes_android/core/widgets/hermes_premium_ui.dart';
 import 'package:hermes_android/main.dart';
 import 'support/test_api_client.dart';
 
@@ -348,14 +349,13 @@ void main() {
     await tester.tap(composer);
     await tester.enterText(composer, '/buscar canción');
     await tester.pump(const Duration(milliseconds: 250));
-    final send = tester
-        .widget<HermesTactileAction>(
-          find.descendant(
-            of: find.byKey(const ValueKey('send')),
-            matching: find.byType(HermesTactileAction),
-          ),
-        )
-        .onPressed;
+    final face = tester.widget<ConsoleSendFace>(
+      find.descendant(
+        of: find.byKey(const ValueKey('send')),
+        matching: find.byType(ConsoleSendFace),
+      ),
+    );
+    final send = face.enabled ? face.onPressed : null;
     expect(send, isNotNull);
     send!();
     await tester.pump();

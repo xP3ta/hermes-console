@@ -438,7 +438,7 @@ void main() {
     expect(find.byKey(const ValueKey('exu-add')), findsOneWidget);
     expect(find.text('Extensiones'), findsOneWidget);
     // Back on the same tab: the plugin is still listed there.
-    expect(find.text('Weather'), findsOneWidget);
+    expect(find.text('weather'), findsOneWidget);
   });
 
   for (final locale in Strings.supportedLocales) {

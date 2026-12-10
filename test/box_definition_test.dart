@@ -4,6 +4,10 @@
 // inner light of the top edge and the inner shade of the bottom one, and a
 // short shadow outside the outline. Geometry and colour are checked on the
 // painters, on pixels and on every preset, in both brightnesses.
+//
+// L3 (solid, the owner: «como T3 y la app oficial»): with HermesChrome.solid the
+// contour is ONE hairline (GlassMaterial.line, one of the two tones) and
+// there are no rims: the relief was the glass's. The short shadow stays.
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -166,9 +170,10 @@ void main() {
   for (final dark in [false, true]) {
     final name = dark ? 'dark' : 'light';
 
-    testWidgets('$name: on pixels, the top edge is lighter than the bottom '
-        'one, both cut out of the page, the light rim and the shade are '
-        'inside, and the shadow stays outside', (tester) async {
+    testWidgets('$name: on pixels, the top and bottom edges are one tone, '
+        'cut out of the page, no rims inside, and the shadow stays outside', (
+      tester,
+    ) async {
       final (_, glass) = _wearing(dark: dark);
       const margin = 12.0;
       const box = Size(96, 56);
@@ -181,8 +186,8 @@ void main() {
       final bottom = _pixel(image, cx, 12 + 55);
       expect(
         ThemeContrast.luminance(top),
-        greaterThan(ThemeContrast.luminance(bottom)),
-        reason: 'the light comes from above',
+        closeTo(ThemeContrast.luminance(bottom), 0.002),
+        reason: 'one tone: no light from above (solid)',
       );
       for (final edge in [top, bottom]) {
         expect(
@@ -190,19 +195,17 @@ void main() {
           greaterThanOrEqualTo(GlassMaterial.borderRatio),
         );
       }
-      // Just inside the contour: the light rim over the body at the top, the
-      // shade under it at the bottom.
+      // Just inside the contour: the body itself, no light rim at the top
+      // and no shade at the bottom (solid).
       final rim = _pixel(image, cx, 13);
       final shade = _pixel(image, cx, 12 + 54);
       final centre = _pixel(image, cx, 12 + 28);
-      expect(
-        ThemeContrast.luminance(rim),
-        greaterThan(ThemeContrast.luminance(centre)),
-      );
-      expect(
-        ThemeContrast.luminance(shade),
-        lessThan(ThemeContrast.luminance(centre)),
-      );
+      for (final inside in [rim, shade]) {
+        expect(
+          ThemeContrast.luminance(inside),
+          closeTo(ThemeContrast.luminance(centre), 0.002),
+        );
+      }
       // The body is the body: the shadow is clipped away inside the outline,
       // even under a translucent fill.
       for (final (got, want) in [
@@ -277,20 +280,11 @@ void main() {
         final boxes = boxEdgesUnder(find.byWidget(piece));
         expect(boxes, findsWidgets, reason: label);
         final edge = edgeOf(tester, boxes);
-        expect(edge.top, glass.lineTop, reason: label);
-        expect(edge.bottom, glass.lineBottom, reason: label);
-        expect(edge.light, glass.rim, reason: label);
-        expect(edge.shade, glass.rimShade, reason: label);
-        final under = ThemeContrast.composite(glass.groupFill, glass.page);
-        expect(
-          ThemeContrast.luminance(ThemeContrast.composite(edge.top, under)),
-          greaterThan(
-            ThemeContrast.luminance(
-              ThemeContrast.composite(edge.bottom, under),
-            ),
-          ),
-          reason: '$label: top lighter than bottom',
-        );
+        // Solid: one hairline, no rims.
+        expect(edge.top, glass.line, reason: label);
+        expect(edge.bottom, glass.line, reason: label);
+        expect(edge.light.a, 0, reason: label);
+        expect(edge.shade.a, 0, reason: label);
         final shadow = shadowOf(tester, boxes);
         if (!shadowed) {
           expect(shadow, isNull, reason: label);

@@ -1,8 +1,7 @@
 # Google Play listing — Hermes Console
 
-Listing text and assets for `1.4.0` (build 9812; the
-1.3.1 and 1.3.0 texts are kept in [`release/1.3.1/`](release/1.3.1/) and
-[`release/1.3.0/`](release/1.3.0/)). Default language: **English
+Draft listing text and assets for `1.5.0` (build 14050, not released yet;
+earlier release texts are kept under [`release/`](release/)). Default language: **English
 (United States)**, followed by the Spanish (Spain) translation. The listing is
 not authorised for submission until the signed AAB, the deployed privacy policy,
 Data Safety, the foreground-service videos, the screenshots and the emulator QA
@@ -41,8 +40,9 @@ Console is a private Android app for your own self-hosted Hermes Agent. Chat wit
 your agent, see what it is doing, talk to it, and run your bots, scheduled jobs
 and tasks from your phone.
 
-It talks straight to the Dashboard of the Hermes you run. There is no Console
-account and no server of ours in between.
+It talks straight to the Dashboard of the Hermes you run, or to its gateway over
+SSH if you choose that. There is no Console account and no server of ours in
+between.
 
 CONNECT IN A FEW STEPS
 On the computer where Hermes lives, paste one command in Terminal or PowerShell
@@ -90,7 +90,9 @@ Console is a client, not an AI service, and it does not host your conversations.
 You need a compatible Hermes Agent that you run. Your messages and attachments go
 to that server, which may pass them to the model providers you configured there.
 Some optional features (downloading pets or voice models, GPT-Live voice when your
-server enables it, the web pages you open in the in-app browser) contact the services involved; Console explains those flows.
+server enables it, pages you open in the browser) contact the services involved.
+HTML cards in replies open automatically and may contact websites. You can turn
+off automatic cards in Chat settings.
 
 Console is an independent, unofficial app. It is not affiliated with, sponsored by
 or maintained by Nous Research or the authors of Hermes Agent.
@@ -107,8 +109,9 @@ Console es una app de Android privada para tu propio Hermes Agent autoalojado.
 Conversa con tu agente, mira qué está haciendo, háblale y gestiona desde el móvil
 tus bots, tareas programadas y tareas.
 
-Habla directamente con el Dashboard del Hermes que ejecutas tú. No hay cuenta de
-Console ni un servidor nuestro por medio.
+Habla directamente con el Dashboard del Hermes que ejecutas tú, o con su gateway
+por SSH si eliges esa vía. No hay cuenta de Console ni un servidor nuestro por
+medio.
 
 CONECTA EN POCOS PASOS
 En el ordenador donde vive Hermes, pega un comando en la Terminal o PowerShell
@@ -160,42 +163,45 @@ Necesitas un Hermes Agent compatible que ejecutes tú. Tus mensajes y adjuntos v
 a ese servidor, que puede pasarlos a los proveedores de modelos que hayas
 configurado allí. Algunas funciones opcionales (descargar mascotas o modelos de
 voz, voz GPT-Live cuando tu servidor la activa, las páginas web que abres en el
-navegador integrado) contactan con los servicios
-implicados; Console explica esos flujos.
+navegador integrado) contactan con los servicios implicados. Las tarjetas HTML
+de las respuestas se abren automáticamente y pueden contactar con sitios web.
+Puedes desactivar las tarjetas automáticas en Ajustes de chat.
 
 Console es una aplicación independiente y no oficial. No está afiliada,
 patrocinada ni mantenida por Nous Research ni por los autores de Hermes Agent.
 
-## What's new — `1.4.0`
+## What's new — `1.5.0`
 
-The same texts are kept as files in [`release/1.4.0/`](release/1.4.0/). Every
-statement below comes from the `1.4.0` section of the changelog; nothing
-promises automatic setup, discovery or Cloud.
+The same texts are kept as files in [`release/1.5.0/`](release/1.5.0/). They
+summarise the `1.5.0` section of the changelog, which also says what has not
+been tested.
 
 ### English (United States), maximum 500 characters
 
 ```text
-What's new in 1.4.0:
-• Terminal, Git and an in-app browser in the chat options.
-• Artifacts: a conversation's images, files and links in one view.
-• Tablets and foldables: chat and workspace side by side.
-• Subagents with a live list and detail; new look for the running turn.
-• Alerts with the app closed: a running turn is followed and its end announced; the rest need the optional listening.
-• Haptics and fewer loading flickers.
-• The Bots and Rooms widgets are removed.
+What's new in 1.5.0:
+• Set up rooms from the phone; projects across all bots.
+• Direct SSH to the Hermes gateway (app in foreground only).
+• Pick a chat's folder and branch; see Git changes of the last turn.
+• HTML cards auto-open (optional). A card tap can message the chat.
+• Choose whether a chat shows tool calls and memory notes.
+• Notifications can show the message.
+• Choose when to be alerted to replies to messages sent elsewhere.
+• Fixes for cut connections, sign-in and speech server.
 ```
 
 ### Español (España), máximo 500 caracteres
 
 ```text
-Novedades de la 1.4.0:
-• Terminal, Git y navegador integrados en las opciones del chat.
-• Artefactos: imágenes, archivos y enlaces de la conversación en una vista.
-• Tablet y plegable: chat y trabajo lado a lado.
-• Subagentes con lista y detalle en vivo; nuevo aspecto del turno en curso.
-• Avisos con la app cerrada: se sigue un turno en marcha y se avisa de su final; el resto requiere la escucha opcional.
-• Hápticos y menos parpadeos.
-• Los widgets Bots y Salas se retiran.
+Novedades de la 1.5.0:
+• Salas desde el móvil y proyectos de todos los bots.
+• SSH directo al gateway de Hermes (solo en primer plano).
+• Elige carpeta y rama del chat; Git muestra el último turno.
+• Tarjetas HTML automáticas (opcional). Un toque puede enviar texto al chat.
+• Elige si ver herramientas y notas de memoria.
+• Los avisos pueden mostrar el mensaje.
+• Elige cuándo avisar de respuestas a mensajes enviados desde otro sitio.
+• Arreglos de conexión, inicio de sesión y voz.
 ```
 
 ## Graphic assets

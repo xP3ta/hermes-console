@@ -2,7 +2,8 @@
 // (lib/core/design/liquid_glass.dart, shaders/liquid_glass.frag). Here,
 // without Impeller (the gate's renderer): the AA rule of the adaptive veil
 // in every theme and variant, the shader's uniforms, and that a strip
-// asked to be liquid is the glass of before where the shader cannot run.
+// asked to be liquid paints solid (solido-1459: no glass, no blur, no
+// shader, on any phone).
 // What the shader paints is captured with Impeller
 // (test/liquid_app_capture_test.dart, opt-in production-screen evidence).
 import 'dart:ui' as ui;
@@ -193,8 +194,10 @@ void main() {
     expect(HermesLiquid.medium, HermesLiquid.variants[1]);
   });
 
-  testWidgets('without Impeller, a strip asked to be liquid is the glass of '
-      'before: the composer\'s veil, one blur', (tester) async {
+  testWidgets('without Impeller, a strip asked to be liquid paints solid '
+      '(solido-1459): the chrome\'s opaque fill, no blur, no shader', (
+    tester,
+  ) async {
     expect(await tester.runAsync(HermesLiquidShader.load), isNull);
     await tester.pumpWidget(
       MaterialApp(
@@ -208,7 +211,10 @@ void main() {
                 key: const ValueKey('piece'),
                 shape: const StadiumBorder(),
                 child: ColoredBox(
-                  color: HermesGlassStrip.of(context)!.veil,
+                  key: const ValueKey('fill'),
+                  color:
+                      HermesGlassStrip.of(context)?.veil ??
+                      HermesChrome.ofContext(context).fill,
                   child: const SizedBox(width: 160, height: 44),
                 ),
               ),
@@ -218,13 +224,19 @@ void main() {
       ),
     );
     final context = tester.element(find.byKey(const ValueKey('piece')));
-    final original = FrostedBackdrop.glassVeil(
-      AppTheme.fromId('classic-dark').hermes,
-    );
-    final veil = HermesGlassStrip.of(context)!.veil;
-    expect(veil.withValues(alpha: 1), original.withValues(alpha: 1));
-    expect(veil.a, greaterThanOrEqualTo(original.a));
-    expect(tester.layers.whereType<BackdropFilterLayer>(), hasLength(1));
+    final chrome = HermesChrome.of(AppTheme.fromId('classic-dark').hermes);
+    // No glass handed down: the piece paints the chrome's opaque fill.
+    expect(HermesGlassStrip.of(context), isNull);
+    expect(HermesGlassStrip.contains(context), isTrue);
+    final fill = tester
+        .widget<ColoredBox>(find.byKey(const ValueKey('fill')))
+        .color;
+    expect(fill, chrome.fill);
+    expect(fill, chrome.opaque);
+    expect(fill.a, 1);
+    expect(tester.layers.whereType<BackdropFilterLayer>(), isEmpty);
+    expect(find.byType(BackdropFilter), findsNothing);
+    expect(HermesGlassStrip.debugShaderActive(context), isFalse);
   }, skip: ui.ImageFilter.isShaderFilterSupported);
 
   test('native fallback veil protects both inks on black and white', () {

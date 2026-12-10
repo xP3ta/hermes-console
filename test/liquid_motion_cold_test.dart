@@ -1,10 +1,13 @@
 // This file never preloads a shader: it can test a genuinely cold veto with
 // either the normal test renderer or an explicitly assigned Impeller runner.
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show BackdropFilterLayer;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/design/glass_strip.dart';
 import 'package:hermes_android/core/design/liquid_glass.dart';
+import 'package:hermes_android/core/design/tokens.dart';
 import 'package:hermes_android/core/shell/gesture_dock.dart';
+import 'package:hermes_android/core/theme/app_theme.dart';
 import 'package:hermes_android/core/widgets/frosted_backdrop.dart';
 
 import 'support/liquid_motion_fixture.dart';
@@ -73,6 +76,8 @@ void main() {
     }
   });
 
+  // solido-1459: the dock and the draft's piece are solid whatever the
+  // motion; the veto still reaches them, with no filter and no shader load.
   testWidgets(
     'cold nested veto reaches real dock and draft without any shader load',
     (tester) async {
@@ -107,6 +112,9 @@ void main() {
         tester,
         find.byKey(liquidMotionDockKey),
       );
+      final opaque = HermesChrome.of(
+        AppTheme.fromId('classic-dark').hermes,
+      ).opaque;
       for (final pair in [
         (true, false),
         (true, true),
@@ -121,8 +129,23 @@ void main() {
             final context = tester.element(find.byKey(key));
             expect(HermesLiquidMotion.of(context), isTrue);
             expect(HermesGlassStrip.debugShaderActive(context), isFalse);
-            expect(HermesGlassStrip.of(context)!.veil.a, greaterThan(0));
+            expect(HermesGlassStrip.of(context), isNull);
           }
+          expect(tester.layers.whereType<BackdropFilterLayer>(), isEmpty);
+          final piece = tester.widget<ColoredBox>(
+            find
+                .descendant(
+                  of: find.byKey(liquidMotionPieceKey),
+                  matching: find.byType(ColoredBox),
+                )
+                .first,
+          );
+          expect(piece.color, opaque);
+          expect(piece.color.a, 1);
+          final dockFill = tester.widget<DecoratedBox>(
+            find.byKey(liquidMotionDockKey),
+          );
+          expect((dockFill.decoration as BoxDecoration).color!.a, 1);
           expect(HermesLiquidShader.loadAttempts, 0);
           expect(HermesLiquidShader.program, isNull);
           expect(tester.state(field), same(fieldState));

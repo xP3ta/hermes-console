@@ -1,0 +1,61 @@
+{
+  "event": "tool.end",
+  "frame": {
+    "jsonrpc": "2.0",
+    "method": "event",
+    "params": {
+      "type": "tool.end",
+      "session_id": "cas_C0deAAAAAAAAAAAAAAAAAA",
+      "seq": 57,
+      "payload": {
+        "tool_id": "toolu_01Pruebas000000000000001",
+        "name": "",
+        "ok": true,
+        "ms": 4210,
+        "tests": {
+          "passed": 3,
+          "failed": 0,
+          "total": 3
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "jsonrpc": "2.0",
+      "method": "event",
+      "params": {
+        "type": "tool.end",
+        "session_id": "cas_Rev1ewAAAAAAAAAAAAAAAA",
+        "seq": 12,
+        "payload": {
+          "tool_id": "call_8bQ2",
+          "name": "",
+          "ok": false,
+          "ms": 9120,
+          "tests": {
+            "passed": 2,
+            "failed": 1,
+            "total": 3
+          }
+        }
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "event",
+      "params": {
+        "type": "tool.end",
+        "session_id": "cas_C0deAAAAAAAAAAAAAAAAAA",
+        "seq": 58,
+        "payload": {
+          "tool_id": "toolu_01Otra0000000000000000001",
+          "name": "",
+          "ok": true,
+          "ms": 30
+        }
+      }
+    }
+  ],
+  "notes": "§4 payload; §10.21 (feature `test_tally`): `tests` = {passed, failed, total} when the step was a test command (jest, vitest, pytest, python -m unittest, cargo test, go test, mocha, node --test, flutter/dart test, npm/pnpm/yarn/bun test) whose final output printed a summary the plugin knows; counted on the server from what the agent's protocol handed back (Claude Code tool_result, Codex aggregatedOutput, ACP content/rawOutput), never the output itself. Stored with the event (history and session.resume have it). No `tests`: not a test command, or nothing countable printed."
+}

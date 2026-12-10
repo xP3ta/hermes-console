@@ -251,7 +251,11 @@ abstract final class IslandMetrics {
   HermesThemeColors colors,
 ) {
   final chrome = HermesChrome.of(colors);
-  return (solid: chrome.opaque, line: chrome.line, shadow: chrome.shadow);
+  return (
+    solid: chrome.opaque,
+    line: chrome.line,
+    shadow: HermesChrome.floatingShadow,
+  );
 }
 
 Color _toneColor(HermesThemeColors colors, IslandTone tone) => switch (tone) {
@@ -1044,6 +1048,16 @@ abstract interface class IslandNoticeFeed implements Listenable {
   /// Wraps the drawn event in the app's notice widget.
   Widget present(BuildContext context, IslandEvent event, Widget tile);
 
+  /// Presents [event] in the chat header lane as the subtle 30 dp pill (v71 C).
+  /// Returns null when the feed uses the island's default surface.
+  Widget? presentSubtle(
+    BuildContext context,
+    IslandEvent event, {
+    required int waiting,
+    required VoidCallback onDismiss,
+    required ValueChanged<bool> onHold,
+  });
+
   void dismiss(IslandEvent event);
 
   /// The reader opened [event] (true) or closed it again.
@@ -1109,16 +1123,38 @@ abstract final class IslandPresenters {
 /// The room an island leaves above itself for the face that stands on it.
 /// That room answers the island's tap too. Set by the floating header.
 class IslandHeadroom extends InheritedWidget {
-  const IslandHeadroom({required this.height, required super.child, super.key});
+  const IslandHeadroom({
+    required this.height,
+    required super.child,
+    this.face,
+    super.key,
+  });
 
   final double height;
+
+  /// barra-1463 tramo 5 (the owner): the face no longer stands on the island
+  /// (in the header's one row it sits beside the name), so the room above
+  /// the pill that answered its touches is gone. The island hands what that
+  /// room did to the header's face through this link instead.
+  final IslandFaceLink? face;
 
   static double of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<IslandHeadroom>()?.height ?? 0;
 
+  static IslandFaceLink? faceOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<IslandHeadroom>()?.face;
+
   @override
   bool updateShouldNotify(IslandHeadroom oldWidget) =>
-      height != oldWidget.height;
+      height != oldWidget.height || face != oldWidget.face;
+}
+
+/// What a touch on the header's face does: the same as the room above the
+/// pill did ([ChatIsland.onTap], or the minimized voice's), set by the
+/// island on each build.
+class IslandFaceLink {
+  VoidCallback? onTap;
+  VoidCallback? onLongPress;
 }
 
 /// What a voice conversation puts in the island (see [ChatIsland.voice]).
@@ -1172,9 +1208,17 @@ class ChatIsland extends StatefulWidget {
     this.mark,
     this.open = false,
     this.flat = false,
+    this.restHidden = false,
     this.voice,
     super.key,
   });
+
+  /// Tramo 11 (the owner, barra-1463): the chat's header has no island at rest;
+  /// its title says the name. With this the island draws nothing at rest
+  /// (no pill, no name, no frame) and only shows what it has to say: an
+  /// event, an app notice, the voice. It still presents the app's notices,
+  /// so none is lost.
+  final bool restHidden;
 
   final String name;
   final IslandStatus status;
@@ -1519,6 +1563,40 @@ class ChatIslandState extends State<ChatIsland> {
     final IslandVoice? shownVoice =
         voice != null && (voice.expanded || front == null) ? voice : null;
 
+    if (widget.restHidden &&
+        shownVoice == null &&
+        front == null &&
+        widget.activity == null) {
+      // Tramo 12: with no pill at rest, the header's title answers what the
+      // pill answered (a room's members, an agent's «Modelo y sesión»).
+      IslandHeadroom.faceOf(context)
+        ?..onTap = widget.onTap
+        ..onLongPress = widget.onLongPress;
+      return const SizedBox.shrink(key: ValueKey('island-rest-hidden'));
+    }
+
+    if (widget.restHidden &&
+        shownVoice == null &&
+        front != null &&
+        _frontIsNotice) {
+      final subtle = widget.notices?.presentSubtle(
+        context,
+        front,
+        waiting: _waiting,
+        onDismiss: _dismiss,
+        onHold: _hold,
+      );
+      if (subtle != null) {
+        IslandHeadroom.faceOf(context)
+          ?..onTap = widget.onTap
+          ..onLongPress = widget.onLongPress;
+        return ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: IslandMetrics.maxWidth),
+          child: KeyedSubtree(key: ChatIsland._surfaceKey, child: subtle),
+        );
+      }
+    }
+
     final Widget content;
     if (shownVoice != null) {
       // The capsule is the column's last child with or without a notice
@@ -1587,6 +1665,13 @@ class ChatIslandState extends State<ChatIsland> {
         ? voice.onTap ?? widget.onTap
         : widget.onTap;
     final tappable = widget.onTap != null;
+    // The header's face answers as the room above the pill did.
+    final faceLink = IslandHeadroom.faceOf(context);
+    if (faceLink != null) {
+      faceLink
+        ..onTap = headroomTap
+        ..onLongPress = widget.onLongPress;
+    }
     final hasActivity = rest && widget.activity != null;
     final restLabel = [
       name,

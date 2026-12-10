@@ -39,6 +39,15 @@ void main() {
       '/api/files/download/:id/:id/:id',
     );
     expect(TrafficCounter.normalizePath('/'), '/');
+    // A one-use WebSocket ticket (Console Agents, 1.5.0) never reaches it.
+    expect(
+      TrafficCounter.normalizePath('/v1/ws?ticket=tk_0123456789abcdef'),
+      '/v1/ws',
+    );
+    expect(
+      TrafficCounter.normalizePath('/api/ws?token=abc123def456'),
+      '/api/ws',
+    );
     // Deep paths are cut, not kept.
     expect(
       TrafficCounter.normalizePath('/a/b/c/d/e/f/g/h/i/j').split('/').length,

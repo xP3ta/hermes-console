@@ -141,7 +141,7 @@ void main() {
 
       await _tab(tester, ExtensionsTab.plugins);
       // Plugins: the filter and the search of the other tab do not follow.
-      expect(find.text('Weather'), findsOneWidget);
+      expect(find.text('weather'), findsOneWidget);
       expect(find.text('1 instalados · 1 activos'), findsOneWidget);
       expect(
         tester
@@ -152,7 +152,7 @@ void main() {
       );
       await tester.tap(find.byKey(const ValueKey('spp-status-inactive')));
       await tester.pumpAndSettle();
-      expect(find.text('Weather'), findsNothing);
+      expect(find.text('weather'), findsNothing);
 
       await _tab(tester, ExtensionsTab.mcp);
       expect(find.text('docs'), findsOneWidget);
@@ -197,7 +197,9 @@ void main() {
         segment: CapabilitiesSegment.connectors,
       );
       expect(_selected(tester, ExtensionsTab.mcp), isTrue);
-      expect(find.byKey(const ValueKey('cph-accounts-note')), findsOneWidget);
+      // The accounts are «Conectores» now, a page of its own.
+      expect(find.text('docs'), findsOneWidget);
+      expect(find.byKey(const ValueKey('cph-accounts-note')), findsNothing);
 
       await tester.pumpWidget(const SizedBox());
       await _pump(tester, populatedServer(), tab: ExtensionsTab.plugins);
@@ -394,79 +396,62 @@ void main() {
     });
   });
 
-  testWidgets(
-    'MCP rows count inventory tools, deduplicate aliases and keep one server switch',
-    (tester) async {
-      final calls = <String>[];
-      final rest = populatedServer()
-        ..gets['mcp/servers'] = {
-          'servers': [
-            {'name': 'docs', 'enabled': true},
-            {'name': 'empty', 'enabled': false},
-            {
-              'name': 'static',
-              'tools': ['one', 'two'],
-            },
-            {'name': 'runtime'},
-          ],
+  testWidgets('MCP rows count the live tools of mcp.servers.status (as Hermes '
+      'Desktop; tools.list is never asked), else their static list, and keep '
+      'one server switch', (tester) async {
+    final calls = <String>[];
+    final rest = populatedServer()
+      ..gets['mcp/servers'] = {
+        'servers': [
+          {'name': 'docs', 'enabled': true},
+          {'name': 'empty', 'enabled': false},
+          {
+            'name': 'static',
+            'tools': ['one', 'two'],
+          },
+          {'name': 'runtime'},
+        ],
+      };
+    await _pump(
+      tester,
+      rest,
+      tab: ExtensionsTab.mcp,
+      rpc: (method, params) async {
+        calls.add(method);
+        return switch (method) {
+          'plugins.manage' => {'plugins': <Object>[]},
+          'mcp.servers.status' => {
+            'servers': [
+              {'name': 'docs', 'status': 'connected', 'tools': 3},
+              {'name': 'runtime', 'status': 'connected', 'tools': 4},
+            ],
+          },
+          _ => <String, dynamic>{},
         };
-      await _pump(
-        tester,
-        rest,
-        tab: ExtensionsTab.mcp,
-        rpc: (method, params) async {
-          calls.add(method);
-          return switch (method) {
-            'plugins.manage' => {'plugins': <Object>[]},
-            'tools.list' => {
-              'toolsets': [
-                {
-                  'name': 'docs',
-                  'description': "MCP server 'docs' tools",
-                  'tool_count': 7,
-                },
-                {
-                  'name': 'mcp-docs',
-                  'description': "MCP server 'docs' tools",
-                  'tool_count': 7,
-                },
-                {'name': 'empty', 'tool_count': 0},
-                {'name': 'browser', 'tool_count': 99},
-              ],
-            },
-            'mcp.servers.status' => {
-              'servers': [
-                {'name': 'docs', 'status': 'connected', 'tools': 3},
-                {'name': 'runtime', 'status': 'connected', 'tools': 4},
-              ],
-            },
-            _ => <String, dynamic>{},
-          };
-        },
+      },
+    );
+    for (final entry in [
+      ('docs', 3),
+      ('empty', 0),
+      ('static', 2),
+      ('runtime', 4),
+    ]) {
+      final row = find.byKey(ValueKey('cph-row-mcp:server:${entry.$1}'));
+      expect(
+        find.descendant(
+          of: row,
+          matching: find.textContaining('${entry.$2} herramientas'),
+        ),
+        findsOneWidget,
       );
-      for (final entry in [
-        ('docs', 7),
-        ('empty', 0),
-        ('static', 2),
-        ('runtime', 4),
-      ]) {
-        final row = find.byKey(ValueKey('cph-row-mcp:server:${entry.$1}'));
-        expect(
-          find.descendant(
-            of: row,
-            matching: find.textContaining('${entry.$2} herramientas'),
-          ),
-          findsOneWidget,
-        );
-        expect(
-          find.descendant(of: row, matching: find.byType(Switch)),
-          findsOneWidget,
-        );
-      }
-      expect(calls.where((method) => method == 'tools.list'), hasLength(1));
-      expect(calls, isNot(contains('tools.configure')));
-    },
-  );
+      expect(
+        find.descendant(of: row, matching: find.byType(Switch)),
+        findsOneWidget,
+      );
+    }
+    expect(calls, isNot(contains('tools.list')));
+    expect(calls, isNot(contains('tools.configure')));
+  });
 
   testWidgets('320 dp at 2x keeps three tabs and opens Tool groups from more', (
     tester,
@@ -672,6 +657,9 @@ void main() {
           'plugins': [
             {
               'name': 'weather',
+              // The tab row says what the installed plugin says.
+              'description':
+                  'Notes kept in /private/host/plugins with sk-supersecret123',
               'runtime_status': 'enabled',
               'source': '/home/alice/.hermes/plugins/weather',
               'can_remove': true,
@@ -679,7 +667,7 @@ void main() {
           ],
         };
       await _pump(tester, rest, tab: ExtensionsTab.plugins);
-      expect(find.text('Weather'), findsOneWidget);
+      expect(find.text('weather'), findsOneWidget);
       expect(find.textContaining('/private/host'), findsNothing);
       expect(find.textContaining('sk-supersecret'), findsNothing);
       expect(find.textContaining('/home/alice'), findsNothing);

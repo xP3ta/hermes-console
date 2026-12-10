@@ -8,6 +8,9 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/models/agent_profile.dart';
+import 'package:hermes_android/core/bots/state/bot_birth.dart';
+import 'package:hermes_android/core/models/desktop_session_config.dart';
+import 'package:hermes_android/core/models/desktop_session_snapshot.dart';
 import 'package:hermes_android/core/design/list.dart' as design_list;
 import 'package:hermes_android/core/services/bot_profile_client.dart';
 import 'package:hermes_android/core/services/bot_roster_store.dart';
@@ -33,6 +36,7 @@ import 'package:hermes_android/l10n/app_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/fake_bot_chat_title_lookup.dart';
+import 'support/bot_intro_fake.dart';
 import 'support/profile_model_fakes.dart' show FakeModelGateway;
 import 'package:hermes_android/core/design/hicons.dart';
 
@@ -372,6 +376,34 @@ final class _StatefulRoster
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// A creation gateway that can also introduce the new bot.
+class _IntroCreateGateway extends _FakeBotCreateGateway
+    implements HermesBotIntroGateway {
+  final intro = FakeBotIntro();
+
+  @override
+  Future<bool> botNeedsModel(String profile) => intro.botNeedsModel(profile);
+
+  @override
+  Future<AgentProfileSessionSummary?> findBotChatByTitle(String profile) =>
+      intro.findBotChatByTitle(profile);
+
+  @override
+  Future<DesktopSessionSnapshot> createForFirstSubmitConfigured({
+    String profile = '',
+    List<Map<String, dynamic>> seedMessages = const [],
+    required DesktopSessionCreateConfig config,
+  }) => intro.createForFirstSubmitConfigured(profile: profile, config: config);
+
+  @override
+  Future<String> setSessionTitle(String runtimeSessionId, String title) =>
+      intro.setSessionTitle(runtimeSessionId, title);
+
+  @override
+  Future<void> submitPrompt(String runtimeSessionId, String text) =>
+      intro.submitPrompt(runtimeSessionId, text);
 }
 
 /// The header "New" menu (round + button): new bot / room, task board,
@@ -2800,13 +2832,109 @@ void main() {
       expect(gateway.metaCreatedAtMs, isNotNull);
 
       // After creation, Mission Control opens the canonical Bot Chat history
-      // destination without submitting a kickoff turn.
+      // destination (this gateway has no intro capability).
       expect(opened, isNotNull);
       expect(opened?.profile, 'research-bot');
       expect(opened?.title, 'Bot Chat');
       expect(find.textContaining('@research-bot'), findsWidgets);
     },
   );
+
+  for (final needsModel in [false, true]) {
+    testWidgets(
+      'a bot created here ${needsModel ? 'without a model skips' : 'sends'} '
+      'its intro once and opens that Bot Chat',
+      (tester) async {
+        final manager = await _manager();
+        final gateway = _IntroCreateGateway()..intro.needsModel = needsModel;
+        final opened = <Session>[];
+        final empty = _snapshot(board: const KanbanBoard(columns: []));
+        final withBot = _snapshot(
+          profiles: const [AgentProfile(name: 'research-bot')],
+          board: const KanbanBoard(columns: []),
+        );
+        await tester.pumpWidget(
+          _host(
+            manager: manager,
+            snapshot: empty,
+            dataSource: _SequenceSource([
+              Future.value(empty),
+              Future.value(withBot),
+              Future.value(withBot),
+            ]),
+            botCreateGateway: gateway,
+            botChatOpenObserver: opened.add,
+          ),
+        );
+        await tester.pumpAndSettle();
+        await _openCreateBot(tester);
+        await _enterCreateName(tester, 'Research Bot');
+        await _scrollCreateFormTo(tester, 'bot-create-submit');
+        await tester.tap(find.byKey(const ValueKey('bot-create-submit')));
+        await tester.pumpAndSettle();
+
+        expect(gateway.intro.calls, [
+          'lookup research-bot',
+          'create research-bot Bot Chat hidden=true follow=true',
+          'title runtime-born Bot Chat',
+          if (!needsModel) 'submit runtime-born ¡Hola, háblame de ti!',
+        ]);
+        expect(opened, hasLength(1));
+        expect(opened.single.lineageRootId, 'stored-born');
+        expect(opened.single.source, 'bot-mode-canonical');
+        // The notice outlives its normal time and the chat pushed over it.
+        unawaited(
+          tester
+              .state<NavigatorState>(find.byType(Navigator).first)
+              .push(MaterialPageRoute<void>(builder: (_) => const Scaffold())),
+        );
+        await tester.pump(const Duration(seconds: 30));
+        await tester.pumpAndSettle();
+        if (needsModel) {
+          // Ronda 150 (v71 C, 9b3e93c0): the notice is the subtle pill, one
+          // line whose detail is shortened at a whole word; a tap on it
+          // opens the whole text. It is still there over the chat.
+          final line = find.byKey(const ValueKey('island-event-line'));
+          expect(line, findsOneWidget);
+          await tester.tap(line);
+          await tester.pumpAndSettle();
+        }
+        expect(
+          find.textContaining('no se ha presentado'),
+          needsModel ? findsOneWidget : findsNothing,
+        );
+      },
+    );
+  }
+
+  testWidgets('read-only Mission Control creates and introduces no bot', (
+    tester,
+  ) async {
+    final manager = await _manager();
+    final gateway = _IntroCreateGateway();
+    await tester.pumpWidget(
+      _host(
+        manager: manager,
+        connection: _connection.copyWith(readOnly: true),
+        snapshot: _snapshot(board: const KanbanBoard(columns: [])),
+        botCreateGateway: gateway,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final menu = find.byKey(const ValueKey('mission-create-agent'));
+    if (menu.evaluate().isNotEmpty) {
+      await tester.tap(menu);
+      await tester.pumpAndSettle();
+      final bot = find.byKey(const ValueKey('mission-create-chooser-bot'));
+      if (bot.evaluate().isNotEmpty) {
+        await tester.tap(bot);
+        await tester.pumpAndSettle();
+      }
+    }
+    expect(find.byKey(const ValueKey('bot-create-form')), findsNothing);
+    expect(gateway.calls, isEmpty);
+    expect(gateway.intro.calls, isEmpty);
+  });
 
   testWidgets('create dialog disables submission for a taken slug', (
     tester,

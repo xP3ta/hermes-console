@@ -87,7 +87,8 @@ final class AdminIntegrationsCopy {
   String get enableWarningBody => _strings.i18n131AiEnableWarningBody;
   String get enable => _strings.i18n131AiEnable;
   String get disable => _strings.i18n131AiDisable;
-  String get webhooksEnabledRestarting => _strings.i18n131AiWebhooksEnabledRestarting;
+  String get webhooksEnabledRestarting =>
+      _strings.i18n131AiWebhooksEnabledRestarting;
   String get webhooksEnabled => _strings.i18n131AiWebhooksEnabled;
   String get webhooksNeedRestart => _strings.i18n131AiWebhooksNeedRestart;
   String get addWebhook => _strings.i18n131AiAddWebhook;
@@ -128,7 +129,10 @@ final class AdminIntegrationsCopy {
     final eventText = events.isEmpty
         ? _strings.i18n131AiWebhookSubtitleAllEvents
         : events.join(', ');
-    return _strings.i18n131AiWebhookSubtitleFormat(deliveryLabel(deliver), eventText);
+    return _strings.i18n131AiWebhookSubtitleFormat(
+      deliveryLabel(deliver),
+      eventText,
+    );
   }
 
   String get a2aIntro => _strings.i18n131AiA2aIntro;
@@ -160,4 +164,20 @@ final class AdminIntegrationsCopy {
   String get unavailable => _strings.i18n131AiUnavailable;
   String get invalidResponse => _strings.i18n131AiInvalidResponse;
   String get rejected => _strings.i18n131AiRejected;
+
+  // Editing a webhook (Console 1.5.0 «Hilos», PROTOCOL §10.19).
+  String get editWebhook => _strings.i18n131AiR2EditWebhook;
+  String get webhookEditFormTitle => _strings.i18n131AiR2EditFormTitle;
+  String get saveChanges => _strings.i18n131AiR2SaveChanges;
+  String get editRecreateTitle => _strings.i18n131AiR2EditRecreateTitle;
+  String get editRecreateBody => _strings.i18n131AiR2EditRecreateBody;
+  String get editRecreateAction => _strings.i18n131AiR2EditRecreateAction;
+  String get editNothing => _strings.i18n131AiR2EditNothing;
+  String get webhookUpdated => _strings.i18n131AiR2WebhookUpdated;
+  String get editConflict => _strings.i18n131AiR2EditConflict;
+  String get editGone => _strings.i18n131AiR2EditGone;
+  String get editFailed => _strings.i18n131AiR2EditFailed;
+  String editRefused(String reason) => _strings.i18n131AiR2EditRefused(reason);
+  String get editKeepsSecret => _strings.i18n131AiR2EditKeepsSecret;
+  String get editNewSecret => _strings.i18n131AiR2EditNewSecret;
 }

@@ -1,0 +1,24 @@
+{
+  "event": "usage",
+  "frame": {
+    "jsonrpc": "2.0",
+    "method": "event",
+    "params": {
+      "type": "usage",
+      "session_id": "cas_C0deAAAAAAAAAAAAAAAAAA",
+      "seq": 58,
+      "payload": {
+        "input_tokens": 182000,
+        "output_tokens": 9400,
+        "cached_tokens": 150000,
+        "windows": {
+          "five_hour": {
+            "used_percent": 38,
+            "resets_at": 1795809000.0
+          }
+        }
+      }
+    }
+  },
+  "notes": "Only the fields the agent gave; each event is that turn's share (sum them). Codex never sends cost_usd."
+}

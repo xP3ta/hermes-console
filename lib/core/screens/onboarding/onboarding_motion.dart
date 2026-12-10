@@ -67,7 +67,12 @@ class ConsoleMarkPainter extends CustomPainter {
     this.glint,
     this.season = Season.none,
     this.ambient,
+    this.color = kMarkColor,
   }) : super(repaint: ambient);
+
+  /// The mark's colour: the brand's, or (L2, the empty chat v60-B) the
+  /// theme's ink.
+  final Color color;
   final double arc;
   final double bar;
   final double? glint;
@@ -95,7 +100,7 @@ class ConsoleMarkPainter extends CustomPainter {
       return;
     }
     final fill = Paint()
-      ..color = kMarkColor
+      ..color = color
       ..style = PaintingStyle.stroke
       ..strokeWidth = kMarkStroke;
     if (arc > 0) canvas.drawPath(shown, fill);
@@ -107,7 +112,7 @@ class ConsoleMarkPainter extends CustomPainter {
     if (bar > 0) {
       canvas.drawRect(
         barRect,
-        Paint()..color = kMarkColor.withValues(alpha: bar.clamp(0.0, 1.0)),
+        Paint()..color = color.withValues(alpha: bar.clamp(0.0, 1.0)),
       );
     }
     final g = glint;
@@ -143,7 +148,8 @@ class ConsoleMarkPainter extends CustomPainter {
       old.arc != arc ||
       old.bar != bar ||
       old.glint != glint ||
-      old.season != season;
+      old.season != season ||
+      old.color != color;
 }
 
 /// The mark at rest, or part-way through its drawing.
@@ -155,6 +161,7 @@ class ConsoleMark extends StatelessWidget {
     this.glint,
     this.season = Season.none,
     this.ambient,
+    this.color = kMarkColor,
     super.key,
   });
   final double size;
@@ -163,6 +170,9 @@ class ConsoleMark extends StatelessWidget {
   final double? glint;
   final Season season;
   final Animation<double>? ambient;
+
+  /// See [ConsoleMarkPainter.color].
+  final Color color;
 
   @override
   Widget build(BuildContext context) => RepaintBoundary(
@@ -175,6 +185,7 @@ class ConsoleMark extends StatelessWidget {
         glint: glint,
         season: season,
         ambient: ambient,
+        color: color,
       ),
     ),
   );

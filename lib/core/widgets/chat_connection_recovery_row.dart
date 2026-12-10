@@ -418,10 +418,9 @@ class _ChatConnectionRecoveryRowState extends State<ChatConnectionRecoveryRow> {
           container: true,
           liveRegion: true,
           label: label,
+          // Sin sombra de elevación (L3b): la recorta su borde de aviso.
           child: Material(
             color: colors.surface,
-            elevation: 6,
-            shadowColor: Colors.black.withValues(alpha: 0.3),
             shape: StadiumBorder(
               side: BorderSide(color: colors.warning.withValues(alpha: 0.5)),
             ),

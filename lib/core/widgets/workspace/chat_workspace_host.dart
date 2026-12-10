@@ -992,16 +992,10 @@ class _WorkspacePaneSurface extends StatelessWidget {
       decoration: BoxDecoration(
         color: colors.surface,
         // Mock 136 v2-A `.pane`: a hairline edge. The shadow alone does not
-        // show on a dark page.
+        // show on a dark page. Solid (L3b): the chrome's shadow, none.
         border: Border.all(color: HermesChrome.of(colors).line),
         borderRadius: radius,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.08),
-            blurRadius: 20,
-            offset: const Offset(0, 6),
-          ),
-        ],
+        boxShadow: HermesChrome.of(colors).shadow,
       ),
       // The hairline is painted again above the content: a pane whose body is
       // opaque (the browser page, the terminal) covers the border that lies

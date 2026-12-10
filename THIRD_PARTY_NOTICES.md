@@ -124,6 +124,14 @@ de los paquetes empaquetados).
 | dart_webrtc | MIT |
 | webrtc_interface | MIT |
 | logger | MIT |
+| a2ui_flutter | Apache-2.0 |
+| a2ui_core | Apache-2.0 |
+| json_schema_builder | BSD-3-Clause |
+
+Transitivas que trae A2UI (prototipo experimental, apagado por defecto):
+`preact_signals` (Apache-2.0), `decimal` y `rational` (Apache-2.0, NOTICE:
+Copyright 2013 Alexandre Ardhuin), `email_validator` (MIT) y `path_parsing`
+(MIT). Todas Dart puro, sin código nativo ni permisos.
 
 ## Indicador de carga "three-body" (Uiverse, MIT)
 
@@ -183,6 +191,55 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## Marcas de agentes de programación en Hilos (LobeHub Icons, MIT)
+
+Claude Code, Codex, OpenCode, Gemini CLI, Qwen Code, Copilot CLI y Cline se
+muestran con sus marcas, dibujadas con los trazados de LobeHub Icons, npm
+`@lobehub/icons-static-svg@1.106.0` (<https://github.com/lobehub/lobe-icons>),
+MIT, Copyright (c) 2023 LobeHub (texto del aviso en la sección anterior y en
+[`LICENSES/MIT.txt`](LICENSES/MIT.txt)). La licencia del fichero cubre la copia,
+no el uso de la marca: cada marca pertenece a su titular y solo identifica al
+agente. Antigravity lleva su marca como imagen (siguiente sección). Kimi
+lleva la de Moonshot AI; un agente sin marca muestra un terminal neutro,
+nunca iniciales. Detalle en [`ASSET_PROVENANCE.md`](ASSET_PROVENANCE.md).
+
+## Marcas de proveedores de la píldora de trabajo (MIT)
+
+Claude, Cursor, OpenCode, Grok, Pi, FX y Muse se dibujan en la píldora de
+trabajo con los trazados de un cliente móvil de licencia MIT (su componente
+`ProviderIcon` y el `client.ts` de sus paquetes de proveedor), copiados sin
+cambios en `lib/core/widgets/chat/work_provider_logos.dart`. Codex usa la
+marca de la sección anterior y Hermes la de Nous Research de los logos de
+proveedores. La marca de Antigravity de Hilos es la imagen de ese mismo
+cliente (`apps/mobile/assets/antigravity.png`), copiada sin cambios en
+`assets/agent_marks/antigravity.png`; es de Google. La licencia cubre la copia
+de los trazados y de la imagen, no el uso de la marca: cada marca pertenece a
+su titular y solo identifica al proveedor o al agente.
+
+```
+MIT License
+
+Copyright (c) 2026 T3 Tools Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ## Marcas de sitios en Artefactos (Simple Icons, CC0)
 
 En «Artefactos», cada enlace lleva la marca monocroma de su sitio, como en
@@ -192,6 +249,24 @@ https://github.com/NousResearch/hermes-agent, licencia **MIT**, Copyright (c)
 2025 Nous Research) y los trazados de Simple Icons 16.8.0 (`CC0-1.0`), tal como
 los empaqueta `@icons-pack/react-simple-icons@13.11.1`, sin colores. Detalle en [`ASSET_PROVENANCE.md`](ASSET_PROVENANCE.md). Las
 marcas pertenecen a sus titulares y solo indican qué sitio abre el enlace.
+
+Los mismos trazados identifican en Hilos (el equipo de un hilo) los servicios
+conectados con ese nombre (GitHub, GitLab, Notion, Linear, Sentry…); el resto
+muestra sus iniciales.
+
+## Marcas de «Conectores» (Simple Icons, CC0)
+
+«Conectores» marca cada conector como Hermes Desktop: la tabla de nombres
+`MCP_BRAND_ICONS` de Desktop (`apps/desktop/src/lib/mcp-brands.tsx`, licencia
+**MIT**, Copyright (c) 2025 Nous Research) sin su marca de Tabler (Slack), con
+los trazados de Simple Icons 16.8.0 (`CC0-1.0`) que empaqueta
+`@icons-pack/react-simple-icons@13.11.1`, sin colores
+(`lib/core/widgets/connector_brand_glyphs.dart`). Para una app administrada
+por Nous sin trazado incluido, la app lee en ese momento la marca pública del
+fabricante que también muestra Desktop (`https://logos.composio.dev/api/<app>`),
+sin cookies, credenciales ni cabeceras propias; no se guarda en el APK ni en
+disco. Las marcas pertenecen a sus titulares. Detalle en
+[`ASSET_PROVENANCE.md`](ASSET_PROVENANCE.md).
 
 ## Componentes Android transitivos relevantes
 
@@ -246,6 +321,21 @@ Copyright (c) 2025 Nous Research. Se regenera con
 campo de contraseña, de código de un solo uso o de tarjeta. Las plantillas de
 `lib/core/browser/agent_preview_act.dart` copian las de `preview-act.ts` del
 mismo proyecto y licencia.
+
+## Hilos: terminal por la dirección del panel y «Bot Chat» (Hermes Desktop)
+
+Dos piezas de Hilos son ports a Dart de código de Hermes Desktop
+(`apps/desktop/src` de https://github.com/NousResearch/hermes-agent, licencia
+**MIT**, Copyright (c) 2025 Nous Research):
+
+- `lib/core/console_agents/work_terminal_socket.dart`: la lógica del cable del
+  terminal web (`lib/browser-terminal.ts`: trama META, sondeos vacíos, tamaño
+  por `ESC[RESIZE:…]`, re-enganche y cierres).
+- `lib/core/bots/state/bot_chat_registry.dart`: cómo se encuentra el único
+  «Bot Chat» de un bot sin crear otro (`plugins/hermes-bots/canonical-chat.ts`,
+  `findExistingCanonicalChat` y sus comprobaciones).
+
+El resto de esos ficheros es de este proyecto.
 
 ## Tipografías empaquetadas
 
@@ -311,3 +401,35 @@ en la app. Licencia y procedencia: `assets/chat_icons/LICENSE.txt`,
 `ASSET_PROVENANCE.md` y `assets/chat_icons/SOURCES.json`. Para regenerarlas
 se usó lottie-web 5.13.0 (MIT) solo en tiempo de compilación; no se
 distribuye.
+
+## Icono del objetivo (Tabler Icons, MIT)
+
+El objetivo se dibuja con los trazados de Tabler Icons 3.49.0 (conjunto
+«outline»): `target-arrow` (activo), `circle-check` (terminado),
+`player-pause` (en espera) y `target-off` (abandonado), copiados sin cambios
+en `lib/core/widgets/goal_glyph.dart` y trazados como los dibuja Tabler
+(caja 24 × 24, trazo 2, extremos redondeados), teñidos con el tema.
+
+```
+MIT License
+
+Copyright (c) 2020-2026 Paweł Kuna
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

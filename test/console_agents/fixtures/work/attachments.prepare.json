@@ -1,0 +1,59 @@
+{
+  "method": "attachments.prepare",
+  "request": {
+    "jsonrpc": "2.0",
+    "id": 70,
+    "method": "attachments.prepare",
+    "params": {
+      "name": "captura pantalla.png",
+      "size": 482113
+    }
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 70,
+    "result": {
+      "attachment": {
+        "id": "att_Pic0AAAAAAAAAAAAAAAAAA",
+        "name": "captura pantalla.png",
+        "path": "/home/me/.hermes/plugin-data/console-agents/attachments/inbox/att_Pic0AAAAAAAAAAAAAAAAAA/upload",
+        "max_bytes": 104857600,
+        "expires_at": 1764370000.0
+      },
+      "upload": {
+        "method": "POST",
+        "route": "/api/files/upload-stream",
+        "file_field": "file",
+        "fields": {
+          "path": "/home/me/.hermes/plugin-data/console-agents/attachments/inbox/att_Pic0AAAAAAAAAAAAAAAAAA/upload",
+          "overwrite": "false"
+        }
+      }
+    }
+  },
+  "errors": [
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 71,
+        "method": "attachments.prepare",
+        "params": {
+          "name": "video.mov",
+          "size": 200000000
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 71,
+        "error": {
+          "code": -32000,
+          "message": "a file can be at most 100 MiB",
+          "data": {
+            "reason": "too_large"
+          }
+        }
+      }
+    }
+  ],
+  "notes": "§10.19. Then upload the bytes with Hermes' own route, as the app already does for project files: `POST <dashboard>/api/files/upload-stream` multipart, field `file`, form fields exactly `upload.fields` (the dashboard's sign-in; ≤ 100 MiB; streamed). The id serves once, in `work.send`/`work.create` `attachments`, within 24 h; `attachments.drop` forgets one not sent. The client never names a server path itself. The upload's file name on the server is always `upload` (Hermes' upload route refuses credential-like names such as config.yaml); the agent sees the real name."
+}

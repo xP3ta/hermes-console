@@ -17,6 +17,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hermes_android/core/models/hosted_group_context.dart';
 import 'package:hermes_android/core/models/hosted_groups.dart';
 
 import 'support/contract/gateway_contract.dart';
@@ -391,7 +392,9 @@ Map<String, dynamic> _coherent(String method, Map<String, dynamic> sample) {
   if (method == 'groups.capabilities') {
     out['methods'] = [..._strings(out['methods']), 'groups.capabilities'];
   }
-  if (method == 'groups.send') {
+  if (method == 'groups.send' ||
+      method == 'groups.context' ||
+      method == 'groups.continue') {
     (out['event'] as Map<String, dynamic>)['room_id'] = _roomId;
   }
   return out;
@@ -415,7 +418,9 @@ bool _parseResult(String method, Map<String, dynamic> result) {
     case 'groups.state':
       HostedGroupRoom.fromJson(result['room']);
       final driver = result['driver_status'];
-      return driver == null || RoomDriverStatus.tryParse(driver) != null;
+      final context = result['context'];
+      return (driver == null || RoomDriverStatus.tryParse(driver) != null) &&
+          (context == null || RoomContext.tryParse(context) != null);
     case 'groups.create':
       HostedGroupRoom.fromJson(result['room']);
       return true;
@@ -426,9 +431,12 @@ bool _parseResult(String method, Map<String, dynamic> result) {
         sinceSeq: 0,
       );
       return page.events.length == (result['events'] as List).length;
-    case 'groups.send':
+    case 'groups.send' || 'groups.continue':
       HostedGroupEvent.fromJson(result['event'], roomId: _roomId);
       return true;
+    case 'groups.context':
+      HostedGroupEvent.fromJson(result['event'], roomId: _roomId);
+      return RoomContext.tryParse(result['context']) != null;
   }
   throw StateError('no parser for $method');
 }

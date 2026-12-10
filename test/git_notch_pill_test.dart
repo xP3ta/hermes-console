@@ -32,7 +32,6 @@ const _labels = ChatControlLabels(
   extensions: 'Extensions',
   content: 'Artifacts',
   prompts: 'Prompts',
-  showPinnedPrompt: 'Show pinned prompt',
   branch: 'Branch chat',
   findInChat: 'Search this chat',
 );
@@ -191,13 +190,15 @@ void main() {
     await read;
     expect(told, 4, reason: 'the routes are gone');
     expect(
-      gitNotchEntry(gateway: gateway, repoPath: _repo, connectionId: 'c')
-          .available,
+      gitNotchEntry(
+        gateway: gateway,
+        repoPath: _repo,
+        connectionId: 'c',
+      ).available,
       isFalse,
     );
     // A failure that teaches nothing (the network) tells nobody.
-    final flaky = FakeGitReviewGateway()
-      ..readFailure = StateError('offline');
+    final flaky = FakeGitReviewGateway()..readFailure = StateError('offline');
     await cache.prefetch(flaky, 'c', '/srv/flaky');
     expect(told, 4);
   });

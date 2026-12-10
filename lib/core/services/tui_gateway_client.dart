@@ -1,9 +1,13 @@
 import '../bots/data/bot_delivery.dart';
+import 'a2ui_seed.dart';
 import '../bots/data/gateway_socket_meter.dart';
 import '../browser/agent_preview_protocol.dart';
+import '../bots/state/bot_birth.dart';
+import '../bots/state/bot_chat_registry.dart';
 import '../bots/state/bot_chat_target.dart';
 import 'bot_room_link.dart';
 import 'connection_status.dart';
+import 'screen_read_timing.dart';
 import 'server_warmup.dart' show isServerStartingError;
 import 'bot_mention_roster.dart';
 import 'bot_profile_client.dart';
@@ -40,14 +44,18 @@ import '../models/free_tier_status.dart';
 import '../models/desktop_session_snapshot.dart';
 import '../models/session_workspace_move.dart';
 import '../models/interactive_prompt.dart';
+import '../models/hosted_group_context.dart';
 import '../models/hosted_groups.dart';
 import '../models/profile_pet.dart';
 import '../models/project_files.dart';
 import 'capability_payload_sanitizer.dart';
 import 'connection_manager.dart';
+import 'ssh_gateway_connector.dart';
+import 'ssh_gateway_transport.dart';
 import 'connection_request_gateway.dart';
 import 'delegation_control.dart';
 import 'desktop_control_gateway.dart';
+import 'session_workspace_gateway.dart';
 import '../models/foreign_session.dart';
 import '../models/git_hub.dart';
 import '../models/git_review.dart';
@@ -64,6 +72,7 @@ import 'replay_batch_proof.dart';
 import 'replay_coordinator.dart';
 import 'server_restart_signal.dart';
 import 'session_authority.dart';
+import 'notifications/followed_reply.dart';
 import 'subagent_live_watch.dart';
 import 'traffic_counter.dart';
 import '../utils/transport_privacy.dart';
@@ -307,6 +316,7 @@ class TuiGatewayEvent {
   /// plus the live frames held while it ran), not produced live on this
   /// socket after the chat was listening.
   final bool replayed;
+  final String? submissionId;
 
   const TuiGatewayEvent({
     required this.type,
@@ -316,6 +326,7 @@ class TuiGatewayEvent {
     this.producerChannel,
     required this.payload,
     this.replayed = false,
+    this.submissionId,
   });
 }
 
@@ -444,6 +455,20 @@ abstract class HermesDesktopGateway {
   });
 
   Future<void> close();
+}
+
+/// Turns the canonical authority lost across an owner restart (M1). Only a
+/// canonical connection has them; Desktop's queue card offers the same
+/// Discard (`apps/desktop/src/app/chat/composer/discard-lost-prompt.ts`).
+abstract class HermesLostTurnGateway {
+  /// The `unknown` admissions of [sessionId] as the current connection last
+  /// proved them (snapshot or pending fanout). Empty when not canonical or
+  /// not attached.
+  List<CanonicalLostTurn> lostTurnsFor(String sessionId);
+
+  /// `prompt.resolve_unknown` for one listed lost turn, with that row's own
+  /// execution generation. Never resends its text.
+  Future<void> discardLostTurn(String sessionId, String admissionId);
 }
 
 /// User-action connect (send, Retry, Stop): skips a reconnect backoff on the
@@ -1651,6 +1676,8 @@ class TuiGatewayClient
         HermesConnectionRequestGateway,
         HermesDelegationGateway,
         HermesDesktopGateway,
+        HermesLostTurnGateway,
+        HermesGitLastTurnSupport,
         HermesDesktopOpenRequestsGateway,
         HermesDesktopCompressionStatusGateway,
         HermesDisplayToggleGateway,
@@ -1659,6 +1686,7 @@ class TuiGatewayClient
         BotProfileGateway,
         BotModelGateway,
         BotChatTitleLookup,
+        BotChatRegistryProbe,
         BotDeliveryGateway,
         HermesDesktopRedirectGateway,
         HermesDesktopInterruptedPromptGateway,
@@ -1691,6 +1719,7 @@ class TuiGatewayClient
         HermesDesktopAccountUsageGateway,
         HermesDesktopProfileAssetsGateway,
         HermesDesktopBotCreationGateway,
+        HermesBotIntroGateway,
         HermesDesktopPetGateway,
         HermesDesktopCommandGateway,
         HermesDesktopComposerCompletionGateway,
@@ -1706,12 +1735,16 @@ class TuiGatewayClient
         HermesProjectProfileScope,
         HermesPullRequestGateway,
         HermesGitReviewGateway,
+        HermesGitLastTurnGateway,
         HermesGitHubGateway,
         HermesForeignSessionGateway,
         HermesMessageReactionGateway,
         HermesProjectCreationGateway,
         HermesProjectFilesGateway,
+        HermesProjectFolderGitGateway,
+        HermesGitRetry,
         HermesProjectFileWritesGateway,
+        HermesSessionWorkspaceGateway,
         HermesExtensionManagementGateway,
         HermesMcpProvisioningGateway,
         HermesWebhookManagementGateway,
@@ -1807,6 +1840,7 @@ class TuiGatewayClient
   final WebSocketChannel Function(Uri uri, Map<String, dynamic> headers)?
   _channelFactory;
   final DesktopGatewayCapabilityCache _capabilityCache;
+
   /// A server without `groups.*` answers `groups.capabilities` with
   /// «method not found»: that is passed on (the caller reads it as
   /// unsupported), never taken for missing evidence.
@@ -1837,6 +1871,10 @@ class TuiGatewayClient
   StreamSubscription<dynamic>? _subscription;
   final StreamController<TuiGatewayEvent> _events =
       StreamController<TuiGatewayEvent>.broadcast();
+
+  /// Runtimes whose reconnect replay the server reported `truncated` (M4).
+  final StreamController<String> _replayHistoryGaps =
+      StreamController<String>.broadcast();
   final Map<int, _PendingRpc> _pending = {};
   final Map<String, _OpenServerRequest> _openServerRequests = {};
   // Approval queue `request_id` → JSON-RPC server request id (`srq-…`).
@@ -1873,6 +1911,10 @@ class TuiGatewayClient
   /// A `gateway.ping` was sent and no frame arrived since; a clean close
   /// waits for it (see [_quiesceInFlight]).
   bool _heartbeatAwaitingReply = false;
+  static const int _maxPendingHeartbeatPings = 8;
+  DateTime? _lastHeartbeatPingAt;
+  bool _heartbeatGraceProbeSent = false;
+  int _pendingHeartbeatPings = 0;
   Timer? _heartbeatTimer;
   final Map<String, _WatchdogRuntime> _watchdogs = <String, _WatchdogRuntime>{};
   // N10h-2: runtimes whose end of turn was withheld while quarantined.
@@ -1994,6 +2036,17 @@ class TuiGatewayClient
   /// epoch) or press Retry ([connectForeground]).
   int? _authLatchEpoch;
 
+  /// M5: Dashboard refusals of the credential in a row (each one already
+  /// past the client's own renewal in `apiPost`). Outside simple-connect
+  /// the client's OWN redial ([_armOwnRedial]) stands down after
+  /// [authRefusalsBeforeLatch] of them, as Desktop stops its reconnect loop
+  /// on a confirmed reauth (use-gateway-boot.ts:575-577, 683-692); one
+  /// refusal still heals by itself. Owners' [connect] and Retry still dial
+  /// (no socket latch without simple-connect, s2_flag_off_test); a ticket,
+  /// a sign-in or a credential change resets the count.
+  int _consecutiveAuthRefusals = 0;
+  static const int authRefusalsBeforeLatch = 3;
+
   bool get _authLatched =>
       _authLatchEpoch != null && _authLatchEpoch == _dashboard.credentialEpoch;
 
@@ -2021,7 +2074,17 @@ class TuiGatewayClient
   DateTime? _connectedAt;
   int _lossNotedGeneration = -1;
 
-  final ReplayCoordinator _replayCoordinator = ReplayCoordinator();
+  late final ReplayCoordinator _replayCoordinator = ReplayCoordinator(
+    onRuntimeEvicted: _onReplayRuntimeEvicted,
+  );
+
+  void _onReplayRuntimeEvicted(String runtime) {
+    if (_closed || _replayHistoryGaps.isClosed) return;
+    // Notify only the evicted session (Desktop parity: session.replay_gap) so
+    // its owner can reconcile from durable history without disturbing any
+    // other session on the shared socket (CHAT-02).
+    _replayHistoryGaps.add(runtime);
+  }
   bool _replayInFlight = false;
   static const int _maxConcurrentReplayRequests = 4;
   String? _replayEpoch;
@@ -2155,6 +2218,7 @@ class TuiGatewayClient
     final refused = _authRejected || _authLatchEpoch != null;
     _authLatchEpoch = null;
     _authRejected = false;
+    _consecutiveAuthRefusals = 0;
     if (refused) _link.notify();
     if (_backgroundParked || _parked) return;
     if (redialWhenIdle || _redialGate != null || poolLeases > 0) {
@@ -2165,11 +2229,31 @@ class TuiGatewayClient
   @override
   Stream<TuiGatewayEvent> get events => _events.stream;
 
+  /// M4 (official49-reconnect.md): the runtime whose reconnect replay the
+  /// server reported `truncated`. The window was skipped as Desktop does
+  /// (json-rpc-gateway.ts:620-631, 709-719) and the live stream goes on; the
+  /// owner chat reads what it missed from history instead of leaving a gap,
+  /// as the official app re-attaches on `ReplayTruncated` (s37.java:2895-2906).
+  /// Not an error and not on [events]: nothing is retired or quarantined, and
+  /// other listeners of the socket (rooms, background) never see it.
+  Stream<String> get replayHistoryGaps => _replayHistoryGaps.stream;
+
   @override
   bool get isConnected => _connected;
 
   @override
   bool get isClosed => _closed;
+
+  WebSocketChannel _openDashboardChannel(DashboardWebSocketAuth auth) {
+    final uri = _webSocketUri(auth);
+    return _channelFactory?.call(uri, auth.headers) ??
+        IOWebSocketChannel.connect(
+          uri,
+          headers: auth.headers,
+          pingInterval: const Duration(seconds: 20),
+          connectTimeout: const Duration(seconds: 10),
+        );
+  }
 
   Uri _webSocketUri(DashboardWebSocketAuth auth) {
     final base = Uri.parse(_connection.effectiveDashboardUrl);
@@ -2204,10 +2288,13 @@ class TuiGatewayClient
   void suspendBackgroundReconnects() {
     if (_closed || _backgroundParked) return;
     _backgroundParked = true;
-    _cancelRedial(const TuiGatewayRpcError(
-      'connect', 'Background transport suspended',
-      failureKind: TuiGatewayRpcFailureKind.connectionLost,
-    ));
+    _cancelRedial(
+      const TuiGatewayRpcError(
+        'connect',
+        'Background transport suspended',
+        failureKind: TuiGatewayRpcFailureKind.connectionLost,
+      ),
+    );
   }
 
   void setBackgroundParked(bool parked) {
@@ -2310,10 +2397,13 @@ class TuiGatewayClient
     }
     if (_connected) return Future.value();
     if (_backgroundParked) {
-      return Future.error(const TuiGatewayRpcError(
-        'connect', 'Background transport parked',
-        failureKind: TuiGatewayRpcFailureKind.connectionLost,
-      ));
+      return Future.error(
+        const TuiGatewayRpcError(
+          'connect',
+          'Background transport parked',
+          failureKind: TuiGatewayRpcFailureKind.connectionLost,
+        ),
+      );
     }
     return _connecting;
   }
@@ -2447,6 +2537,7 @@ class TuiGatewayClient
         !redialWhenIdle ||
         !_hasBeenUp ||
         _authLatched ||
+        _consecutiveAuthRefusals >= authRefusalsBeforeLatch ||
         _redialTimer != null) {
       return;
     }
@@ -2498,12 +2589,17 @@ class TuiGatewayClient
     _stopHeartbeat();
     _heartbeatAwaitingReply = false;
     _resetLegacyEventRuntimeAnchor();
-    late DashboardWebSocketAuth auth;
+    DashboardWebSocketAuth? auth;
+    SshGatewayTransport? sshGateway;
     // The credential this dial is about to use. A login that lands while
     // the request is on the wire must not be latched as refused.
     final dialEpoch = _dashboard.credentialEpoch;
     try {
-      auth = await _dashboard.webSocketAuth();
+      if (_connection.sshGateway) {
+        sshGateway = await SshGatewayConnector.transportFor(_connection);
+      } else {
+        auth = await _dashboard.webSocketAuth();
+      }
     } catch (error, stackTrace) {
       if (_closed || generation != _socketGeneration) {
         throw StateError('Hermes Desktop connection was cancelled');
@@ -2522,6 +2618,9 @@ class TuiGatewayClient
                   '${_safeFailureKind(error)})$_meterTag',
       );
       _authRejected = isDashboardAuthRejection(error);
+      _consecutiveAuthRefusals = _authRejected
+          ? _consecutiveAuthRefusals + 1
+          : 0;
       _serverStarting =
           _dashboard.simpleConnect && isServerStartingError(error);
       _authLatchEpoch = _authRejected && _dashboard.simpleConnect
@@ -2535,20 +2634,15 @@ class TuiGatewayClient
     }
     // A ticket the Dashboard issued proves the credential is accepted again.
     _authRejected = false;
+    _consecutiveAuthRefusals = 0;
     _serverStarting = false;
     _authLatchEpoch = null;
-    final uri = _webSocketUri(auth);
     GatewaySocketMeter.instance.recordOpen();
     if (kNetMeterEnabled) GatewaySocketMeter.instance.startStallWatch();
     final openStartedAt = _now();
-    final channel =
-        _channelFactory?.call(uri, auth.headers) ??
-        IOWebSocketChannel.connect(
-          uri,
-          headers: auth.headers,
-          pingInterval: const Duration(seconds: 20),
-          connectTimeout: const Duration(seconds: 10),
-        );
+    final channel = sshGateway != null
+        ? IOWebSocketChannel(sshGateway.webSocket())
+        : _openDashboardChannel(auth!);
     if (_closed || generation != _socketGeneration) {
       await _teardownTransport(
         channel,
@@ -2636,7 +2730,7 @@ class TuiGatewayClient
       // as a lost link (no backoff, no own redial in between).
       final retryTicket =
           !ticketRetried &&
-          auth.queryName == 'ticket' &&
+          auth?.queryName == 'ticket' &&
           _isRefusedUpgrade(error);
       if (generation == _socketGeneration && identical(_channel, channel)) {
         _subscription = null;
@@ -2729,9 +2823,7 @@ class TuiGatewayClient
     // this socket waits behind it, small or not, so a notification of the
     // same session cannot overtake the response it follows. The frame itself
     // already proves the socket alive, whatever it decodes to.
-    _lastInboundAt = _now();
-    _lastFrameAt = _lastInboundAt;
-    _heartbeatAwaitingReply = false;
+    _noteInboundLiveness();
     final replayCapable = _connectionReplayCapable;
     _inboundDeferred += 1;
     _inboundTail = _inboundTail.then((_) async {
@@ -2792,9 +2884,7 @@ class TuiGatewayClient
     try {
       final parsed = decode();
       if (parsed == null) return;
-      _lastInboundAt = _now();
-      _lastFrameAt = _lastInboundAt;
-      _heartbeatAwaitingReply = false;
+      _noteInboundLiveness();
       if (parsed is JsonRpcNotificationFrame) return;
       if (parsed is JsonRpcServerRequestFrame) {
         _deliverServerRequest(parsed, generation, channel);
@@ -2938,6 +3028,7 @@ class TuiGatewayClient
     int generation,
     WebSocketChannel channel, {
     bool replayed = false,
+    String? submissionId,
   }) {
     _observeWatchdogEvent(sessionEvent, _now());
     if (_events.isClosed) return;
@@ -2950,6 +3041,7 @@ class TuiGatewayClient
           transportGeneration: generation,
           producerChannel: channel,
           payload: sessionEvent.payload,
+          submissionId: submissionId,
           replayed: replayed,
         ),
       ),
@@ -3385,6 +3477,13 @@ class TuiGatewayClient
                   replayed: true,
                 );
               }
+              // M4: the skipped window is read back from history by its
+              // owner; the live stream above is not held for it.
+              if (decision.skippedWindow &&
+                  generation == _socketGeneration &&
+                  !_replayHistoryGaps.isClosed) {
+                _replayHistoryGaps.add(entry.key);
+              }
             }
           } catch (_) {
             _replayCoordinator.abandonTransaction(entry.key);
@@ -3603,15 +3702,28 @@ class TuiGatewayClient
     final now = _now();
     final previousTick = _lastHeartbeatTickAt;
     _lastHeartbeatTickAt = now;
-    // Android suspende el isolate al dejar la app en segundo plano. Al
-    // volver, un Timer periódico vencido puede ejecutarse antes de entregar
-    // los frames que el socket dejó en cola. Ese salto no demuestra una
-    // conexión muerta: concede una sonda completa antes de invalidarla.
-    if (previousTick != null &&
-        now.difference(previousTick) >= _heartbeatDeadline) {
+    // Detect isolate suspension/Doze stalls when tick drift exceeds 1.5x the
+    // heartbeat interval, granting a single latched grace probe instead of
+    // cutting healthy sockets after 23-44 s pauses or resetting infinitely on
+    // repeated >=45 s stalls (CHAT-05, Desktop json-rpc-channel.ts parity).
+    final stallThreshold = Duration(
+      microseconds: (_heartbeatInterval.inMicroseconds * 3) ~/ 2,
+    );
+    final stalled =
+        previousTick != null && now.difference(previousTick) > stallThreshold;
+    if (stalled && !_heartbeatGraceProbeSent) {
+      _heartbeatGraceProbeSent = true;
       _lastInboundAt = now;
     }
-    if (now.difference(_lastInboundAt) >= _heartbeatDeadline) {
+    final unansweredPing =
+        _pendingHeartbeatPings > 0 &&
+        _lastHeartbeatPingAt != null &&
+        !_lastHeartbeatPingAt!.isBefore(_lastInboundAt);
+    final deadlineExceeded =
+        now.difference(_lastInboundAt) >= _heartbeatDeadline && unansweredPing;
+    final tooManyPendingPings =
+        _pendingHeartbeatPings >= _maxPendingHeartbeatPings;
+    if (deadlineExceeded || tooManyPendingPings) {
       _handleSocketError(
         generation,
         channel,
@@ -3633,6 +3745,8 @@ class TuiGatewayClient
         }),
       );
       _heartbeatAwaitingReply = true;
+      _lastHeartbeatPingAt = now;
+      _pendingHeartbeatPings += 1;
       // Desktop parity: the heartbeat only pings; any inbound frame is
       // liveness (apps/shared/src/json-rpc-channel.ts:170-177,
       // json-rpc-gateway.ts:204-207). A silent live turn on a healthy socket
@@ -3975,10 +4089,24 @@ class TuiGatewayClient
         }.contains(status);
   }
 
+  void _noteInboundLiveness() {
+    final now = _now();
+    _lastInboundAt = now;
+    _lastFrameAt = now;
+    _heartbeatAwaitingReply = false;
+    _heartbeatGraceProbeSent = false;
+    _pendingHeartbeatPings = 0;
+    _lastHeartbeatPingAt = null;
+  }
+
   void _stopHeartbeat() {
     _heartbeatTimer?.cancel();
     _heartbeatTimer = null;
     _lastHeartbeatTickAt = null;
+    _lastHeartbeatPingAt = null;
+    _heartbeatGraceProbeSent = false;
+    _pendingHeartbeatPings = 0;
+    _heartbeatAwaitingReply = false;
   }
 
   void _failPending(Object error, [StackTrace? stackTrace]) {
@@ -4042,6 +4170,10 @@ class TuiGatewayClient
     Future<T> Function() operation,
   ) => runZoned(operation, zoneValues: {_compressionAuthorization: allowed});
 
+  bool get _sessionMutationAuthorized =>
+      (Zone.current[_compressionAuthorization] as bool Function()?)?.call() ??
+      true;
+
   Future<Map<String, dynamic>> _requestExclusiveSessionMutation(
     String method,
     Map<String, dynamic> params, {
@@ -4055,9 +4187,7 @@ class TuiGatewayClient
       if (proof.generation != _socketGeneration ||
           !identical(_channel, proof.channel) ||
           !_connected ||
-          (Zone.current[_compressionAuthorization] as bool Function()?)
-                  ?.call() ==
-              false) {
+          !_sessionMutationAuthorized) {
         throw _exclusiveSubmitCapabilityRace;
       }
     } catch (error) {
@@ -4376,6 +4506,108 @@ class TuiGatewayClient
     return ledger != null && ledger.isReady && ledger.trackedAdmission != null;
   }
 
+  @override
+  List<CanonicalLostTurn> lostTurnsFor(String sessionId) {
+    if (!_sessionAuthority.isCanonical) return const <CanonicalLostTurn>[];
+    final ledger = _canonicalLedgers[sessionId.trim()];
+    // Only a proven, current cut: a card whose Discard cannot work is never
+    // shown.
+    if (ledger == null || !ledger.isReady) return const <CanonicalLostTurn>[];
+    return List<CanonicalLostTurn>.unmodifiable(ledger.lostTurns.values);
+  }
+
+  @override
+  Future<void> discardLostTurn(String sessionId, String admissionId) async {
+    const method = 'prompt.resolve_unknown';
+    if (_connection.readOnly) {
+      throw const TuiGatewayRpcError(
+        method,
+        'Lost turns cannot be discarded in read-only mode',
+        code: 403,
+      );
+    }
+    final id = sessionId.trim();
+    final ledger = _canonicalLedgers[id];
+    final lost = ledger != null && ledger.isReady
+        ? ledger.lostTurns[admissionId]
+        : null;
+    if (!_sessionAuthority.isCanonical || ledger == null || lost == null) {
+      // Desktop refuses the same way (`canonical-protocol.ts:428-433`).
+      throw const TuiGatewayRpcError(
+        method,
+        'Admission is not an unknown lost turn; reopen the session before '
+        'acknowledging',
+      );
+    }
+    final generation = _socketGeneration;
+    final channel = _channel;
+    final Map<String, dynamic> result;
+    try {
+      result = await _requestConnected(method, {
+        'session_id': id,
+        'admission_id': admissionId,
+        // The lost row's own generation; the live one may be newer.
+        'execution_generation': lost.executionGeneration,
+        if (ledger.profile.isNotEmpty) 'profile': ledger.profile,
+      });
+    } on TuiGatewayRpcError catch (error) {
+      if (error.reason == 'stale_generation' &&
+          generation == _socketGeneration &&
+          identical(_canonicalLedgers[id], ledger)) {
+        // The row moved after it was read: re-read it from a fresh snapshot
+        // (the card follows), never guess a generation. No automatic retry:
+        // the person acts again on what the authority lists now.
+        reattachCanonicalForOwner(id);
+      }
+      rethrow;
+    }
+    final ref = result['ref'];
+    if (ref is! Map ||
+        ref['session_id'] != id ||
+        result['admission_id'] != admissionId) {
+      throw const TuiGatewayRpcError(
+        method,
+        'Canonical admission receipt destination mismatch',
+        origin: CompressionFailureOrigin.malformed,
+      );
+    }
+    if (generation == _socketGeneration &&
+        identical(_canonicalLedgers[id], ledger)) {
+      ledger.forgetLostTurn(admissionId);
+      _announceLostTurns(ledger, generation, channel);
+    }
+  }
+
+  /// M2: the authority lists a pending admission submitted under [inputId]
+  /// (`submission_id`) in the last proven cut of [sessionId].
+  bool canonicalAdmissionListed(String sessionId, String inputId) {
+    if (!_sessionAuthority.isCanonical || inputId.isEmpty) return false;
+    final ledger = _canonicalLedgers[sessionId.trim()];
+    return ledger != null &&
+        ledger.isReady &&
+        ledger.pendingInputIds.contains(inputId);
+  }
+
+  /// Event the chat hears when the lost turns of a session changed.
+  static const String lostTurnsChangedEvent = 'canonical.lost_turns';
+
+  void _announceLostTurns(
+    CanonicalSessionLedger ledger,
+    int generation,
+    Object? channel,
+  ) {
+    if (!ledger.takeLostTurnsChanged() || _events.isClosed) return;
+    _events.add(
+      TuiGatewayEvent(
+        type: lostTurnsChangedEvent,
+        sessionId: ledger.sessionId,
+        transportGeneration: generation,
+        producerChannel: channel,
+        payload: const <String, dynamic>{},
+      ),
+    );
+  }
+
   /// The owner gave a deferred snapshot up without adopting it.
   void releaseCanonicalAdoption(DesktopSessionSnapshot snapshot) {
     final token = _adoptionTokens[snapshot];
@@ -4475,6 +4707,7 @@ class TuiGatewayClient
     );
     _dispatchHeldCanonicalFrames(held, generation, channel!);
     if (deferDispatch) _adoptionTokens[typed] = ledger.adoptionToken;
+    _announceLostTurns(ledger, generation, channel);
     return typed;
   }
 
@@ -4515,7 +4748,9 @@ class TuiGatewayClient
   ) {
     final ledger = _canonicalLedgers[event.sessionId];
     if (ledger == null) return; // never attached on this connection
-    switch (ledger.judge(event)) {
+    final disposition = ledger.judge(event);
+    _announceLostTurns(ledger, generation, channel);
+    switch (disposition) {
       case CanonicalFrameDisposition.dispatch:
         _dispatchCanonicalEvent(event, generation, channel);
       case CanonicalFrameDisposition.drop:
@@ -4636,7 +4871,12 @@ class TuiGatewayClient
       );
       return;
     }
-    _dispatchSessionEvent(event, generation, channel);
+    final admission =
+        event.envelope.admissionId ?? event.payload['admission_id'];
+    final submission =
+        replySubmissionId(event.payload['persisted_turn']) ??
+        _canonicalLedgers[event.sessionId]?.submissionFor(admission);
+    _dispatchSessionEvent(event, generation, channel, submissionId: submission);
   }
 
   /// The ledger could not prove contiguity/ownership: the owning chat is told
@@ -4676,31 +4916,74 @@ class TuiGatewayClient
         throw _canonicalUnsupported(method, 'submit option "$key"');
       }
     }
-    final ledger = _readyCanonicalLedger(method, session);
+    final noted = _readyCanonicalLedger(method, session);
+    // The images staged for this message are the ones staged when it was
+    // sent, not any staged for the next one during the write below.
     final stagedImages = <Map<String, String>>[
-      if (params['attachments'] == null)
+      if (params['attachments'] == null && params['display_kind'] != 'hidden')
         ...?_canonicalStagedImages[session.trim()],
     ];
     final submission = params['client_turn_id'] is String
         ? params['client_turn_id'] as String
         : _newCanonicalSubmissionId();
     final queued = params['queued'] == true;
-    final generation = _socketGeneration;
-    final result = await _requestConnected(
-      method,
-      CanonicalWire.submit(
-        sessionId: session,
-        text: text,
-        submissionId: submission,
-        profile: ledger.profile,
-        queued: queued,
-        extra: {
-          ...params,
-          if (stagedImages.isNotEmpty) 'attachments': stagedImages,
-        },
-      ),
-      timeout: promptSubmitRpcTimeout,
+    await PhoneSubmissions.remember(
+      PhoneSubmissions.key(_connection.id, noted.profile, session, submission),
     );
+    // Nothing has been sent yet: a socket that changed during the receipt's
+    // write is read again as a send a moment later would read it (a session
+    // not hydrated yet refuses as such), never reported as a failed send.
+    // Generation and ledger are those of the socket the request goes out
+    // on, so its receipt is noted below.
+    final generation = _socketGeneration;
+    final ledger = _readyCanonicalLedger(method, session);
+    if (ledger.profile != noted.profile ||
+        (params['display_kind'] == 'hidden' && !_sessionMutationAuthorized)) {
+      throw const TuiGatewayRpcError(
+        method,
+        'Session changed before submission',
+      );
+    }
+    final Map<String, dynamic> result;
+    try {
+      result = await _requestConnected(
+        method,
+        CanonicalWire.submit(
+          sessionId: session,
+          text: text,
+          submissionId: submission,
+          profile: ledger.profile,
+          queued: queued,
+          extra: {
+            ...params,
+            if (stagedImages.isNotEmpty) 'attachments': stagedImages,
+          },
+        ),
+        timeout: promptSubmitRpcTimeout,
+      );
+    } on TuiGatewayRpcError catch (error) {
+      // M2: the same submission id with another payload is an admission the
+      // authority already holds (`admission_conflict`,
+      // `_admission_store.py:80-84`): settled as the dedupe it is, never a
+      // second turn (Desktop submit.ts:1160-1164). Only with `field:
+      // request_id` (`vocabulary.ADMITTED_REQUEST_CONFLICT`); any other
+      // conflict (route, binding, lineage) proves nothing and stays an error
+      // (Desktop `use-prompt-actions/utils.ts:308-315`).
+      if (error.reason != 'admission_conflict' ||
+          error.data['field'] != 'request_id' ||
+          params['client_turn_id'] is! String) {
+        rethrow;
+      }
+      return <String, dynamic>{
+        'accepted': true,
+        'client_turn_id': submission,
+        // The admission id is not returned with a conflict; the submission id
+        // names the same admission.
+        'server_turn_id': submission,
+        'state': 'terminal',
+        'duplicate': true,
+      };
+    }
     if (result['voice_stopped'] == true) {
       throw _canonicalUnsupported(method, 'voice stop is not a turn');
     }
@@ -4716,7 +4999,8 @@ class TuiGatewayClient
     }
     if (generation == _socketGeneration &&
         identical(_canonicalLedgers[session], ledger)) {
-      ledger.noteReceipt(receipt, queued: queued);
+      ledger.noteReceipt(receipt, queued: queued, submissionId: submission);
+      _announceLostTurns(ledger, generation, _channel);
     }
     if (stagedImages.isNotEmpty && receipt.status != 'unknown') {
       // Admitted: the authority holds the references now. An `unknown` receipt
@@ -4932,6 +5216,10 @@ class TuiGatewayClient
     Duration timeout = const Duration(seconds: 120),
     bool redactRemoteError = false,
   }) {
+    if (_connection.sshGateway &&
+        (method.startsWith('plugins.') || method.startsWith('voice.'))) {
+      throw const SshGatewayException(SshGatewayFailure.unsupportedFeature);
+    }
     final channel = _channel;
     final generation = _socketGeneration;
     if (!_connected || channel == null || _closed) {
@@ -5007,7 +5295,7 @@ class TuiGatewayClient
           e is TuiGatewayRpcError &&
           e.failureKind == TuiGatewayRpcFailureKind.timeout,
     );
-    return completer.future;
+    return ScreenReadTiming.wrap(ScreenReadTiming.rpc(method), completer.future);
   }
 
   _SessionRosterSocketLease _captureSessionRosterLease(String method) {
@@ -5269,16 +5557,11 @@ class TuiGatewayClient
     try {
       for (var pageNumber = 0; pageNumber < _maxGroupListPages; pageNumber++) {
         final requestedOffset = nextOffset;
-        final result = await _requestGroupOnLease(
-          proof.lease,
-          'groups.list',
-          {
-            'limit': limit,
-            'offset': requestedOffset,
-            'include_disbanded': false,
-          },
-          timeout: listReadTimeout,
-        );
+        final result = await _requestGroupOnLease(proof.lease, 'groups.list', {
+          'limit': limit,
+          'offset': requestedOffset,
+          'include_disbanded': false,
+        }, timeout: listReadTimeout);
         final page = HostedGroupListPage.fromJson(result);
         for (final room in page.rooms) {
           if (!roomIds.add(room.roomId)) {
@@ -5553,10 +5836,9 @@ class TuiGatewayClient
           acknowledged.actor.id != 'desktop' ||
           acknowledged.publicText != text ||
           acknowledged.threadId != thread ||
-          !_sameIds(
-            [for (final file in acknowledged.attachments) file.attachmentId],
-            sentFiles,
-          )) {
+          !_sameIds([
+            for (final file in acknowledged.attachments) file.attachmentId,
+          ], sentFiles)) {
         throw const FormatException('event acknowledgement tuple mismatch');
       }
     } on FormatException {
@@ -5794,6 +6076,133 @@ class TuiGatewayClient
     return _groupStateOnLease(room, lease: proof.lease);
   }
 
+  /// `groups.state` with everything Console reads from it: the room, the
+  /// driver evidence, the team settings (`context`, 0.23+) and
+  /// `change_events`. Absent or malformed `context` reads as null.
+  Future<HostedGroupStateRead> groupStateDetailed(
+    String roomId, {
+    int? generation,
+  }) async {
+    final proof = await _requireGroupMethod(
+      GroupMethod.state,
+      generation: generation,
+    );
+    return _groupStateReadOnLease(roomId, lease: proof.lease);
+  }
+
+  Future<HostedGroupStateRead> _groupStateReadOnLease(
+    String roomId, {
+    required _GroupSocketLease lease,
+  }) async {
+    final result = await _groupStateResultOnLease(roomId, lease: lease);
+    return HostedGroupStateRead(
+      room: _parseGroupState(roomId, result),
+      driverStatus: RoomDriverStatus.tryParse(result['driver_status']),
+      context: RoomContext.tryParse(result['context']),
+      changeEvents: result['change_events'] == true,
+    );
+  }
+
+  /// `groups.context`: the room's purpose, shared notes and, when given,
+  /// its routing and lead (ccode `client.ts::roomContext`, Desktop
+  /// `canonical-group-room-settings.tsx`). [eventId] is the caller's and
+  /// must stay the same when the same save is retried: Hermes answers that
+  /// first write again (`hosted_room_context.py::set_room_context`).
+  /// Purpose and notes are always sent ("" clears them); a null [routing]
+  /// keeps the room's current routing and lead on the server.
+  ///
+  /// The answer is the `groups.state` read on the same lease after the
+  /// write, never the mutation's own echo.
+  Future<HostedGroupStateRead> setGroupContext({
+    required String roomId,
+    required String eventId,
+    required String purpose,
+    required String notes,
+    required int generation,
+    RoomRouting? routing,
+    String? leadMemberId,
+  }) async {
+    final proof = await _requireGroupMethod(
+      GroupMethod.context,
+      generation: generation,
+    );
+    _requireReadbackMethod(proof, GroupMethod.state);
+    final room = _groupIdentifier(roomId, 'room id');
+    final event = _groupIdentifier(eventId, 'event id');
+    // The server's own size limits, so nothing it would refuse is sent. The
+    // lead's membership and `routing_modes` are the screen's checks
+    // ([roomContextProblem] with the state it shows).
+    if (roomContextProblem(purpose: purpose, notes: notes) != null) {
+      throw const FormatException('invalid room settings');
+    }
+    final lead = routing == RoomRouting.lead
+        ? _groupIdentifier(leadMemberId ?? '', 'lead member id')
+        : null;
+    await _requestGroupOnLease(proof.lease, 'groups.context', {
+      'room_id': room,
+      'event_id': event,
+      'purpose': purpose,
+      'notes': notes,
+      if (routing != null) 'routing': routing.wire,
+      'lead_member_id': ?lead,
+    });
+    return _groupStateReadOnLease(room, lease: proof.lease);
+  }
+
+  /// `groups.continue`: one more budget for the discussion paused at its cap
+  /// that [discussionEventId] opened (ccode `client.ts::roomContinue`,
+  /// Desktop `canonical-group-routed.tsx`). Hermes refuses a discussion that
+  /// is no longer paused or used every Continue; the room is read back on
+  /// the same lease.
+  Future<HostedGroupStateRead> continueGroupDiscussion({
+    required String roomId,
+    required String discussionEventId,
+    required int generation,
+  }) async {
+    final proof = await _requireGroupMethod(
+      GroupMethod.continueDiscussion,
+      generation: generation,
+    );
+    _requireReadbackMethod(proof, GroupMethod.state);
+    final room = _groupIdentifier(roomId, 'room id');
+    await _requestGroupOnLease(proof.lease, 'groups.continue', {
+      'room_id': room,
+      'discussion_event_id': _groupIdentifier(
+        discussionEventId,
+        'discussion event id',
+      ),
+    });
+    return _groupStateReadOnLease(room, lease: proof.lease);
+  }
+
+  /// `groups.discard`: drop the exact indeterminate attempt the gateway
+  /// listed ([RoomDiscardAction]: member, task, execution generation), after
+  /// the user confirmed it (Desktop `canonical-group-details.tsx`). Only a
+  /// gateway that lists the method in `groups.capabilities` is asked; the
+  /// room is read back on the same lease.
+  Future<HostedGroupStateRead> discardGroupTask({
+    required String roomId,
+    required RoomDiscardAction attempt,
+    required int generation,
+  }) async {
+    final proof = await _requireGroupMethod(
+      GroupMethod.discard,
+      generation: generation,
+    );
+    _requireReadbackMethod(proof, GroupMethod.state);
+    final room = _groupIdentifier(roomId, 'room id');
+    if (attempt.executionGeneration < 0) {
+      throw const FormatException('invalid execution generation');
+    }
+    await _requestGroupOnLease(proof.lease, 'groups.discard', {
+      'room_id': room,
+      'member_id': _groupIdentifier(attempt.memberId, 'member id'),
+      'task_id': _groupIdentifier(attempt.taskId, 'task id'),
+      'execution_generation': attempt.executionGeneration,
+    });
+    return _groupStateReadOnLease(room, lease: proof.lease);
+  }
+
   /// Desktop's Bot Chat registry lookup: `session.list {title: "Bot Chat",
   /// include_hidden: true, profile}`. Window-free and resolved server-side to
   /// the compression tip (`resolved_id`). Returns `null` when no row exists.
@@ -5821,6 +6230,50 @@ class TuiGatewayClient
       if (summary != null && summary.title == botChatTitle) return summary;
     }
     return null;
+  }
+
+  /// Desktop's roster-pointer probe (`canonical-chat.ts`
+  /// findExistingCanonicalChat): `session.info {session_id}`, read for its
+  /// `title` and `archived`. A definitive «gone» (reason `not_found`, 4001 or
+  /// «session not found») is [BotChatProbeMissing]; -32601 is
+  /// [BotChatProbeUnsupported]; anything else propagates (fail closed).
+  @override
+  Future<BotChatProbe> probeBotChat(String sessionId) async {
+    final id = sessionId.trim();
+    if (id.isEmpty || id.length > 512 || id.startsWith('mob-')) {
+      throw const BotChatProbeMissing();
+    }
+    await _connectForRequest('gateway.connect');
+    final Map<String, dynamic> info;
+    try {
+      info = await _request('session.info', {'session_id': id});
+    } on TuiGatewayRpcError catch (error) {
+      if (error.code == -32601) throw const BotChatProbeUnsupported();
+      final message = error.message.trim();
+      if (error.reason == 'not_found' ||
+          error.code == 4001 ||
+          RegExp(
+            r'^(?:4001\s*[:,-]?\s*)?(?:not_found|session not found)[.!]?$',
+            caseSensitive: false,
+          ).hasMatch(message)) {
+        throw const BotChatProbeMissing();
+      }
+      rethrow;
+    }
+    final title = info['title'];
+    return BotChatProbe(
+      title: title is String ? title : null,
+      archived: info['archived'] == true,
+    );
+  }
+
+  @override
+  Future<bool> botNeedsModel(String profile) async {
+    await _connectForRequest('gateway.connect');
+    final result = await _request('setup.runtime_check', {
+      'profile': profile.trim(),
+    });
+    return result['ok'] == false;
   }
 
   /// `bot_delivery.list {profile}` (Hermes `tui_gateway/methods_bot_relay.py`):
@@ -7333,11 +7786,13 @@ class TuiGatewayClient
             requestedModel.toLowerCase() != 'hermes-agent'
         ? requestedModel
         : null;
+    // A2UI prototype: the hidden instruction row, legacy create only.
+    final seeded = withA2uiSeed(seedMessages);
     final result = await _requestExclusiveSessionMutation('session.create', {
       'source': 'desktop',
       if (profile.trim().isNotEmpty) 'profile': profile.trim(),
       'model': ?explicitModel,
-      if (seedMessages.isNotEmpty) 'messages': seedMessages,
+      if (seeded.isNotEmpty) 'messages': seeded,
     });
     return _parseSessionBinding(
       result,
@@ -7380,6 +7835,9 @@ class TuiGatewayClient
             !workspace.codeUnits.any((unit) => unit < 0x20 || unit == 0x7f)
         ? workspace
         : null;
+    // A2UI prototype: the hidden instruction row, legacy create only; built
+    // once so every retry below sends the same rows.
+    final seeded = withA2uiSeed(seedMessages);
     Map<String, dynamic> params({required bool followProfile}) => {
       'source': 'desktop',
       if (profile.trim().isNotEmpty) 'profile': profile.trim(),
@@ -7398,23 +7856,39 @@ class TuiGatewayClient
         'reasoning_effort': effort.wire,
       if (config.fastMode case final mode?) 'fast': mode.enabled,
       'close_on_disconnect': false,
-      if (seedMessages.isNotEmpty) 'messages': seedMessages,
+      if (seeded.isNotEmpty) 'messages': seeded,
     };
 
-    Map<String, dynamic> result;
-    try {
-      result = await _requestExclusiveSessionMutation(
-        'session.create',
-        params(followProfile: config.followProfileConfig),
-      );
-    } on TuiGatewayRpcError catch (error) {
-      // A Gateway from before `follow_profile_config` refuses a parameter it
-      // does not know: the session is created as it was before the flag.
-      if (!config.followProfileConfig || error.code != -32602) rethrow;
-      result = await _requestExclusiveSessionMutation(
-        'session.create',
-        params(followProfile: false),
-      );
+    var followProfile = config.followProfileConfig;
+    var explicitCwd = true;
+    Map<String, dynamic>? result;
+    while (result == null) {
+      final request = params(followProfile: followProfile);
+      if (!explicitCwd) request.remove('cwd_explicit');
+      try {
+        result = await _requestExclusiveSessionMutation(
+          'session.create',
+          request,
+        );
+      } on TuiGatewayRpcError catch (error) {
+        // A Gateway from before `follow_profile_config` refuses a parameter it
+        // does not know: the session is created as it was before the flag.
+        if (followProfile && error.code == -32602) {
+          followProfile = false;
+          continue;
+        }
+        // Desktop's `DROPPABLE_CREATE_FIELDS`: a Hermes before `cwd_explicit`
+        // refuses it at admission (nothing was created) and always honoured
+        // the client's `cwd`.
+        if (request.containsKey('cwd_explicit') &&
+            error.message.contains(
+              'invalid params for session.create: cwd_explicit:',
+            )) {
+          explicitCwd = false;
+          continue;
+        }
+        rethrow;
+      }
     }
     return _parseSessionBinding(
       result,
@@ -9069,8 +9543,10 @@ class TuiGatewayClient
   }
 
   @override
-  HermesPinnedProjects pinProjectProfile(String profile) =>
-      _PinnedProjects(this, _validatedControlValue(profile.trim(), maxLength: 128));
+  HermesPinnedProjects pinProjectProfile(String profile) => _PinnedProjects(
+    this,
+    _validatedControlValue(profile.trim(), maxLength: 128),
+  );
 
   /// [params] for a `projects.*` call, scoped to [profile], or else to the
   /// profile of the [pinProjectProfile] view the call runs under (a value of
@@ -9087,6 +9563,33 @@ class TuiGatewayClient
         : Zone.current[_pinnedProjectProfileKey] as String?;
     return {...params, 'profile': ?owner};
   }
+
+  @override
+  Future<SessionFolderInfo> projectFolderInfo(
+    String cwd, {
+    String? profile,
+  }) async {
+    final owner = profile?.trim() ?? '';
+    final result = await _controlRequest('config.get', {
+      'key': 'project',
+      'cwd': _validatedControlValue(cwd, maxLength: 4096),
+      if (owner.isNotEmpty)
+        'profile': _validatedControlValue(owner, maxLength: 128),
+    }, timeout: listReadTimeout);
+    final resolved = result['cwd'];
+    final branch = result['branch'];
+    if (resolved is! String || resolved.trim().isEmpty) {
+      return _invalidControlResponse();
+    }
+    return SessionFolderInfo(
+      cwd: resolved.trim(),
+      branch: branch is String ? branch.trim() : '',
+    );
+  }
+
+  @override
+  HermesPinnedProjectFiles workspaceFiles(String profile) =>
+      pinProjectFiles(profile: profile);
 
   /// `projects.tree`. [profile] overrides the pinned profile for one read
   /// (a session's own profile when moving it to a project).
@@ -9131,18 +9634,94 @@ class TuiGatewayClient
     }
   }
 
+  /// `session.cwd.set` on the legacy wire; `session.mutate
+  /// operation=workspace` on the canonical one ([_mutateCanonicalWorkspace]).
+  /// Its -32601 says only that this method is missing: it hides the chat's
+  /// folder picker but never marks the projects center unsupported, which
+  /// would stop `projects.tree` until the next reconnection (review 3 F1-6).
   @override
   Future<void> setSessionWorkingDirectory(
     String runtimeSessionId,
     String path,
   ) async {
     _requireWritableControlConnection();
+    final session = _validatedControlValue(runtimeSessionId, maxLength: 512);
+    final cwd = _validatedControlValue(path, maxLength: 4096);
+    if (await _canonicalNow()) {
+      await _mutateCanonicalWorkspace(session, cwd);
+      return;
+    }
     final result = await _controlRequest('session.cwd.set', {
-      'session_id': _validatedControlValue(runtimeSessionId, maxLength: 512),
-      'cwd': _validatedControlValue(path, maxLength: 4096),
-    }, capability: DesktopGatewayCapability.projectsCenter);
-    if (result['cwd'] is! String) {
-      _invalidControlResponse(DesktopGatewayCapability.projectsCenter);
+      'session_id': session,
+      'cwd': cwd,
+    });
+    if (result['cwd'] is! String) _invalidControlResponse();
+  }
+
+  /// Review 3 F1-6: the canonical authority refuses `session.cwd.set` and
+  /// `session.workspace.move` (-32601, `tui_gateway/ws_legacy_fallback.py`);
+  /// both are its revision- and generation-fenced `session.mutate
+  /// operation=workspace`, as Desktop translates them
+  /// (`apps/desktop/src/api/canonical-protocol.ts:228-246`). The fences come
+  /// from the session's proven ledger; without one (the chat is not attached
+  /// here) nothing is sent. A refusal names the current fences, which are
+  /// adopted for the next attempt; nothing is retried on its own. A retry
+  /// after a lost reply carries a new request id at the old revision, so the
+  /// authority refuses it (`revision_conflict`) instead of moving twice.
+  Future<void> _mutateCanonicalWorkspace(
+    String sessionId,
+    String cwd, {
+    String? profile,
+  }) async {
+    const method = 'session.mutate';
+    final ledger = _canonicalLedgers[sessionId];
+    if (ledger == null || !ledger.isReady) {
+      throw const DesktopControlFailure(DesktopControlFailureKind.unavailable);
+    }
+    final owner = ledger.profile.isNotEmpty
+        ? ledger.profile
+        : (profile?.trim() ?? '');
+    bool current() => identical(_canonicalLedgers[sessionId], ledger);
+    final Map<String, dynamic> result;
+    try {
+      result = await _requestConnected(method, {
+        'session_id': sessionId,
+        'request_id': _newCanonicalSubmissionId(),
+        'expected_revision': ledger.revision,
+        'expected_generation': ledger.currentGeneration,
+        'operation': 'workspace',
+        'payload': {'cwd': cwd},
+        if (owner.isNotEmpty) 'profile': owner,
+      }, timeout: const Duration(minutes: 3));
+    } on TuiGatewayRpcError catch (error) {
+      final revision = error.data['revision'];
+      final generation = error.data['execution_generation'];
+      if (current()) {
+        // Never backwards: an older refusal may arrive after a newer commit.
+        if (revision is int && revision > ledger.revision) {
+          ledger.revision = revision;
+        }
+        if (generation is int && generation > ledger.maxGeneration) {
+          ledger.maxGeneration = generation;
+        }
+      }
+      if (error.reason == 'session_busy') {
+        throw const DesktopControlFailure(
+          DesktopControlFailureKind.rejected,
+          code: 4009,
+        );
+      }
+      throw _controlFailureFor(error);
+    } on StateError {
+      throw const DesktopControlFailure(DesktopControlFailureKind.unavailable);
+    }
+    if (result['session_id'] != sessionId ||
+        result['operation'] != 'workspace') {
+      _invalidControlResponse();
+    }
+    final revision = result['revision'];
+    if (revision is int && current() && revision > ledger.revision) {
+      ledger.revision = revision;
     }
   }
 
@@ -9372,6 +9951,7 @@ class TuiGatewayClient
   /// server (git probes on an arbitrary mount), so it waits generously, and a
   /// dropped socket fails it without a retry. Failures are sanitized:
   /// 4007 unavailable, -32601 unsupported, 4016/4017/5007 rejected.
+  @override
   Future<SessionWorkspaceMoveResult> moveSessionWorkspace({
     required String sessionKey,
     required String cwd,
@@ -9381,6 +9961,11 @@ class TuiGatewayClient
     final key = _validatedControlValue(sessionKey, maxLength: 512);
     final folder = _validatedControlValue(cwd, maxLength: 4096);
     final owner = profile?.trim() ?? '';
+    if (await _canonicalNow()) {
+      // The committed receipt names no folder: the picked one is the move.
+      await _mutateCanonicalWorkspace(key, folder, profile: owner);
+      return SessionWorkspaceMoveResult(cwd: folder);
+    }
     final result = await _controlRequest('session.workspace.move', {
       'session_key': key,
       'cwd': folder,
@@ -9630,13 +10215,33 @@ class TuiGatewayClient
   @override
   bool get gitWritesAllowed => !_connection.readOnly;
 
+  /// «Reintentar» after a 404: the Git routes are asked again now, not
+  /// once the capability cache expires.
+  @override
+  void retryGitRoutes() {
+    for (final capability in const [
+      DesktopGatewayCapability.gitReview,
+      DesktopGatewayCapability.gitLastTurn,
+    ]) {
+      _capabilityCache.mark(capability, DesktopGatewayCapabilityState.unknown);
+    }
+  }
+
   @override
   bool get gitReviewKnownUnsupported =>
       !_capabilityCache.canAttempt(DesktopGatewayCapability.gitReview);
 
+  @override
+  bool get gitLastTurnKnownUnsupported =>
+      !_capabilityCache.canAttempt(DesktopGatewayCapability.gitLastTurn);
+
   /// A refused git action (400) keeps only its classified reason
   /// ([GitActionFailure]); everything else maps like the other git routes.
-  Future<T> _gitReviewRequest<T>(Future<T> Function() request) async {
+  /// A 404 marks [capability] unsupported: the whole panel by default.
+  Future<T> _gitReviewRequest<T>(
+    Future<T> Function() request, {
+    DesktopGatewayCapability capability = DesktopGatewayCapability.gitReview,
+  }) async {
     GitActionProblem? problem;
     try {
       return await _projectGitRequest(() async {
@@ -9648,7 +10253,7 @@ class TuiGatewayClient
           }
           rethrow;
         }
-      }, capability: DesktopGatewayCapability.gitReview);
+      }, capability: capability);
     } on DesktopControlFailure catch (failure) {
       final reason = problem;
       if (reason != null &&
@@ -9699,6 +10304,70 @@ class TuiGatewayClient
         '&file=${Uri.encodeQueryComponent(path)}'
         '&scope=${Uri.encodeQueryComponent(scope.wire)}'
         '&staged=${file.staged}';
+    return _gitDiffRead(endpoint);
+  }
+
+  @override
+  Future<String?> gitRevParse(String repoPath, {String? ref}) {
+    final named = ref?.trim() ?? '';
+    var endpoint = _gitQuery('review/rev-parse', repoPath);
+    if (named.isNotEmpty) {
+      final value = _validatedControlValue(named, maxLength: 255);
+      endpoint = '$endpoint&ref=${Uri.encodeQueryComponent(value)}';
+    }
+    // Its own capability: it is asked at the start of every turn, and a 404
+    // here (a server without the route) must not turn the Git panel off
+    // (review 3 F2-1).
+    return _gitReviewRequest(() async {
+      final result = await _dashboard.apiGetWithin(
+        endpoint,
+        timeout: gitRouteTimeout,
+      );
+      final sha = result['sha'];
+      // Anything but a sha (null: not a repository, or no such ref) is no
+      // base: the last-turn scope then shows nothing, as Desktop does.
+      return sha is String && isGitCommitSha(sha.trim()) ? sha.trim() : null;
+    }, capability: DesktopGatewayCapability.gitLastTurn);
+  }
+
+  String _gitBase(String base) {
+    final sha = base.trim();
+    if (!isGitCommitSha(sha)) {
+      throw const DesktopControlFailure(DesktopControlFailureKind.rejected);
+    }
+    return sha;
+  }
+
+  @override
+  Future<GitReviewList> gitReviewListSince(String repoPath, String base) {
+    final endpoint =
+        '${_gitQuery('review/list', repoPath)}'
+        '&scope=${GitReviewScope.lastTurn.wire}'
+        '&base=${_gitBase(base)}';
+    return _gitReviewRequest(
+      () async => GitReviewList.fromJson(
+        await _dashboard.apiGetWithin(endpoint, timeout: gitRouteTimeout),
+      ),
+    );
+  }
+
+  @override
+  Future<GitReviewDiff> gitReviewDiffSince(
+    String repoPath,
+    GitReviewFile file,
+    String base,
+  ) {
+    final path = _validatedControlValue(file.path, maxLength: 4096);
+    final endpoint =
+        '${_gitQuery('review/diff', repoPath)}'
+        '&file=${Uri.encodeQueryComponent(path)}'
+        '&scope=${GitReviewScope.lastTurn.wire}'
+        '&base=${_gitBase(base)}'
+        '&staged=false';
+    return _gitDiffRead(endpoint);
+  }
+
+  Future<GitReviewDiff> _gitDiffRead(String endpoint) {
     return _gitReviewRequest(() async {
       final Map<String, dynamic> result;
       try {
@@ -10161,6 +10830,72 @@ class TuiGatewayClient
       !_capabilityCache.canAttempt(DesktopGatewayCapability.projectFiles);
 
   @override
+  Future<String?> projectFolderBranch(String folder) async {
+    try {
+      final result = await _dashboardExtensionRequest(() async {
+        try {
+          return await _dashboard.apiGet(_fsQuery('git-root', folder));
+        } on DashboardHttpException catch (error) {
+          // A folder gone (the host's ENOENT, its own detail) is not a
+          // missing route: only that folder has no badge.
+          if (error.statusCode == 404 && _folderGone(error.body)) {
+            return const <String, dynamic>{'root': null};
+          }
+          rethrow;
+        }
+      });
+      final root = result['root'];
+      // A folder inside a repository is not one: only its root is marked.
+      if (root is! String || !serverPathsEqual(root, folder)) return null;
+      return await _badgeBranch(folder);
+    } on DesktopControlFailure catch (failure) {
+      // No git-root route: said, so the picker stops asking.
+      if (failure.kind == DesktopControlFailureKind.unsupported) rethrow;
+      return null;
+    } catch (_) {
+      // The badge is a hint: the picker works the same without it.
+      return null;
+    }
+  }
+
+  /// The host's ENOENT for one folder (`hermes_cli/web_routers/files.py`,
+  /// `"File not found"`). Any other 404 (Hermes' `No such API endpoint`,
+  /// FastAPI's `Not Found`, a proxy's page) is the route missing.
+  static bool _folderGone(String body) {
+    try {
+      final json = jsonDecode(body);
+      return json is Map && json['detail'] == 'File not found';
+    } on FormatException {
+      return false;
+    }
+  }
+
+  /// The branch of a repository root for the picker's badge, read apart
+  /// from [gitRepoStatus]: it never marks the Git panels of the
+  /// connection unsupported. A missing status route throws unsupported,
+  /// so the picker stops the listing (one 404, not one per root); null
+  /// when unreadable otherwise.
+  Future<String?> _badgeBranch(String folder) async {
+    try {
+      final status = GitRepoStatus.tryParse(
+        await _dashboardExtensionRequest(
+          () => _dashboard.apiGetWithin(
+            _gitQuery('status', folder),
+            timeout: gitRouteTimeout,
+          ),
+        ),
+      );
+      if (status == null) return null;
+      return status.branch ?? 'HEAD';
+    } on DesktopControlFailure catch (failure) {
+      if (failure.kind == DesktopControlFailureKind.unsupported) rethrow;
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
   Future<ProjectDirectoryListing> listProjectDirectory(
     String path, {
     String? profile,
@@ -10394,7 +11129,8 @@ class TuiGatewayClient
     String content, {
     String? profile,
     String? sessionId,
-  }) => _writeProjectText(path, content, profile: profile, sessionId: sessionId);
+  }) =>
+      _writeProjectText(path, content, profile: profile, sessionId: sessionId);
 
   Future<void> _writeProjectText(
     String path,
@@ -10414,11 +11150,7 @@ class TuiGatewayClient
       }
       await _dashboard.apiPost(
         endpoint,
-        body: {
-          'path': value,
-          'content': content,
-          'session_id': ?sessionId,
-        },
+        body: {'path': value, 'content': content, 'session_id': ?sessionId},
       );
     });
   }
@@ -10489,6 +11221,9 @@ class TuiGatewayClient
     'goal.resume',
     'goal.clear',
     'goal.unwait',
+    'subgoal.add',
+    'subgoal.remove',
+    'subgoal.clear',
     'loop.pause',
     'loop.resume',
     'loop.stop',
@@ -10514,8 +11249,9 @@ class TuiGatewayClient
   @override
   Future<void> sendSessionControlAction(
     String runtimeSessionId,
-    String action,
-  ) async {
+    String action, {
+    Map<String, Object?>? args,
+  }) async {
     if (!_validSessionControlActions.contains(action)) {
       throw ArgumentError.value(
         action,
@@ -10523,11 +11259,37 @@ class TuiGatewayClient
         'not a supported session control action',
       );
     }
+    final sent = _subgoalArgs(action, args);
     _requireWritableControlConnection();
     await _controlRequest('session.control', {
       'session_id': _validatedControlValue(runtimeSessionId, maxLength: 512),
       'action': action,
+      'args': ?sent,
     }, capability: DesktopGatewayCapability.sessionControl);
+  }
+
+  /// The only arguments the server reads: `subgoal.add` a non-empty `text`
+  /// (at most 500 characters), `subgoal.remove` a 1-based `index`.
+  static Map<String, Object?>? _subgoalArgs(
+    String action,
+    Map<String, Object?>? args,
+  ) {
+    switch (action) {
+      case 'subgoal.add':
+        final text = (args?['text'] as String? ?? '').trim();
+        if (text.isEmpty || text.length > 500) {
+          throw ArgumentError.value(text, 'text', 'subgoal text');
+        }
+        return {'text': text};
+      case 'subgoal.remove':
+        final index = args?['index'];
+        if (index is! int || index < 1) {
+          throw ArgumentError.value(index, 'index', 'subgoal index');
+        }
+        return {'index': index};
+      default:
+        return null;
+    }
   }
 
   @override
@@ -10911,6 +11673,9 @@ class TuiGatewayClient
         method,
         _validatedRuntimeId(method, runtimeSessionId),
       );
+      if (!_sessionMutationAuthorized) {
+        throw TuiGatewayRpcError(method, 'Session changed before correction');
+      }
       return _requestConnected(method, <String, dynamic>{
         'session_id': ledger.sessionId,
         'execution_generation': ledger.currentGeneration,
@@ -10932,7 +11697,8 @@ class TuiGatewayClient
         'session.steer',
         'Hermes rejected the steering instruction',
         code: result['status'] == 'rejected'
-            ? TuiGatewayRpcError.steerRejectedCode : null,
+            ? TuiGatewayRpcError.steerRejectedCode
+            : null,
       );
     }
   }
@@ -11583,10 +12349,13 @@ class TuiGatewayClient
     final ready = _gatewayReadyCompleter;
     _gatewayReadyCompleter = null;
     if (ready != null && !ready.isCompleted) {
-      ready.completeError(const TuiGatewayRpcError(
-        'gateway.ready', 'Background transport parked',
-        failureKind: TuiGatewayRpcFailureKind.connectionLost,
-      ));
+      ready.completeError(
+        const TuiGatewayRpcError(
+          'gateway.ready',
+          'Background transport parked',
+          failureKind: TuiGatewayRpcFailureKind.connectionLost,
+        ),
+      );
     }
     _cancelProbeRetry();
     _cancelRedial(StateError('Hermes Desktop gateway closed'));
@@ -11715,6 +12484,7 @@ class TuiGatewayClient
     _closed = true;
     await _disconnectTransport('client_dispose');
     if (!_events.isClosed) await _events.close();
+    if (!_replayHistoryGaps.isClosed) await _replayHistoryGaps.close();
     _link.notify();
   }
 }
@@ -11803,12 +12573,12 @@ final class _PinnedProjectFiles implements HermesPinnedProjectFiles {
       _client.listProjectDirectory(path, profile: _profile);
 
   @override
-  Future<ProjectFilePreview> readProjectFileText(String path) =>
-      _client.readProjectFileText(path, profile: _profile, sessionId: _sessionId);
+  Future<ProjectFilePreview> readProjectFileText(String path) => _client
+      .readProjectFileText(path, profile: _profile, sessionId: _sessionId);
 
   @override
-  Future<Uint8List> readProjectFileBytes(String path) =>
-      _client.readProjectFileBytes(path, profile: _profile, sessionId: _sessionId);
+  Future<Uint8List> readProjectFileBytes(String path) => _client
+      .readProjectFileBytes(path, profile: _profile, sessionId: _sessionId);
 
   @override
   Future<void> createProjectFile(String path) =>
@@ -11896,8 +12666,7 @@ final class _PinnedProjects implements HermesPinnedProjects {
     ),
   );
   @override
-  Future<void> deleteProject(String id) =>
-      _as(() => _client.deleteProject(id));
+  Future<void> deleteProject(String id) => _as(() => _client.deleteProject(id));
   @override
   Future<void> setActiveProject(String id) =>
       _as(() => _client.setActiveProject(id));

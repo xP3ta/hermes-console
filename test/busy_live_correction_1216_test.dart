@@ -321,6 +321,9 @@ Future<void> _type(WidgetTester tester, String text) async {
   // animation finish.
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 250));
+  // The stacking settles one frame later since v30's flat send (same final
+  // height): give it that frame before a tap.
+  await tester.pump(const Duration(milliseconds: 250));
 }
 
 Future<void> _tapSend(WidgetTester tester) async {
@@ -568,6 +571,9 @@ void main() {
     final rows = _userRows(fixture.chat, 'Siguiente turno').toList();
     expect(rows, hasLength(1));
     expect(rows.single['_desktopAcceptedQueued'], isTrue);
+    // Canonical control: a redirect's row is not the legacy snapshot's row, so
+    // the screen's queued-behind-the-reply ordering never applies to it.
+    expect(rows.single.containsKey('_desktopQueuedFromSnapshot'), isFalse);
     expect(_composerText(tester), isEmpty);
     expect(await _draft(fixture), isEmpty);
     expect(
@@ -582,9 +588,8 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('a long press on send is the explicit queue: no redirect', (
-    tester,
-  ) async {
+  testWidgets('no long press on send (v30): it neither queues nor '
+      'redirects, the text stays', (tester) async {
     final gateway = _Gateway();
     final fixture = await _mountBusy(tester, gateway);
 
@@ -593,14 +598,12 @@ void main() {
     await _flush(tester);
 
     expect(gateway.redirects, isEmpty);
-    expect(fixture.chat.queuedMessages, ['Siguiente turno']);
-    expect(_queuedOutbox(), hasLength(1));
-    expect(_composerText(tester), isEmpty);
+    expect(fixture.chat.queuedMessages, isEmpty);
+    expect(_queuedOutbox(), isEmpty);
+    expect(_composerText(tester), 'Siguiente turno');
     gateway.complete('hecho');
     await _flush(tester, steps: 15);
-    expect(gateway.submissions, ['Primera petición', 'Siguiente turno']);
-    gateway.complete('segundo hecho');
-    await _flush(tester, steps: 10);
+    expect(gateway.submissions, ['Primera petición']);
     expect(tester.takeException(), isNull);
   });
 

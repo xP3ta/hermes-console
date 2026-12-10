@@ -160,13 +160,14 @@ void main() {
     (tester) async {
       await _pump(tester);
 
+      // L7: the screen is «Appearance» (its title and the mode section) and
+      // the catalogue row is «Themes», the one screen of themes.
       for (final text in [
-        'Look & Feel',
         'Appearance',
         'Accent',
         'Light background',
         'Font',
-        'More themes',
+        'Themes',
         'System',
         'Light',
         'Dark',

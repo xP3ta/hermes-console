@@ -8,7 +8,7 @@ import '../../main.dart' show HermesAppState;
 import '../screens/chat_screen.dart';
 import '../screens/gesture_dock_settings_screen.dart';
 import '../screens/mission_control_screen.dart';
-import '../screens/projects_center_screen.dart';
+import '../widgets/projects/projects_center_with_agents.dart';
 import '../screens/app_settings_screen.dart';
 import '../services/connection_manager.dart';
 import '../services/new_session_factory.dart';
@@ -213,7 +213,7 @@ class _GestureDockHostState extends State<GestureDockHost> {
       GestureDockTab.projects => (_) => OwnedResourceHost<TuiGatewayClient>(
         create: () => TuiGatewayClient(conn),
         release: (gateway) => gateway.close(),
-        builder: (_, gateway) => ProjectsCenterScreen(
+        builder: (_, gateway) => projectsCenterWithAgents(
           connection: conn,
           connectionManager: manager,
           gateway: gateway,

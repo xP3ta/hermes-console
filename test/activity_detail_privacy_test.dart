@@ -182,10 +182,10 @@ void main() {
     // writes it `plugin:namespace:name` (`tools/skills_tool.py`
     // `_resolve_plugin_skill`).
     for (final name in [
-      'omh:web-research',
-      'plugin:omh:web-research',
+      'kit:web-research',
+      'plugin:kit:web-research',
       'research:current-news-research',
-      'omh:research/web',
+      'kit:research/web',
     ]) {
       expect(activityToolDetail('skill_view', {'name': name}), name);
       expect(
@@ -207,13 +207,13 @@ void main() {
     for (final name in [
       'a:b:c:d',
       ':web-research',
-      'omh:',
+      'kit:',
       'om h:web',
-      'omh:a/b/c',
+      'kit:a/b/c',
       'C:/Windows/system32',
-      'omh:../secrets',
-      'omh:my-api-token',
-      'omh:web research',
+      'kit:../secrets',
+      'kit:my-api-token',
+      'kit:web research',
     ]) {
       expect(activityToolDetail('skill_view', {'name': name}), isNull);
       expect(sanitizeActivityDetail('skill_view', name), isNull);
@@ -231,7 +231,7 @@ void main() {
       'bot:$botToken',
       'C:customer/config.yaml',
       'C:notes',
-      'omh:${'aB3' * 8}',
+      'kit:${'aB3' * 8}',
       '12345:web-research',
     ]) {
       expect(activityToolDetail('skill_view', {'name': name}), isNull);

@@ -9,6 +9,14 @@ import '../models/companion.dart';
 import '../models/companion_animation_state.dart';
 import '../models/companion_display_settings.dart';
 
+/// Test switch: when true every [SpritesheetRenderer] paints its still frame
+/// (as with reduced motion) and runs no frame timer, so whole-screen tests
+/// can `pumpAndSettle` with a moving pet on screen (the chat header's, since
+/// barra-1463). Set for the suite in `flutter_test_config.dart`, like
+/// `debugMascotSpritesStill`; motion tests switch it off.
+@visibleForTesting
+bool debugSpritesheetRenderersStill = false;
+
 /// Renderiza y anima una mascota a partir de su spritesheet (grid de frames).
 ///
 /// - Estados con `loop=true` (idle/run/waiting) ciclan; el resto (wave/failed…)
@@ -267,6 +275,7 @@ class _SpritesheetRendererState extends State<SpritesheetRenderer>
       mounted &&
       _image != null &&
       widget.animate &&
+      !debugSpritesheetRenderersStill &&
       _appActive &&
       _tickerModeEnabled &&
       !_reduceMotion &&
@@ -423,7 +432,10 @@ class _SpritesheetRendererState extends State<SpritesheetRenderer>
           frameHeight: image.height ~/ widget.companion.rows,
           row: _row.row,
           frame: _frame,
-          staticFrame: _reduceMotion || !widget.animate,
+          staticFrame:
+              _reduceMotion ||
+              !widget.animate ||
+              debugSpritesheetRenderersStill,
         ),
       ),
     );

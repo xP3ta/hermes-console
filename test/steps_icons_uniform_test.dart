@@ -103,10 +103,11 @@ void main() {
     final b = family('b');
     final c = family('c');
     final d = _iconIn(tester, row('d'));
-    // What the step was, by its family (Desktop's tool icons): the
-    // terminal, the file, the skill; one outline set, one size, one ink.
+    // What the step was, by its family: the terminal, a read as T3's eye
+    // (threadActivity.ts:586; ronda 1 tramo 2), the skill; one outline
+    // set, one size, one ink.
     expect(a.icon, HIcons.terminal_rounded);
-    expect(b.icon, HIcons.description_outlined);
+    expect(b.icon, HIcons.visibility_outlined);
     expect(c.icon, HIcons.auto_awesome_rounded);
     for (final icon in [a, b, c]) {
       expect(icon.color, _colors.textSecondary);
@@ -118,12 +119,17 @@ void main() {
     expect(d.color, isNot(a.color));
     expect(d.size, a.size);
 
-    // The thought row: the chat's reasoning glyph, same ink and size.
-    final thought = _iconIn(
-      tester,
-      find.byKey(const ValueKey('turn-inner-thought-t')),
+    // The thought row: T3's still brain (thread-work-log.tsx:1105; ronda
+    // 1), same ink and size.
+    final thought = tester.widget<Icon>(
+      find
+          .descendant(
+            of: find.byKey(const ValueKey('turn-inner-thought-t')),
+            matching: find.byType(Icon),
+          )
+          .first,
     );
-    expect(thought.glyph, ChatLiveGlyph.reasoning);
+    expect(thought.icon, HIcons.psychology_outlined);
     expect(thought.color, _colors.textSecondary);
     expect(thought.size, HermesIcon.sm);
 

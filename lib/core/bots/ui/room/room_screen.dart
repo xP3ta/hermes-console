@@ -1,6 +1,7 @@
 import 'package:hermes_android/core/design/hicons.dart';
 import 'dart:async';
 import '../../../design/edges.dart' show HermesBottomScrim;
+import '../../../design/tokens.dart' show HermesChrome, HermesType;
 import '../../../services/app_lock_sensitive_read_fence.dart';
 import 'dart:io';
 import 'dart:math' as math;
@@ -41,9 +42,14 @@ import 'room_gateway.dart';
 import 'room_header.dart';
 import 'room_mention_chips.dart';
 import 'room_mentions.dart';
+import '../../../models/hosted_group_context.dart' show PausedDiscussion;
 import 'room_models.dart';
+import 'room_paused_discussions.dart';
 import 'room_prefs.dart';
 import 'room_sheets.dart';
+import 'room_task_recovery_card.dart';
+import 'room_team_settings_sheet.dart';
+import 'room_thread_drafts.dart';
 import 'room_widgets.dart';
 
 /// Composer draft persistence for one room (Mission Control adapts the
@@ -402,6 +408,16 @@ class RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   bool _resuming = false;
   bool _compressing = false;
   final Set<String> _retrying = {};
+
+  /// `groups.discard` in flight, by task id.
+  final Set<String> _discarding = {};
+
+  /// A `groups.continue` is in flight.
+  bool _continuing = false;
+
+  /// Words parked per place the composer is not in (null key: the room),
+  /// as read from or written to [RoomThreadDraftStore].
+  final Map<String?, String> _parked = {};
   Animation<double>? _coverAnimation;
   bool _stopping = false;
 
@@ -519,10 +535,7 @@ class RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       timer: widget.pollTimer,
       backoff: RoomPollBackoff(clock: () => _now),
     );
-    _changes = widget.changes?.listen(
-      _onGroupsChanged,
-      onError: (Object _) {},
-    );
+    _changes = widget.changes?.listen(_onGroupsChanged, onError: (Object _) {});
     // Text, focus and dictation rebuild only the composer area (a
     // ListenableBuilder in build), never the whole screen.
     _composer.addListener(_onComposerChanged);
@@ -1335,6 +1348,152 @@ class RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     }
   }
 
+  // ── Team settings, Continue, Discard (Hermes 0.23.4) ────────────────
+
+  Future<void> _openTeam() async {
+    final team = widget.gateway;
+    if (team is! RoomTeamGateway) return;
+    final teamGateway = team as RoomTeamGateway;
+    final s = Strings.of(context);
+    final saved = await showRoomTeamSettingsSheet(
+      context,
+      room: _room,
+      load: () => teamGateway.readTeam(_room),
+      profileFor: widget.profileFor,
+      routingModes: _driver?.routingModes,
+      onSave: widget.capabilities.canEditTeam
+          ? (save) => teamGateway.setTeam(
+              _room,
+              eventId: save.eventId,
+              purpose: save.purpose,
+              notes: save.notes,
+              routing: save.routing,
+              leadMemberId: save.leadMemberId,
+            )
+          : null,
+    );
+    if (!saved || !mounted) return;
+    _notice(s.roomCtxSaved, kind: HermesNoticeKind.success);
+    await refresh();
+  }
+
+  /// The pause the band offers Continue for: only with `groups.continue`
+  /// listed and `max_continues > 0` (ccode `roomGates.continue`).
+  RoomPause? get _openPause {
+    final max = _driver?.maxContinues ?? 0;
+    if (max <= 0) return null;
+    // Two passes over the log, once per log update (as Desktop), not once
+    // per build.
+    final events = _events;
+    final cached = _pauseCache;
+    if (cached != null &&
+        identical(cached.events, events) &&
+        cached.max == max) {
+      return cached.pause;
+    }
+    final pause = roomOpenPause(events, max);
+    _pauseCache = (events: events, max: max, pause: pause);
+    return pause;
+  }
+
+  ({List<HostedGroupEvent> events, int max, RoomPause? pause})? _pauseCache;
+
+  Future<void> _continue(PausedDiscussion paused) async {
+    final team = widget.gateway;
+    if (_continuing ||
+        team is! RoomTeamGateway ||
+        !widget.capabilities.canContinue ||
+        !paused.actionable) {
+      return;
+    }
+    final s = Strings.of(context);
+    setState(() => _continuing = true);
+    try {
+      await (team as RoomTeamGateway).continueDiscussion(
+        _room,
+        discussionEventId: paused.discussionEventId,
+      );
+      await refresh();
+    } catch (_) {
+      await refresh();
+      if (mounted) _notice(s.roomActionFailed);
+    } finally {
+      if (mounted) setState(() => _continuing = false);
+    }
+  }
+
+  Future<void> _discard(RoomDiscardAction attempt) async {
+    final team = widget.gateway;
+    if (_discarding.contains(attempt.taskId) ||
+        team is! RoomTeamGateway ||
+        !widget.capabilities.canDiscard) {
+      return;
+    }
+    if (!await confirmRoomDiscard(context) || !mounted) return;
+    // The exact attempt the gateway lists now; a newer one is not this.
+    if (_driver?.discardFor(attempt.taskId) != attempt) return;
+    final s = Strings.of(context);
+    setState(() => _discarding.add(attempt.taskId));
+    try {
+      await (team as RoomTeamGateway).discard(_room, attempt: attempt);
+      await refresh();
+    } catch (error) {
+      await refresh();
+      if (!mounted) return;
+      final refusal = roomDiscardRefusalOf(error);
+      if (refusal == null) {
+        _notice(s.roomActionFailed);
+      } else {
+        final member = roomMemberById(attempt.memberId, _room.members);
+        final name = member == null
+            ? attempt.memberId
+            : roomSpeakerName(member, null, widget.profileFor(member));
+        _notice(roomDiscardRefusalText(s, refusal, name));
+      }
+    } finally {
+      if (mounted) setState(() => _discarding.remove(attempt.taskId));
+    }
+  }
+
+  List<Widget> _recoveryCards() {
+    final driver = _driver;
+    if (driver == null) return const [];
+    final canDiscard =
+        widget.gateway is RoomTeamGateway && widget.capabilities.canDiscard;
+    final cards = <Widget>[
+      for (final attempt in driver.discards)
+        () {
+          final member = roomMemberById(attempt.memberId, _room.members);
+          return RoomTaskRecoveryCard(
+            key: ValueKey('room-inline-discard-${attempt.taskId}'),
+            action: attempt,
+            member: member,
+            profile: member == null ? null : widget.profileFor(member),
+            busy: _discarding.contains(attempt.taskId),
+            onDiscard: canDiscard ? () => unawaited(_discard(attempt)) : null,
+          );
+        }(),
+    ];
+    final pause = _openPause;
+    if (pause != null) {
+      final canContinue =
+          widget.gateway is RoomTeamGateway && widget.capabilities.canContinue;
+      cards.add(
+        RoomPausedBand(
+          key: const ValueKey('room-inline-paused'),
+          pause: pause,
+          busy: _continuing,
+          stopping: _stopping,
+          onContinue: canContinue
+              ? () => unawaited(_continue(pause.paused))
+              : null,
+          onStop: widget.capabilities.canStop ? () => unawaited(_stop()) : null,
+        ),
+      );
+    }
+    return cards;
+  }
+
   // ── Member prompts ───────────────────────────────────────────────────
 
   /// Reads members' open prompts while the room works (a blocked member
@@ -1692,8 +1851,37 @@ class RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       _composer.clear();
       _restoringDraft = false;
     });
+    // The box is back in the room: the room's own words parked while it
+    // answered the thread come back to it.
+    if (thread != null) unawaited(_pullParked(null));
     _toBottom();
     unawaited(_drain());
+  }
+
+  /// The box arrived at [place] without [_moveBox] (a send left the
+  /// thread): the words parked there return to it, in front of anything
+  /// typed since, and the slot is emptied. A parked slot only ever holds
+  /// the words of a place the box is not in.
+  Future<void> _pullParked(String? place) async {
+    final store = widget.drafts;
+    if (store is! RoomThreadDraftStore) return;
+    final parked = store as RoomThreadDraftStore;
+    final words = await _parkedFor(parked, place);
+    if (!mounted || _threadId != place || words.trim().isEmpty) return;
+    _parked[place] = '';
+    unawaited(
+      parked.saveParked(place, '').then<void>((_) {}, onError: (Object _) {}),
+    );
+    final typed = _composer.text;
+    final text = typed.trim().isEmpty ? words : '$words\n$typed';
+    _restoringDraft = true;
+    _composer.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+    _restoringDraft = false;
+    _draftDirty = true;
+    _flushDraft();
   }
 
   void _retrySend(_OutgoingMessage message) {
@@ -2360,6 +2548,13 @@ class RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     bool focus = false,
     ({String eventId, String label})? replyTarget,
   }) {
+    final parked = _threadDrafts;
+    if (parked != null && threadId != _threadId) {
+      unawaited(
+        _moveBox(parked, threadId, focus: focus, replyTarget: replyTarget),
+      );
+      return;
+    }
     setState(() {
       _threadId = threadId;
       _replyTarget = threadId == null ? null : replyTarget;
@@ -2369,7 +2564,97 @@ class RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     if (threadId != null && focus) _focus.requestFocus();
   }
 
+  /// The store's per-thread slots, when it keeps them and nothing holds
+  /// the composer's slot (a send waiting for the server's answer).
+  RoomThreadDraftStore? get _threadDrafts {
+    final store = widget.drafts;
+    return store is RoomThreadDraftStore && _heldDraft == null
+        ? store as RoomThreadDraftStore
+        : null;
+  }
+
+  Future<String> _parkedFor(RoomThreadDraftStore store, String? place) async {
+    final known = _parked[place];
+    if (known != null) return known;
+    try {
+      return _parked[place] = await store.loadParked(place);
+    } catch (_) {
+      return '';
+    }
+  }
+
+  /// Moves the composer to [next] (null: the room) keeping each place's
+  /// words (ccode `roomLocal.ts::withReply`): what is typed here goes along
+  /// when [next] has nothing parked, else it is parked here and [next]'s
+  /// words come back.
+  Future<void> _moveBox(
+    RoomThreadDraftStore store,
+    String? next, {
+    bool focus = false,
+    ({String eventId, String label})? replyTarget,
+  }) async {
+    final from = _threadId;
+    final there = await _parkedFor(store, next);
+    // Normally empty: the box pulled them when it arrived. The box can also
+    // arrive without a move (the restored draft, a held send, a taken-back
+    // message): what is parked there is kept, never overwritten.
+    final stale = await _parkedFor(store, from);
+    if (!mounted || _threadId != from) return;
+    final move = roomBoxMove(here: _composer.text, there: there);
+    var parkedHere = move.parkedHere;
+    if (stale.trim().isNotEmpty && stale != parkedHere) {
+      parkedHere = parkedHere.trim().isEmpty ? stale : '$stale\n$parkedHere';
+    }
+    _parked[from] = parkedHere;
+    _parked[next] = '';
+    unawaited(
+      store
+          .saveParked(from, parkedHere)
+          .then<void>((_) {}, onError: (Object _) {}),
+    );
+    if (there.isNotEmpty) {
+      unawaited(
+        store.saveParked(next, '').then<void>((_) {}, onError: (Object _) {}),
+      );
+    }
+    _restoringDraft = true;
+    if (_composer.text != move.box) {
+      _composer.value = TextEditingValue(
+        text: move.box,
+        selection: TextSelection.collapsed(offset: move.box.length),
+      );
+    }
+    _restoringDraft = false;
+    setState(() {
+      _threadId = next;
+      _replyTarget = next == null ? null : replyTarget;
+    });
+    _draftDirty = true;
+    _flushDraft();
+    if (next != null && focus) _focus.requestFocus();
+  }
+
   void _replyInThread(RoomMessageEntry entry) {
+    final thread = entry.event.threadId;
+    final parked = _threadDrafts;
+    if (parked != null && thread != _threadId) {
+      // The box moves first (it may bring the thread's own words back);
+      // the @mention goes in front of what it then shows.
+      final target = _replyTargetFor(entry);
+      unawaited(
+        _moveBox(parked, thread, focus: true, replyTarget: target).then((_) {
+          if (mounted && _threadId == thread) _mentionReplied(entry);
+        }),
+      );
+      return;
+    }
+    _mentionReplied(entry);
+    _setThread(thread, focus: true, replyTarget: _replyTargetFor(entry));
+  }
+
+  /// Puts `@handle ` of the member [entry] came from in front of the
+  /// composer, once.
+  void _mentionReplied(RoomMessageEntry entry) {
     final member = entry.member;
     if (!entry.isUser &&
         member != null &&
@@ -2388,6 +2673,10 @@ class RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         );
       }
     }
+  }
+
+  ({String eventId, String label}) _replyTargetFor(RoomMessageEntry entry) {
+    final member = entry.member;
     final s = Strings.of(context);
     final speaker = entry.isUser
         ? s.roomYou
@@ -2402,13 +2691,9 @@ class RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
           : entry.body.text,
       maxChars: 60,
     );
-    _setThread(
-      entry.event.threadId,
-      focus: true,
-      replyTarget: (
-        eventId: entry.event.eventId,
-        label: preview.isEmpty ? speaker : '$speaker: $preview',
-      ),
+    return (
+      eventId: entry.event.eventId,
+      label: preview.isEmpty ? speaker : '$speaker: $preview',
     );
   }
 
@@ -2525,6 +2810,10 @@ class RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     MaterialPageRoute(
       builder: (_) => _RoomThreadPage(
         messages: roomThreadMessages(_events, threadId),
+        replies: roomThreads(_events)
+            .where((thread) => thread.threadId == threadId)
+            .map((thread) => thread.messages - 1)
+            .firstOrNull,
         members: _room.members,
         profileFor: widget.profileFor,
         avatarCache: widget.avatarCache,
@@ -2564,6 +2853,8 @@ class RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     canStop: widget.capabilities.canStop,
     canDisband: widget.capabilities.canDisband,
     readOnly: !widget.capabilities.canSend && !widget.capabilities.canRename,
+    showTeam:
+        widget.gateway is RoomTeamGateway && widget.capabilities.canEditTeam,
   );
 
   Future<void> _runMenuAction(RoomMenuAction? action) async {
@@ -2625,6 +2916,8 @@ class RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
             if (mounted) _notice(s.roomActionFailed);
           }
         }
+      case RoomMenuAction.team:
+        await _openTeam();
       case RoomMenuAction.stop:
         await _stop();
       case RoomMenuAction.disband:
@@ -2970,20 +3263,18 @@ class RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         if (h.startsWith(lower)) h,
     ];
     if (members.isEmpty && broadcasts.isEmpty) return null;
+    final chrome = HermesChrome.of(colors);
     return Container(
       key: const ValueKey('room-mention-palette'),
       margin: const EdgeInsets.fromLTRB(10, 0, 10, 8),
       constraints: const BoxConstraints(maxHeight: 240),
+      // Como la paleta de menciones del chat: línea y sombra del chrome
+      // (ninguna en sólido, L3b).
       decoration: BoxDecoration(
         color: colors.surfaceVariant,
         borderRadius: BorderRadius.circular(18),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.28),
-            blurRadius: 22,
-            offset: const Offset(0, 9),
-          ),
-        ],
+        border: Border.all(color: chrome.line),
+        boxShadow: chrome.shadow,
       ),
       child: Material(
         color: Colors.transparent,
@@ -3340,6 +3631,7 @@ class RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     return [
       ..._promptCards(),
       ..._stallCards(),
+      ..._recoveryCards(),
       for (final action in driver.approvals)
         RoomApprovalCard(
           key: ValueKey('room-inline-approval-${action.requestId}'),
@@ -4051,10 +4343,14 @@ class RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                     constraints: BoxConstraints(
                       maxHeight: math.max(120, available * 0.55),
                     ),
+                    // Sin sombra de elevación (L3b): la línea del chrome
+                    // recorta el detalle sobre la conversación.
                     child: Material(
                       color: colors.surface,
-                      elevation: 8,
-                      borderRadius: BorderRadius.circular(16),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                        side: BorderSide(color: HermesChrome.of(colors).line),
+                      ),
                       clipBehavior: Clip.antiAlias,
                       child: SingleChildScrollView(
                         child: RoomRoundDetail(
@@ -4196,8 +4492,12 @@ class _RoomThreadPage extends StatefulWidget {
   final ValueChanged<String> onMention;
   final VoidCallback onReply;
 
+  /// «N respuestas» under the title (ccode `ThreadBar`); null: unknown.
+  final int? replies;
+
   const _RoomThreadPage({
     required this.messages,
+    this.replies,
     required this.members,
     required this.profileFor,
     required this.avatarCache,
@@ -4266,7 +4566,29 @@ class _RoomThreadPageState extends State<_RoomThreadPage> {
     ).whereType<RoomMessageEntry>().toList();
     return Scaffold(
       key: const ValueKey('room-thread-page'),
-      appBar: HermesAppBar(title: Text(s.roomThreadTitle)),
+      appBar: HermesAppBar(
+        // «Volver a la sala» (ccode `ThreadBar`): the back arrow says where
+        // it goes.
+        leading: IconButton(
+          key: const ValueKey('room-thread-back'),
+          tooltip: s.roomThreadBack,
+          icon: const Icon(HIcons.arrow_back_rounded),
+          onPressed: () => Navigator.of(context).maybePop(),
+        ),
+        title: Text(s.roomThreadTitle),
+        titleBadge: widget.replies == null
+            ? null
+            : Text(
+                s.roomThreadReplies(widget.replies!),
+                key: const ValueKey('room-thread-replies'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: HermesType.sectionSize,
+                  color: Theme.of(context).hermes.textSecondary,
+                ),
+              ),
+      ),
       body: SafeArea(
         child: Column(
           children: [

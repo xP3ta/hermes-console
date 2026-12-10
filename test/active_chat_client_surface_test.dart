@@ -43,6 +43,7 @@ class _SurfaceGateway
   final StreamController<TuiGatewayEvent> controller =
       StreamController<TuiGatewayEvent>.broadcast();
   final List<Map<String, Object?>> submits = [];
+  final List<String> steers = [];
 
   @override
   Stream<TuiGatewayEvent> get events => controller.stream;
@@ -167,7 +168,7 @@ class _SurfaceGateway
   );
 
   @override
-  Future<void> steer(String runtimeSessionId, String text) async {}
+  Future<void> steer(String runtimeSessionId, String text) async => steers.add(text);
   @override
   Future<void> interrupt(String runtimeSessionId) async {}
   @override
@@ -213,7 +214,12 @@ class _MemoryOutbox implements TurnOutboxPersistence {
   Future<void> delete(PreparedTurn turn) async {}
 }
 
-ActiveTurnDelivery _delivery(String id, String text, {bool queued = false}) {
+ActiveTurnDelivery _delivery(
+  String id,
+  String text, {
+  bool queued = false,
+  bool hiddenPreview = false,
+}) {
   final now = DateTime.now().millisecondsSinceEpoch;
   return ActiveTurnDelivery(
     prepared: PreparedTurn(
@@ -229,6 +235,7 @@ ActiveTurnDelivery _delivery(String id, String text, {bool queued = false}) {
       model: 'hermes-agent',
       profile: '',
       queued: queued,
+      hiddenPreview: hiddenPreview,
     ),
     store: _MemoryOutbox(),
   );
@@ -251,6 +258,51 @@ void main() {
   tearDown(() async {
     chat.dispose();
     await gateway.close();
+  });
+
+  test(
+    'a queued widget turn keeps its hidden kind across an outbox reload',
+    () async {
+      final turn = _delivery(
+        'card',
+        'next',
+        queued: true,
+        hiddenPreview: true,
+      ).current;
+      final restored = PreparedTurn.fromJson(turn.copyWith().toJson());
+      expect(restored.hiddenPreview, isTrue);
+      final accepted = await chat.send(
+        fullText: 'next',
+        model: 'm',
+        history: const [],
+        queued: true,
+        delivery: ActiveTurnDelivery(
+          prepared: restored,
+          store: _MemoryOutbox(),
+        ),
+      );
+      expect(accepted, isTrue);
+      expect(gateway.submits.single, {
+        'path': 'queued-idempotent',
+        'text': 'next',
+        'display_kind': 'hidden',
+      });
+      expect(
+        chat.messages.where(
+          (row) => row['role'] == 'user' && row['display_kind'] != 'hidden',
+        ),
+        isEmpty,
+      );
+    },
+  );
+
+  test('busy widget guidance uses steer without a user echo', () async {
+    await chat.send(fullText: 'original', model: 'm', history: const []);
+    expect(await chat.steerPreview('next', () => false), isFalse);
+    expect(await chat.steerPreview('next', () => true), isTrue);
+    expect(gateway.steers, ['next']);
+    expect(gateway.submits, hasLength(1));
+    expect(chat.messages.where((row) => row['content'] == 'next'), isEmpty);
   });
 
   test('plain submit carries surface and voice_context', () async {

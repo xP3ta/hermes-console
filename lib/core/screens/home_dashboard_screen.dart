@@ -19,6 +19,7 @@ import '../bots/ui/profile/profile_hub_screen.dart';
 import '../bots/ui/room/room_launcher.dart';
 import '../bots/ui/room/room_prefs.dart';
 import '../home/home_now.dart';
+import '../home/board/home_board_catalog.dart' show HomeWidgetCatalog;
 import '../home/board/home_board_data.dart';
 import '../home/board/home_board_kit.dart';
 import '../home/board/home_board_model.dart';
@@ -37,10 +38,24 @@ import '../services/connection_status.dart';
 import '../services/cron_repository.dart';
 import '../services/kanban_client.dart';
 import '../services/kanban_watch_board.dart';
+import '../services/screen_snapshots.dart';
 import '../services/launcher_widget_chats.dart';
 import '../services/launcher_widget_cron.dart';
 import '../services/launcher_widget_tasks.dart';
 import '../services/mission_snapshot_cache.dart';
+import '../console_agents/agent_chats_feed.dart';
+import '../console_agents/agent_thread_controller.dart';
+import '../console_agents/console_agents_directory.dart';
+import '../console_agents/console_agents_errors.dart';
+import '../console_agents/console_agents_hub.dart';
+import '../console_agents/console_agents_models.dart' show AgentSession;
+import '../console_agents/ui/agents_texts.dart';
+import '../console_agents/ui/server_agents_screen.dart' show openAgentThread;
+import '../console_agents/console_agents_work_models.dart';
+import '../console_agents/ui/agent_thread_title.dart';
+import '../console_agents/ui/work/work_navigation.dart' show openWorkOrChat;
+import '../console_agents/work_feed.dart';
+import '../console_agents/work_servers_watch.dart';
 import 'cron_detail_page.dart' show cronParseTime;
 import 'cron_screen.dart';
 import '../config/feature_flags.dart';
@@ -65,6 +80,7 @@ import '../services/cold_start_store.dart';
 import '../services/roster_known_filter.dart';
 import '../services/session_archive.dart';
 import '../services/session_repository.dart';
+import '../services/screen_read_timing.dart';
 import '../services/session_deletion.dart';
 import '../services/tui_gateway_client.dart';
 import '../services/shared_gateway_pool.dart';
@@ -75,6 +91,7 @@ import '../services/onboarding_arrival.dart';
 import '../theme/app_theme.dart';
 import '../utils/home_recent_sessions.dart';
 import '../utils/session_title.dart';
+import '../utils/short_server_path.dart';
 import '../widgets/seasonal_mark.dart';
 import '../widgets/onstage_gate.dart';
 import '../widgets/attachment_source_sheet.dart';
@@ -228,11 +245,31 @@ class HomeDashboardScreen extends StatefulWidget {
     @visibleForTesting this.serverInfoLoader,
     @visibleForTesting this.limitsLoader,
     @visibleForTesting this.initiallyEditingBoard = false,
+    @visibleForTesting this.agentsDirectory,
     super.key,
   });
 
+  /// Where the server's agent threads among the recents are read from
+  /// (tests); the app's is [ConsoleAgentsDirectory.instance].
+  final ConsoleAgentsDirectory? agentsDirectory;
+
   @override
   State<HomeDashboardScreen> createState() => _HomeDashboardScreenState();
+}
+
+extension on Session {
+  /// The recent this local draft paints on Home ([Session.draftRowAgainst]),
+  /// or null. Home keys its tiles by the logical id
+  /// (`ValueKey('home-chat-<logicalId>')`): a draft kept under the root of a
+  /// chat the server lists by a later id shares that id with the listed row,
+  /// so it would be a second tile under one key. Home leaves that draft to
+  /// Conversaciones, where it keeps its own row.
+  Session? homeDraftTile(Iterable<Session> listed) {
+    final row = draftRowAgainst(listed);
+    if (row == null) return null;
+    final key = row.logicalId;
+    return listed.any((s) => s.logicalId == key) ? null : row;
+  }
 }
 
 class _HomeDashboardScreenState extends State<HomeDashboardScreen>
@@ -458,6 +495,14 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
   /// answered: Home stays online and says so next to the list.
   bool _recentListFailed = false;
   bool _recentListLoginRefused = false;
+
+  /// The server's agent threads shown among the recents, when the app
+  /// watches the server's agents (as Conversations does).
+  AgentChatsFeed? _agentChats;
+  String _agentChatsKey = '';
+
+  /// Hilos of the active connection, for «Ahora» and the Hilos widget.
+  WorkFeed? _hilFeed;
   SessionArchive? _archive;
   SessionListRead? _statusListRead;
   StreamSubscription<HistoryCleanupInvalidation>? _historyCleanupSubscription;
@@ -500,6 +545,11 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
 
   /// The last cron list read failed ([_cronJobs] keeps the read before).
   bool _cronFailed = false;
+
+  /// [_cronJobs] / [_tasksBoard] came from the phone ([ScreenSnapshots])
+  /// and no read of this process has confirmed them yet.
+  bool _cronFromKept = false;
+  bool _tasksFromKept = false;
 
   /// «Tareas»: the Kanban board Tasks opens on, read only while the
   /// widget is on the board.
@@ -566,6 +616,7 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
 
   @override
   void dispose() {
+    WorkServersWatch.instance?.removeListener(_onThreadsChanged);
     ConnectionStatusRegistry.instance.changes.removeListener(_onLinkChanged);
     AppLockSensitiveReadFence.changes.removeListener(_onDraftDisclosureChanged);
     DockActivityFeed.instance.clear(this);
@@ -601,6 +652,8 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
     _detachStateWriter();
     _statusListRead?.end();
     _cancelColdStartUnlockRetry();
+    _agentChats?.dispose();
+    _dropThreads();
     super.dispose();
   }
 
@@ -642,6 +695,14 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
 
   @override
   void didPopNext() {
+    // `[lecturas]`: Home is on screen again; its return refresh is its own,
+    // not the reads of the section that just closed. Not when the drawer
+    // only passes through Home on its way to another section.
+    ScreenReadTiming.revealed(
+      DrawerSection.home.name,
+      owner: this,
+      route: _route,
+    );
     unawaited(DrawerGestureExclusion.setEnabled(true));
     // cs1215: Home is on screen again; a cold start opens Home.
     final connectionId = widget.connManager.resolveActiveConnectionId();
@@ -678,6 +739,16 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
       _reloadOwed = true;
     } else {
       _statusRefreshOwed = true;
+    }
+    // Being covered (another section pushed over Home right away, the
+    // cover sliding in or in place): didPopNext takes what is owed when
+    // Home is seen again, with or without animations (the owner, 8 dic: Home
+    // reloaded under the section being opened). A cover sliding away is
+    // a return: it waits below.
+    final cover = _route?.secondaryAnimation?.status;
+    if (cover == AnimationStatus.forward ||
+        cover == AnimationStatus.completed) {
+      return;
     }
     // Each trigger waits on its own; the first to run takes what is owed.
     runWhenUncovered(context, _route, () {
@@ -767,13 +838,24 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
         ))
           session.id: session,
       };
+      final listed = merged.values.toList(growable: false);
       for (final entry in entries.where(
         (e) => Session.profileOwner(e.profile) == owner.owner,
       )) {
         final existing = merged[entry.sessionId];
-        merged[entry.sessionId] =
-            existing?.copyWith(hasLocalDraft: true) ??
-            entry.toSession(fallbackTitle: Strings.of(context).drawerNewChat);
+        if (existing != null) {
+          merged[entry.sessionId] = existing.copyWith(hasLocalDraft: true);
+          continue;
+        }
+        // Un borrador solo se pinta como fila si la conversación todavía no
+        // existe en el servidor: el de un chat que el servidor ya conoce
+        // viaja como chip sobre su fila, y si esa fila no viene (archivada,
+        // oculta) no la resucita (bug: archivar con el compositor lleno).
+        final draft = entry
+            .toSession(fallbackTitle: Strings.of(context).drawerNewChat)
+            .homeDraftTile(listed);
+        if (draft == null) continue;
+        merged[entry.sessionId] = draft;
       }
       setState(() {
         _recentSessions = merged.values.toList()
@@ -789,6 +871,9 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
   @override
   void initState() {
     super.initState();
+    // `[lecturas]`: the home's first reads (at launch) are its own.
+    ScreenReadTiming.opened(DrawerSection.home.name, owner: this);
+    WorkServersWatch.instance?.addListener(_onThreadsChanged);
     AppLockSensitiveReadFence.changes.addListener(_onDraftDisclosureChanged);
     ConnectionStatusRegistry.instance.changes.addListener(_onLinkChanged);
     _activeIdsGate.addListener(_onActivityChanged);
@@ -877,20 +962,87 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
     // the new ones follow.
     setState(() {
       _recentSessions = [];
+      _showingColdStartRecents = false;
       _recentListFailed = false;
       _cronJobs = null;
       _cronScope = null;
       _cronReadAt = null;
       _cronFailed = false;
+      _cronFromKept = false;
       _tasksBoard = null;
       _tasksScope = null;
       _tasksReadAt = null;
       _tasksFailed = false;
+      _tasksFromKept = false;
       _answeredRoomApprovals.clear();
       final conn = _active;
-      if (conn != null && !_locked) _primeFeeds(conn);
+      if (conn != null && !_locked) {
+        _primeFeeds(conn);
+        _primeProfileRecents(conn);
+      }
     });
     _reload();
+  }
+
+  /// Bumped when a list read lands (or the profile changes again): a kept
+  /// recents read still on its way then paints nothing.
+  int _recentsGeneration = 0;
+
+  /// The new profile's recents as Home last showed them (el propietario, 8 dic:
+  /// «abrir todo al toque»): at once when this process holds them, else as
+  /// soon as the phone gives them, unless the list read landed first.
+  /// Before, the tile said there were no chats until that read.
+  void _primeProfileRecents(SavedConnection conn) {
+    final store = _activeChats?.coldStartStore;
+    if (store == null) return;
+    final generation = ++_recentsGeneration;
+    final ticket = ActiveProfileScope.of(
+      widget.connManager,
+      conn.id,
+    ).capture();
+    List<Session> rows(List<Session> kept) {
+      final archive = SessionArchive.loadSync(
+        widget.connManager.prefs,
+        conn.id,
+      );
+      return kept.where((s) => _isHomeRecentCandidate(s, archive)).toList();
+    }
+
+    final kept = store.peekRecents(connectionId: conn.id, profile: ticket.owner);
+    if (kept != null) {
+      final shown = rows(kept);
+      if (shown.isEmpty) return;
+      _recentSessions = shown;
+      _showingColdStartRecents = true;
+      return;
+    }
+    unawaited(() async {
+      List<Session>? loaded;
+      try {
+        loaded = await store.loadRecents(
+          connectionId: conn.id,
+          profile: ticket.owner,
+        );
+      } catch (error) {
+        debugPrint('[home-dashboard] profile recents (${error.runtimeType})');
+        return;
+      }
+      if (loaded == null ||
+          !mounted ||
+          _locked ||
+          generation != _recentsGeneration ||
+          !ticket.isCurrent ||
+          _active?.id != conn.id ||
+          _recentSessions.isNotEmpty) {
+        return;
+      }
+      final shown = rows(loaded);
+      if (shown.isEmpty) return;
+      setState(() {
+        _recentSessions = shown;
+        _showingColdStartRecents = true;
+      });
+    }());
   }
 
   HomeFeedCache get _feedCache =>
@@ -902,21 +1054,92 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
   );
 
   /// Paints the cron list and the Kanban board this process read last for
-  /// [conn]'s active profile, before the read that refreshes them.
+  /// [conn]'s active profile, before the read that refreshes them; else
+  /// the ones kept on the phone (after a relaunch too), at once when this
+  /// process already holds them, else as soon as the phone gives them
+  /// while the read has not landed (the owner, 8 dic: «abrir todo al toque»).
   void _primeFeeds(SavedConnection conn) {
     final scope = _feedScope(conn);
+    final ticket = ActiveProfileScope.of(widget.connManager, conn.id).capture();
+    final owner = ticket.owner;
+    final board = HomeFeedCache.keptTasksScope(
+      KanbanWatchBoard.read(widget.connManager.prefs, conn.id),
+    );
     if (_cronJobs == null) {
       final jobs = _feedCache.cron(scope);
       if (jobs != null) {
         _cronJobs = jobs;
         _cronScope = scope;
+      } else {
+        final kept = ScreenSnapshots.peek(HomeFeedCache.keptCron, conn, owner);
+        if (kept != null) {
+          _cronJobs = kept;
+          _cronFromKept = true;
+        } else {
+          unawaited(
+            ScreenSnapshots.load(HomeFeedCache.keptCron, conn, owner).then((
+              kept,
+            ) {
+              if (kept == null ||
+                  !mounted ||
+                  _locked ||
+                  !ticket.isCurrent ||
+                  _active?.id != conn.id ||
+                  // The read landed (or failed) first.
+                  _cronJobs != null ||
+                  _cronFailed) {
+                return;
+              }
+              setState(() {
+                _cronJobs = kept;
+                _cronFromKept = true;
+                _activityRevision++;
+              });
+            }),
+          );
+        }
       }
     }
     if (_tasksBoard == null) {
-      final board = _feedCache.tasks(scope);
-      if (board != null) {
-        _tasksBoard = board;
+      final cached = _feedCache.tasks(scope);
+      if (cached != null) {
+        _tasksBoard = cached;
         _tasksScope = scope;
+      } else if (!conn.sshGateway) {
+        final kept = ScreenSnapshots.peek(
+          HomeFeedCache.keptTasks,
+          conn,
+          owner,
+          scope: board,
+        );
+        if (kept != null) {
+          _tasksBoard = kept;
+          _tasksFromKept = true;
+        } else {
+          unawaited(
+            ScreenSnapshots.load(
+              HomeFeedCache.keptTasks,
+              conn,
+              owner,
+              scope: board,
+            ).then((kept) {
+              if (kept == null ||
+                  !mounted ||
+                  _locked ||
+                  !ticket.isCurrent ||
+                  _active?.id != conn.id ||
+                  _tasksBoard != null ||
+                  _tasksFailed) {
+                return;
+              }
+              setState(() {
+                _tasksBoard = kept;
+                _tasksFromKept = true;
+                _activityRevision++;
+              });
+            }),
+          );
+        }
       }
     }
   }
@@ -1279,6 +1502,7 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
       });
       _followProfileScope(active);
       _configureActivitySource(active);
+      _followAgentChats(active);
       _openArrivalChat(active);
       // cs1215: the last known recents paint while the network read runs;
       // neither waits for the other.
@@ -1288,6 +1512,194 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
     } finally {
       if (epoch == _reloadEpoch) _completeInitialLoad();
     }
+  }
+
+  /// Reads [connection]'s agent threads; another connection (or the same one
+  /// edited) starts empty.
+  void _followAgentChats(SavedConnection? connection) {
+    final directory =
+        widget.agentsDirectory ?? ConsoleAgentsDirectory.instance;
+    final key =
+        connection == null || directory == null || connection.sshGateway
+        ? ''
+        : ConsoleAgentsHub.keyOf(connection);
+    if (key == _agentChatsKey) return;
+    _agentChats?.dispose();
+    _agentChats = null;
+    _dropThreads();
+    _agentChatsKey = key;
+    if (connection == null || directory == null || key.isEmpty) return;
+    _hilFeed = WorkFeed.acquire(connection, hub: directory.effectiveHub)
+      ..addListener(_onThreadsChanged);
+    final feed = _agentChats = AgentChatsFeed(
+      connection,
+      hub: directory.effectiveHub,
+    );
+    feed.addListener(() {
+      if (mounted && identical(feed, _agentChats)) setState(() {});
+    });
+  }
+
+  void _onThreadsChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _dropThreads() {
+    _hilFeed
+      ?..removeListener(_onThreadsChanged)
+      ..release();
+    _hilFeed = null;
+  }
+
+  /// What other servers' Hilos wait for (desktop review finding 5): told on
+  /// this Home too, each opening on its own server.
+  List<HomeThreadAsk> _otherServersAsks(SavedConnection conn) => [
+    for (final (:feed, :need)
+        in WorkServersWatch.instance?.needsBesides(conn.id) ??
+            const <({WorkFeed feed, WorkNeed need})>[])
+      if (feed.work(need.work) case final work)
+        HomeThreadAsk(
+          key: '${feed.connection.id}/${need.id}',
+          kind: need.kind,
+          title: work?.title ?? need.subject(feed.agentLabel),
+          work: work,
+          who: work?.createdBy.label ?? '',
+          profileName: work?.createdBy.profile,
+          connection: feed.connection,
+          server: feed.connection.label,
+        ),
+  ];
+
+  /// Hilos as the board shows them; null where no server has any.
+  HomeThreads? _homeThreads(SavedConnection conn) {
+    final feed = _hilFeed;
+    final others = _otherServersAsks(conn);
+    if (feed == null || feed.connection.id != conn.id || !feed.visible) {
+      return others.isEmpty
+          ? null
+          : HomeThreads(connectionId: conn.id, asks: others);
+    }
+    final works = [
+      ...feed.works.where((work) => work.needsYou),
+      ...feed.works.where((work) => !work.needsYou && work.state.live),
+      ...feed.works.where((work) => !work.needsYou && !work.state.live),
+    ];
+    return HomeThreads(
+      connectionId: conn.id,
+      nameOf: feed.agentLabel,
+      works: List.unmodifiable(works),
+      asks: [
+        for (final need in feed.needs.needs)
+          if (feed.work(need.work) case final work)
+            HomeThreadAsk(
+              key: need.id,
+              kind: need.kind,
+              title: work?.title ?? need.subject(feed.agentLabel),
+              work: work,
+              who: work?.createdBy.label ?? '',
+              profileName: work?.createdBy.profile,
+            ),
+        ...others,
+      ],
+    );
+  }
+
+  /// A «Te necesita» row opens the chat of its thread, on its own server;
+  /// one whose thread is not loaded yet opens that server's Conversations,
+  /// where the chat's card tells its threads. Never a list of threads.
+  Future<void> _openThreadAsk(HomeThreadAsk ask) async {
+    final connection = ask.connection;
+    if (connection == null) return _openThread(ask.work);
+    final work = ask.work;
+    if (work == null) {
+      openDockSessions(context, connection, widget.connManager);
+      return;
+    }
+    final hub = WorkServersWatch.instance?.feedOf(connection.id)?.hub;
+    await openWorkOrChat(context, connection, work, hub: hub);
+    if (mounted) _refreshWhenUncovered();
+  }
+
+  /// A thread opens its chat; the card itself (no thread) opens
+  /// Conversations: «Chats con trabajo en marcha» are chats.
+  Future<void> _openThread(Work? work) async {
+    final feed = _hilFeed;
+    if (feed == null) return;
+    if (work == null) {
+      openDockSessions(context, feed.connection, widget.connManager);
+      return;
+    }
+    await openWorkOrChat(context, feed.connection, work, hub: feed.hub);
+    if (mounted) _refreshWhenUncovered();
+  }
+
+  Future<void> _openAgentThread(AgentSession thread) async {
+    final feed = _agentChats;
+    if (feed == null) return;
+    final ({ConsoleAgentsLease lease, AgentThreadController thread}) opened;
+    try {
+      opened = feed.open(thread);
+    } on ConsoleAgentsException catch (error) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(content: Text(AgentsTexts.of(context).error(error))),
+      );
+      return;
+    }
+    final Future<void> route;
+    try {
+      route = openAgentThread(
+        context,
+        opened.thread,
+        agent: feed.agentOf(thread),
+        hub: feed.hub,
+      );
+    } finally {
+      // The route holds its own lease by now.
+      opened.lease.release();
+    }
+    await route;
+    if (mounted) _refreshWhenUncovered();
+  }
+
+  /// The recents rows: [chats] with the server's agent threads dated among
+  /// them, newest first, none further down than the rows Home reads. No
+  /// Hermes row is removed or reordered.
+  List<HomeChatItem> _withAgentThreads(List<HomeChatItem> chats) {
+    final feed = _agentChats;
+    if (feed == null || feed.sessions.isEmpty) return chats;
+    final threads = [...feed.sessions]
+      ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    final limit = _homeRecentLimit();
+    final merged = [...chats];
+    final grouped = _hilFeed?.visible ?? false;
+    for (final thread in threads) {
+      // A session of a thread (Hilos) shows as that thread.
+      if (grouped && thread.work != null) continue;
+      final at = DateTime.fromMillisecondsSinceEpoch(
+        (thread.updatedAt * 1000).round(),
+      );
+      var index = merged.indexWhere((c) => c.at.isBefore(at));
+      if (index < 0) index = merged.length;
+      if (index >= limit) break;
+      final label = feed.labelOf(thread);
+      merged.insert(
+        index,
+        HomeChatItem(
+          // A thread id and a Hermes session id cannot collide.
+          key: 'console-agent:${thread.id}',
+          title: agentThreadTitle(
+            title: thread.title,
+            agentName: label,
+            cwd: thread.cwd,
+          ),
+          preview: thread.cwd.isEmpty ? '' : shortServerPath(thread.cwd),
+          at: at,
+          serverAgent: label,
+          ref: thread,
+        ),
+      );
+    }
+    return merged;
   }
 
   /// The onboarding's «Open chat» left a one-shot request for this
@@ -1493,6 +1905,10 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
     // «connecting» / «offline» flicker every few seconds.
     final quiet = _quietStatusRefresh;
     _quietStatusRefresh = false;
+    // The agent threads among the recents are read alongside; Home never
+    // waits on them.
+    unawaited(_agentChats?.refresh());
+    unawaited(_hilFeed?.refresh(force: false));
     try {
       await _refreshStatusChecked(refreshEpoch, quiet);
     } catch (error) {
@@ -1686,16 +2102,25 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
       merged[captured.id] = captured;
     }
     if (!draftTicket.isCurrent) drafts = [];
+    final listed = merged.values.toList(growable: false);
     for (final draft in drafts.where(
       (draft) => Session.profileOwner(draft.profile) == ownerProfile,
     )) {
-      final localDraft = draft.toSession(
-        fallbackTitle: Strings.of(context).drawerNewChat,
-      );
       final authoritativeSession = merged[draft.sessionId];
-      merged[draft.sessionId] = authoritativeSession == null
-          ? localDraft
-          : authoritativeSession.copyWith(hasLocalDraft: true);
+      if (authoritativeSession != null) {
+        merged[draft.sessionId] = authoritativeSession.copyWith(
+          hasLocalDraft: true,
+        );
+        continue;
+      }
+      // Mismo criterio que la lista: el borrador de una conversación que el
+      // servidor ya conoce no se pinta como fila propia (archivarla con texto
+      // en el compositor la resucitaba aquí y en Conversaciones).
+      final localDraft = draft
+          .toSession(fallbackTitle: Strings.of(context).drawerNewChat)
+          .homeDraftTile(listed);
+      if (localDraft == null) continue;
+      merged[draft.sessionId] = localDraft;
     }
     final visibleSessions = merged.values.toList()
       ..sort((a, b) => b.lastActivityAt.compareTo(a.lastActivityAt));
@@ -1739,6 +2164,7 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
             .where((s) => !archive.isSessionDeleted(s))
             .toList();
         _showingColdStartRecents = false;
+        _recentsGeneration++;
       }
       _recentListFailed = ok && listReadUnavailable;
       _recentListLoginRefused = _recentListFailed && listLoginRefused;
@@ -2067,6 +2493,8 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
     if (!mounted || epoch != _cronEpoch || _active?.id != conn.id) return;
     if (jobs != null) {
       _feedCache.putCron(scope, jobs);
+      // The next opening, after a relaunch too, paints it at once.
+      ScreenSnapshots.save(HomeFeedCache.keptCron, conn, profile, jobs);
       // The Cron launcher widget shows this same listing (no request of its
       // own): this profile's jobs.
       unawaited(
@@ -2078,7 +2506,10 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
       );
     }
     setState(() {
-      if (jobs != null) _cronJobs = jobs;
+      // A list kept on the phone is no proof the server answers: a failed
+      // first read shows its failure as before.
+      if (jobs != null || _cronFromKept) _cronJobs = jobs;
+      _cronFromKept = false;
       _cronFailed = jobs == null;
       _activityRevision++;
     });
@@ -2088,6 +2519,7 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
   /// minute, in the background, beside the cron list. A read that fails
   /// keeps the board before it and says so.
   Future<void> _refreshTasks(SavedConnection conn, {bool force = false}) async {
+    if (conn.sshGateway) return;
     final loader =
         widget.tasksLoader ??
         (widget.clientFactory == null ? _defaultTasksLoader : null);
@@ -2104,6 +2536,10 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
     _tasksReadAt = now;
     _tasksScope = scope;
     final epoch = ++_tasksEpoch;
+    // The board and profile this read is for (the loader reads the
+    // watched board).
+    final profile = widget.connManager.activeProfileFor(conn.id);
+    final watched = KanbanWatchBoard.read(widget.connManager.prefs, conn.id);
     KanbanBoard? board;
     try {
       board = await loader(conn);
@@ -2114,6 +2550,14 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
     if (!mounted || epoch != _tasksEpoch || _active?.id != conn.id) return;
     if (board != null) {
       _feedCache.putTasks(scope, board);
+      // The next opening, after a relaunch too, paints it at once.
+      ScreenSnapshots.save(
+        HomeFeedCache.keptTasks,
+        conn,
+        profile,
+        board,
+        scope: HomeFeedCache.keptTasksScope(watched),
+      );
       // The Tareas launcher widget shows this same board (no request of its
       // own).
       unawaited(
@@ -2124,7 +2568,8 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
       );
     }
     setState(() {
-      if (board != null) _tasksBoard = board;
+      if (board != null || _tasksFromKept) _tasksBoard = board;
+      _tasksFromKept = false;
       _tasksFailed = board == null;
       _activityRevision++;
     });
@@ -2174,6 +2619,10 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
       _tasksBoard,
       _tasksFailed,
       _initialLoadComplete,
+      _agentChats?.revision,
+      _hilFeed?.revision,
+      _hilFeed?.visible,
+      _homeRecentLimit(),
       _activeProfileLabel(context),
       _activeRoster,
       snapshot,
@@ -2409,8 +2858,10 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
       approvals: approvals,
       questions: questions,
       chats: chatItems,
+      recents: _withAgentThreads(chatItems),
       chatsLoaded: _initialLoadComplete,
       mainName: _activeProfileLabel(context),
+      threads: _homeThreads(conn),
       bots: homeBoardBots(
         titleOf: (session) =>
             localizedSessionTitle(Strings.of(context), session),
@@ -2445,6 +2896,7 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
       automationsFailed: _cronFailed,
       tasks: tasksBoard == null ? null : homeTasks(tasksBoard),
       tasksFailed: _tasksFailed,
+      sshGateway: conn.sshGateway,
       limits: _limits,
       server: HomeBoardServer(
         label: conn.label,
@@ -2482,6 +2934,9 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
     retry: _retryBoardReads,
     openChat: (chat) {
       if (chat.ref case final Session session) _openChat(session);
+      if (chat.ref case final AgentSession thread) {
+        unawaited(_openAgentThread(thread));
+      }
     },
     openRoom: (roomKey) => _openInBots(
       MissionControlOpenTarget.room(sessionId: '', roomId: roomKey),
@@ -2506,6 +2961,8 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
       final conn = _active;
       if (conn != null) openDockSessions(context, conn, widget.connManager);
     },
+    openThread: (work) => unawaited(_openThread(work)),
+    openThreadAsk: (ask) => unawaited(_openThreadAsk(ask)),
   );
 
   /// Answers with the request's own existing path: the attached chat's
@@ -2750,7 +3207,8 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
       _boardArranged = store.read(conn.id, owner) != null;
       _boardLayout = store.load(conn.id, owner, team: team);
     }
-    return _boardLayout!;
+    // v30 (R8): no «Hilos» widget, not even on a board saved with it.
+    return HomeWidgetCatalog.shown(_boardLayout!);
   }
 
   void _saveLayout(SavedConnection conn, HomeBoardLayout layout) {
@@ -3189,7 +3647,11 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
         connected: _healthOk && !_socketDown,
         link: _link?.kind,
         checking: _statusChecking,
-        onSectionReturn: _reload,
+        // A section closed. Going on to another section pops the first
+        // and pushes the next at once: Home is covered, and reloading then
+        // (status, list, cron, Bot Mode…) competed with the screen opening
+        // (the owner, 8 dic). It waits to be seen, one refresh with didPopNext.
+        onSectionReturn: () => _refreshWhenUncovered(reload: true),
       ),
       body: Stack(
         fit: StackFit.expand,

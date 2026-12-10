@@ -7,6 +7,19 @@ export '../widgets/chat/chat_markdown_body.dart'
         validateRemoteChatImageTransport;
 export '../widgets/chat/chat_message_selection_area.dart';
 
+import '../console_agents/console_agents_directory.dart';
+import '../console_agents/console_agents_work_models.dart' show Work;
+import '../console_agents/ui/work/work_agent_rows.dart' show WorkChatAgentLine;
+import '../console_agents/ui/work/work_changes_panel.dart'
+    show WorkChatCambiosPanel, workCambiosCount;
+import '../console_agents/ui/work/work_chat_band.dart';
+import '../console_agents/ui/work/work_chat_forge.dart'
+    show workFolderRemoteUrl;
+import '../console_agents/ui/work/work_history_panel.dart'
+    show showChatWorkHistory;
+import '../console_agents/work_chat_anchors.dart';
+import '../console_agents/ui/work/work_wake_line.dart';
+import '../work_hermes/work_git_copy.dart' show workWarmCopies;
 import 'package:hermes_android/core/design/hicons.dart';
 import '../utils/memory_context.dart';
 import '../utils/projected_content_copy.dart';
@@ -18,6 +31,7 @@ import '../browser/agent_preview_offer_card.dart';
 import '../browser/browser_tabs.dart';
 import '../browser/in_app_tabbed_browser.dart';
 import '../models/bot_mention.dart';
+import '../services/screen_read_timing.dart' show ScreenReadMark;
 import '../services/app_error_log.dart';
 import '../services/chat_stream_trace.dart';
 import '../services/busy_input_mode.dart';
@@ -27,14 +41,16 @@ import '../services/app_lock_sensitive_read_fence.dart';
 import '../models/composer_reference.dart';
 import '../models/reference_directive.dart';
 import '../utils/large_paste.dart';
+import '../widgets/chat/chat_wallpaper.dart';
 import '../widgets/chat_mention_palette.dart';
 import '../widgets/chat_row_boundary.dart';
 import '../widgets/chat/composer_reference_palette.dart';
 import '../widgets/chat/turn_tail_follow.dart';
-import '../widgets/chat/chat_queue_chip.dart';
+import '../widgets/chat/chat_live_work.dart';
 import '../widgets/chat/delegated_work_pill.dart';
 import '../widgets/chat/bot_mention_chips.dart';
 import '../widgets/chat/chat_file_opener.dart';
+import '../widgets/chat/embeds/html_preview_intent.dart';
 import '../widgets/chat/user_message_text.dart';
 import '../widgets/chat/pasted_text_editor.dart';
 import '../services/message_reaction_prefs.dart';
@@ -49,6 +65,7 @@ import '../widgets/chat/turn_activity_pill.dart' show TurnActivityFooter;
 import '../widgets/message_avatar_header.dart' show AvatarDetailsIndent;
 import '../widgets/chat/chat_replying_indicator.dart';
 import '../widgets/chat/composer_pasted_image.dart';
+import '../widgets/chat/composer_hint.dart';
 import '../widgets/chat/console_composer.dart';
 import '../widgets/chat/chat_message_selection_area.dart';
 
@@ -68,7 +85,8 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/gestures.dart' show kTouchSlop;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart'
-    show BoxHitTestResult,
+    show
+        BoxHitTestResult,
         BoxParentData,
         ChildLayoutHelper,
         ChildLayouter,
@@ -96,6 +114,8 @@ import 'package:uuid/uuid.dart';
 
 import '../../main.dart';
 import '../models/profile_identity.dart';
+import '../models/project_move_targets.dart'
+    show folderLeafName, sessionInProjectFolder;
 import '../widgets/connection_help_action.dart';
 import '../widgets/dashboard_sign_in_event.dart';
 import 'onboarding/manual_setup_page.dart';
@@ -105,6 +125,7 @@ import '../companion/models/companion_presence_level.dart';
 import '../config/feature_flags.dart';
 import '../config/flavor.dart';
 import '../models/activity_snapshot.dart';
+import '../models/session_activity.dart' show SessionActivityScheduleKind;
 import '../models/agent_task_list.dart' show AgentTaskList;
 import '../models/attachment_draft.dart';
 import '../models/agent_profile.dart';
@@ -133,6 +154,11 @@ import '../models/desktop_control_center.dart' show SessionGoalSnapshot;
 import '../services/hermes_update_monitor.dart';
 import '../services/account_limits_controller.dart';
 import '../services/active_chat_service.dart';
+import '../services/chat_folder_controller.dart';
+import '../services/session_workspace_gateway.dart';
+import '../services/git_hub_gateway.dart';
+import '../widgets/chat/chat_folder_widgets.dart';
+import '../widgets/chat/chat_empty_greeting.dart';
 import '../services/connection_status.dart';
 import '../services/cold_start_store.dart';
 import '../services/approval_policy.dart';
@@ -145,6 +171,7 @@ export '../services/attachment_uploader.dart'
     show PendingAttachmentLimitViolation, pendingAttachmentLimitViolation;
 import '../services/chat_content_extractor.dart';
 import '../services/chat_draft_store.dart';
+import '../services/chat_display_prefs.dart';
 import '../services/chat_preference_store.dart';
 import '../services/desktop_gateway_capabilities.dart';
 import '../services/composer_completion_scheduler.dart';
@@ -157,7 +184,9 @@ import '../services/failed_delegation_roster.dart';
 import '../services/historical_delegation_rows.dart';
 import '../services/generated_image_fetch.dart';
 import '../services/link_preview_fetch.dart';
+import '../services/generated_image_dedup.dart';
 import '../services/generated_image_service.dart';
+import '../utils/user_image_prefix_stripper.dart';
 import '../services/artifact_media.dart';
 import '../services/generated_media_service.dart';
 import '../services/media_prefetcher.dart';
@@ -186,6 +215,7 @@ import '../widgets/chat_connection_recovery_row.dart';
 import '../widgets/hermes_notice.dart';
 import '../widgets/inline_message_editor.dart';
 import '../widgets/island.dart';
+import '../widgets/lost_turn_notice.dart';
 import '../widgets/user_server_attachment_card.dart';
 import 'foreground_conversation_reader.dart';
 import '../services/voice/client_direct_voice_routes.dart';
@@ -234,6 +264,7 @@ import '../utils/assistant_operational_artifacts.dart';
 import '../utils/assistant_suggestions.dart';
 import '../utils/chat_ask_about.dart';
 import '../utils/chat_inline_refs.dart';
+import '../widgets/chat/chat_news_card.dart' show ChatNewsPreviewResolver;
 import '../widgets/chat/live_reply_reveal.dart';
 import '../widgets/chat/reply_bubble.dart';
 import '../widgets/chat/live_turn_window.dart' show LiveReasoningSnippet;
@@ -255,8 +286,8 @@ import 'screen_peek_screen.dart';
 import 'soul_screen.dart';
 import 'tasks_screen.dart';
 import 'chat_prompt_index.dart';
-import '../services/pinned_prompt_prefs.dart';
-import '../widgets/chat/chat_pinned_prompt_header.dart';
+import '../widgets/chat/console_capsule.dart'
+    show ConsoleLoneScrollToEnd, ConsoleScrollToEndScope;
 import 'chat_render_projection.dart';
 import 'turn_activity_memory.dart';
 import '../widgets/action_approval.dart';
@@ -279,10 +310,13 @@ import '../utils/approval_display.dart';
 import '../widgets/chat/tool_output_cards.dart';
 import '../widgets/chat/turn_changes_sheet.dart';
 import '../widgets/chat/review_notice_row.dart';
+import '../widgets/chat/chat_display_filter.dart';
 import '../widgets/chat/turn_memory_pill.dart';
 import '../widgets/chat_control_sheet.dart';
 import '../services/git_review_controller.dart';
 import '../services/git_review_gateway.dart';
+import '../services/git_turn_capture.dart';
+import 'git_cambios_parts.dart' show GitNoRepoView;
 import 'git_hub_screen.dart';
 import '../widgets/hermes_drawer.dart';
 import '../widgets/owned_resource_host.dart';
@@ -297,11 +331,10 @@ import '../services/desktop_control_gateway.dart'
     show HermesProjectFileWritesGateway, HermesProjectFilesGateway;
 import '../services/ssh_manager.dart' show SshConfig;
 import '../services/ssh_session_kind.dart' show SshSessionKind;
-import '../services/ssh_session_service.dart'
-    show SshSessionPhase;
+import '../services/ssh_session_service.dart' show SshSessionPhase;
 import '../services/terminal_sessions.dart' show TerminalRecentStore;
 import '../widgets/ssh_sessions_sheet.dart';
-import '../widgets/ssh_host_key_dialog.dart';
+import '../browser/ssh_loopback_reach.dart';
 import '../browser/browser_loopback_reach.dart';
 import '../browser/in_app_browser_policy.dart' show isBrowsableWebUri;
 import '../services/ssh_profile_presence.dart';
@@ -315,8 +348,7 @@ import '../companion/models/companion_mood.dart';
 import '../widgets/interactive_prompt_card.dart';
 import '../widgets/markdown_table.dart';
 import '../widgets/mission_profile_avatar.dart';
-import '../bots/data/bot_mode_repository.dart'
-    show TuiBotModeGateway;
+import '../bots/data/bot_mode_repository.dart' show TuiBotModeGateway;
 import '../bots/state/bot_delivery_watch.dart';
 import '../bots/ui/bot_identity.dart';
 import '../bots/ui/profile/profile_model_picker.dart' show ProfileModelEdits;
@@ -350,6 +382,8 @@ import '../design/modal.dart'
 import 'subagent_detail_screen.dart'
     show SubagentTranscriptPage, subagentIsLive;
 import '../widgets/floating_chat_header.dart';
+import '../widgets/mascot/header_mascot.dart'
+    show companionStateOfHeader, headerMascotStateOf;
 import '../widgets/activity_task_linger.dart';
 import '../widgets/stacked_image_cards.dart';
 import '../widgets/read_only.dart';
@@ -372,7 +406,8 @@ import 'lock_screen.dart';
 import '../widgets/chat_find_bar.dart';
 import '../widgets/hermes_streaming_cursor.dart';
 import '../widgets/chat_prompt_sheet.dart';
-import '../widgets/loading_skeleton.dart' show ChatLoadingSkeleton, DelayedSkeleton;
+import '../widgets/loading_skeleton.dart'
+    show ChatLoadingSkeleton, DelayedSkeleton;
 import '../utils/transcript_search.dart';
 import '../utils/plain_preview.dart';
 import '../feedback/haptics.dart';
@@ -1383,6 +1418,7 @@ WidgetBuilder? gitViewsTerminalBuilder(
 
 enum _ChatControlAction {
   voiceSettings,
+  folder,
   find,
   newChat,
   desktop,
@@ -1396,10 +1432,11 @@ enum _ChatControlAction {
   usage,
   permissions,
   prompts,
-  showPinnedPrompt,
+  history,
   subagents,
   showHiddenSubagents,
   content,
+  display,
   branch,
   details,
   cron,
@@ -1790,7 +1827,8 @@ class _ChatScreenState extends State<ChatScreen>
               )
             : null;
         final files = pinnedFiles ?? _filesGateway;
-        final writes = pinnedFiles ??
+        final writes =
+            pinnedFiles ??
             (gateway is HermesProjectFileWritesGateway
                 ? gateway as HermesProjectFileWritesGateway
                 : null);
@@ -1839,6 +1877,14 @@ class _ChatScreenState extends State<ChatScreen>
       case ChatWorkspaceTab.git:
         final gateway = _gitGateway;
         final repo = _gitRepoPath;
+        // v31 (owner 1 Dec, G5/G7): a chat without a folder says what the
+        // panel is for and offers the chat's folder sheet.
+        void chooseFolder() => unawaited(
+          showChatFolderSheet(context, controller: _chatFolder, folder: repo),
+        );
+        if (gateway != null && repo == null) {
+          return Scaffold(body: GitNoRepoView(onChooseFolder: chooseFolder));
+        }
         if (gateway == null || repo == null) {
           return Scaffold(
             body: Center(child: Text(Strings.of(context).gitFailureUnknown)),
@@ -1850,27 +1896,60 @@ class _ChatScreenState extends State<ChatScreen>
         final policy = context
             .findAncestorStateOfType<HermesAppState>()
             ?.approvalPolicy;
-        return ChatWorkspacePanel(
+        final changes = GitHubScreen(
+          // Keyed by the folder, as Desktop's `ReviewPaneContent` keys its
+          // review by cwd: another folder is another review.
+          key: ValueKey('chat-git-panel-$repo'),
+          gateway: gateway,
+          connectionId: widget.connection.id,
+          repoPath: repo,
+          sessionReadOnly:
+              policy?.effectiveMode(widget.session.id) == ApprovalMode.readOnly,
+          // Conflicts are solved in the terminal: its tab, beside Git.
+          onOpenTerminal: _sshAvailable(context)
+              ? () => _workspaceFor(context).open(ChatWorkspaceTab.terminal)
+              : null,
+          // v31 (owner 1 Dec, G9): the agent saves; no «Guardar» here.
+          agentSaves: true,
+          onChooseFolder: chooseFolder,
+          // It opens on what it read last of this folder (the owner, 8 Dec:
+          // «abrir todo al toque»), never another profile's.
+          snapshotConnection: widget.connection,
+          snapshotProfile: _effectiveSessionProfile,
+        );
+        final agents = ConsoleAgentsDirectory.instance;
+        // `[lecturas]`: this sheet is the audited «cambios» (chosen, or
+        // restored with the chat); the same changes view elsewhere is not.
+        return ScreenReadMark(
+          screen: 'cambios',
+          child: ChatWorkspacePanel(
           // The folder in the context line, as the Terminal's shell folder.
           header: ChatWorkspacePanelHeader(
             icon: chatWorkspaceTabIcon(ChatWorkspaceTab.git),
             title: repo,
             detail: widget.connection.label,
           ),
-          child: GitHubScreen(
-            // Keyed by the folder, as Desktop's `ReviewPaneContent` keys its
-            // review by cwd: another folder is another review.
-            key: ValueKey('chat-git-panel-$repo'),
-            gateway: gateway,
-            connectionId: widget.connection.id,
-            repoPath: repo,
-            sessionReadOnly:
-                policy?.effectiveMode(widget.session.id) ==
-                ApprovalMode.readOnly,
-            // Conflicts are solved in the terminal: its tab, beside Git.
-            onOpenTerminal: _sshAvailable(context)
-                ? () => _workspaceFor(context).open(ChatWorkspaceTab.terminal)
-                : null,
+          // Where the server has Hilos, «Cambios» gains the folder's pull
+          // requests and issues.
+          child: agents == null || widget.connection.sshGateway
+              ? changes
+              : WorkChatCambiosPanel(
+                  key: ValueKey('chat-git-cambios-$repo'),
+                  connection: widget.connection,
+                  hub: agents.effectiveHub,
+                  folder: repo,
+                  sessions: _hilSessions,
+                  changes: changes,
+                  // m1474: the repository chosen in «Cambiar ▾» is this
+                  // chat's (by its stored session, which a new chat only
+                  // gets once saved); its folder's remote is read from
+                  // `.git/config`.
+                  chatId: _hilStoredSession ?? widget.session.id,
+                  readRemote: () => _folderRemoteUrl(repo),
+                  // «Trabajar» (the owner, 7 Dec): this chat's agent creates the
+                  // thread.
+                  askChat: _askChatFromCambios,
+                ),
           ),
         );
       case ChatWorkspaceTab.browser:
@@ -1897,6 +1976,17 @@ class _ChatScreenState extends State<ChatScreen>
     ),
     _ => null,
   };
+
+  /// The URL of [folder]'s git remote, read from its `.git/config` through
+  /// the server's file routes (m1474); null when they cannot read it.
+  Future<String?> _folderRemoteUrl(String folder) async {
+    final files = _filesGateway;
+    if (files == null || files.projectFilesKnownUnsupported) return null;
+    return workFolderRemoteUrl((path) async {
+      final read = await files.readProjectFileText(path);
+      return read.binary ? null : read.text;
+    }, folder);
+  }
 
   /// The server's folder routes (`/api/fs`) of this conversation's gateway,
   /// what Desktop's Files pane reads; null when it has none.
@@ -1925,25 +2015,10 @@ class _ChatScreenState extends State<ChatScreen>
         '${profile.method.name}|$_sshProfileRevision';
   }
 
-  BrowserLoopbackReach Function()? get _browserLoopbackReach {
-    if (_sshProfile == null) return null;
-    final app = context.findAncestorStateOfType<HermesAppState>();
-    if (app == null) return null;
-    final id = widget.connection.id;
-    return () => BrowserLoopbackReach.overSsh(
-      live: () {
-        final session = app.sshSessions.of(id);
-        return session?.phase.value == SshSessionPhase.ready
-            ? session?.client
-            : null;
-      },
-      connect: () => app.sshManager.connect(
-        id,
-        onHostKey: (prompt) async =>
-            mounted && await showSshHostKeyDialog(context, prompt),
-      ),
-    );
-  }
+  BrowserLoopbackReach Function()? get _browserLoopbackReach =>
+      _sshProfile == null
+      ? null
+      : sshLoopbackReach(context, widget.connection.id);
 
   /// 1.4.3: the pane bar's Herdr button (its place was there, never
   /// filled) for the Terminal of a profile whose session is Herdr, once the
@@ -2006,8 +2081,7 @@ class _ChatScreenState extends State<ChatScreen>
       if (ssh) ChatWorkspaceTab.terminal,
       // Herdr's agents ride the same SSH connection as the terminal: beside
       // it.
-      if (ssh && FeatureFlags.instance.agentsSection)
-        ChatWorkspaceTab.agents,
+      if (ssh && FeatureFlags.instance.agentsSection) ChatWorkspaceTab.agents,
       if (ssh) ChatWorkspaceTab.files,
       if (git.available || gitOpen) ChatWorkspaceTab.git,
       ChatWorkspaceTab.browser,
@@ -2016,11 +2090,20 @@ class _ChatScreenState extends State<ChatScreen>
 
   int? _workspaceTabBadge(ChatWorkspaceTab tab) {
     if (tab != ChatWorkspaceTab.git) return null;
-    return gitNotchEntry(
-      gateway: _gitGateway,
-      repoPath: _gitRepoPath,
-      connectionId: widget.connection.id,
-    ).badge;
+    // G8: the chat's own changes plus those of its threads' copies, as
+    // «Todo el chat» lists them.
+    return workCambiosCount(
+      gitNotchEntry(
+        gateway: _gitGateway,
+        repoPath: _gitRepoPath,
+        connectionId: widget.connection.id,
+      ).badge,
+      _hilWorks,
+      _gitRepoPath,
+      statusOf: (key) =>
+          GitStatusCache.instance.statusOf(widget.connection.id, key)?.changed,
+      sessions: _hilSessions,
+    );
   }
 
   StreamSubscription<ActiveChatEvent>? _chatSub;
@@ -2071,13 +2154,12 @@ class _ChatScreenState extends State<ChatScreen>
       <String, _RememberedPill>{};
   static const int _rememberedPillsCap = 64;
 
-  String get _rememberedPillPrefsKey =>
-      'chat_pill_memory_v1.$_pinnedPromptChatKey';
+  String get _rememberedPillPrefsKey => 'chat_pill_memory_v1.$_chatPrefsKey';
 
   /// The remembered pill of this conversation: from this run, else from the
   /// preferences the last run wrote (read synchronously, once).
   _RememberedPill? get _rememberedPill {
-    final key = _pinnedPromptChatKey;
+    final key = _chatPrefsKey;
     final known = _rememberedPills[key];
     if (known != null) return known;
     final raw = _lastReadPrefs?.getString(_rememberedPillPrefsKey);
@@ -2093,7 +2175,7 @@ class _ChatScreenState extends State<ChatScreen>
     DesktopReasoningEffort? reasoning,
     bool? fast,
   }) {
-    final key = _pinnedPromptChatKey;
+    final key = _chatPrefsKey;
     final before = _rememberedPill ?? const _RememberedPill();
     _rememberedPills.remove(key);
     final after = before.copyWith(
@@ -2360,6 +2442,17 @@ class _ChatScreenState extends State<ChatScreen>
   ForegroundConversationReader? _passiveConversationReader;
   bool _chatRouteVisible = false;
 
+  /// The chat's own pane is on screen: its tickers run. False while a
+  /// workspace panel takes the screen («Solo trabajo»: «Cambios» on a
+  /// phone), which keeps the chat mounted out of sight, and while another
+  /// route covers it.
+  bool _chatPaneShown = true;
+
+  /// Out of sight behind a workspace panel in its own route (not behind
+  /// another route, which [_chatRouteVisible] already says): its polls stop,
+  /// as Desktop's keep-alive panes do (`usePaneVisible`).
+  bool _chatPaneHiddenInRoute = false;
+
   /// The chat was on top when the App Lock screen covered it: it is what the
   /// user sees once they unlock.
   bool _coveredByAppLock = false;
@@ -2575,6 +2668,11 @@ class _ChatScreenState extends State<ChatScreen>
   VoidCallback acquireSubagentDetailLeaseForTesting() =>
       _acquireSubagentDetailLease();
 
+  /// The passive transcript reader runs (`ForegroundConversationReader`).
+  @visibleForTesting
+  bool? get passiveReaderVisibleForTesting =>
+      _passiveConversationReader?.visible;
+
   String get _subagentGroupKey =>
       '${widget.connection.id}.${widget.session.logicalId}';
 
@@ -2762,6 +2860,10 @@ class _ChatScreenState extends State<ChatScreen>
   // Resolviendo una aprobación del agente (deshabilita los botones).
   bool _resolvingInteractivePrompt = false;
   final Set<String> _openingSubagentSessionIds = {};
+
+  /// Card turns withdrawn before their transport started. Their hidden text
+  /// stays the chat's last prompt; Retry must not send it as a visible one.
+  final Set<String> _withdrawnPreviewTurnIds = {};
   StreamSubscription<SttResult>? _sttSub;
   // Salvaguarda: si tras pulsar "parar" el reconocedor no emite resultado final
   // (p.ej. se quedó colgado sin pack de idioma), reseteamos la UI igualmente
@@ -2853,7 +2955,12 @@ class _ChatScreenState extends State<ChatScreen>
   ChatPreferenceStore? _chatPreferenceStore;
   String? _chatPreferenceLogicalId;
   int _chatPreferenceScopeEpoch = 0;
-  String? _markedNotificationSessionId;
+
+  /// This chat's own «what is shown» choices (tool calls, memory notes);
+  /// unchanged ones follow the device-wide «In new chats» values.
+  ChatDisplayOverrides _displayOverrides = const ChatDisplayOverrides();
+  String? _displayOverridesLogicalId;
+  final Object _notificationRoute = Object();
   // Nombre del agente para el marcador del mensaje y el chat vacío — refleja
   // VERBATIM el título del header configurable en Ajustes ('header_title').
   // Por defecto coincide con el del Home. Solo display.
@@ -2872,14 +2979,13 @@ class _ChatScreenState extends State<ChatScreen>
   late final _scrollController = _ChatTranscriptScrollController(
     _streamingViewportLock,
   );
-  // La flecha "ir al final" se aísla en un notifier: mostrarla/ocultarla no
+  // «El lector está lejos del final» se aísla en un notifier: cambiarlo no
   // reconstruye la pantalla (crítico cuando se pausa el seguimiento con el
-  // dedo durante el streaming).
-  // The arrow floats over the list and reserves no padding: it shows only
-  // once the reader is 100 px or more above the newest row, so it never
-  // covers it. A reserve toggled on the same frame as the arrow used to pull
-  // the list back ~26 px in the middle of an animation to the bottom (the
-  // padding shrank while the driven activity kept fixing absolute pixels).
+  // dedo durante el streaming). Lo leen la cuenta de «n nuevos» de los
+  // palitos y la cabecera compacta del bot. Cuenta a partir de 100 px por
+  // encima de la fila más nueva, y no reserva padding: una reserva que
+  // cambiaba en el mismo fotograma tiraba de la lista ~26 px a mitad de una
+  // animación al final.
   final ValueNotifier<bool> _scrollToBottomVisibility = ValueNotifier(false);
   set _showScrollToBottom(bool value) {
     if (_scrollToBottomVisibility.value == value) return;
@@ -2897,12 +3003,21 @@ class _ChatScreenState extends State<ChatScreen>
   // nunca por frame ni por scroll.
   final ValueNotifier<int> _newWhileAway = ValueNotifier(0);
 
+  /// The messages counted away from the end (tests).
+  @visibleForTesting
+  ValueListenable<int> get debugNewWhileAway => _newWhileAway;
+
+  /// The way to the end, as the capsule's ↓ takes it (tests).
+  @visibleForTesting
+  void debugScrollToBottom() => _scrollToBottom();
+
   // True only while the entry landing walks the lazy list up to the first
   // unread row. Each walk step is a real scroll offset; painting them would
   // show the transcript jumping upward screen by screen before it lands.
   final ValueNotifier<bool> _transcriptConcealed = ValueNotifier(false);
 
-  // Sticky prompt: the prompt of the turn whose reply spans the viewport top.
+  // Sticky prompt: the prompt of the turn whose reply spans the viewport top
+  // (the scrubber's current mark).
   // Recomputed at most once per frame (post-frame, scheduled from the scroll
   // listener and from a new transcript snapshot), reading only the attached
   // anchors plus the snapshot the last build used: never a transcript walk
@@ -2912,19 +3027,6 @@ class _ChatScreenState extends State<ChatScreen>
   );
   List<Map<String, dynamic>> _stickySource = const [];
 
-  /// Whether the transcript above the bottom bars leaves the pinned prompt's
-  /// band room to show ([_followPinnedBandRoom]).
-  final ValueNotifier<bool> _pinnedBandFits = ValueNotifier(true);
-
-  /// Where the island ends, from the top of the chat's own place; null until
-  /// it is laid out ([_onIslandExtent]).
-  final ValueNotifier<double?> _islandBottom = ValueNotifier(null);
-  bool _islandBottomPending = false;
-
-  /// The pinned prompt's band layer: the island is measured from its top.
-  final GlobalKey _pinnedBandLayerKey = GlobalKey(
-    debugLabel: 'chat-pinned-band-layer',
-  );
   Map<Map<String, dynamic>, int>? _stickyIndex;
 
   /// Laid-out slices of long replies that own no reader anchor, with the
@@ -2933,12 +3035,11 @@ class _ChatScreenState extends State<ChatScreen>
       Map<RenderBox, Map<String, dynamic>>.identity();
   bool _stickyUpdateScheduled = false;
 
-  /// The pinned prompt does not decide anything while the chat is opening:
-  /// the route is still sliding in and the entry landing may still walk to
-  /// the first unread row (which hides the transcript and moves what is at
-  /// the top). It is decided once, from the first settled layout, so the
-  /// chip appears once (the band's short fade) and never leaves and comes
-  /// back. It also keeps the opening frames free of the anchor walk.
+  /// The turn at the top is not decided while the chat is opening: the
+  /// route is still sliding in and the entry landing may still walk to the
+  /// first unread row (which hides the transcript and moves what is at the
+  /// top). It is decided once, from the first settled layout, which also
+  /// keeps the opening frames free of the anchor walk.
   bool _pinnedEntrySettled = false;
   bool _entryLandingPending = false;
   Animation<double>? _entryRouteAnimation;
@@ -2996,8 +3097,8 @@ class _ChatScreenState extends State<ChatScreen>
   bool _isSystemChipRow(Map<String, dynamic> message) =>
       _jobChipLabel(message['content'] as String, Strings.of(context)) != null;
 
-  /// The prompt to pin, or null when the reply at the top has none loaded or
-  /// the prompt's own bubble is (partly) on screen.
+  /// The prompt of the turn at the reader's top, or null when the row at
+  /// the top has none loaded.
   Map<String, dynamic>? _stickyPromptCandidate() {
     Map<String, dynamic>? topMessage;
     var topOffset = double.infinity;
@@ -3041,257 +3142,13 @@ class _ChatScreenState extends State<ChatScreen>
       isSystemRow: _isSystemChipRow,
     );
     if (promptIndex == null) return null;
-    final prompt = source[promptIndex];
-    final promptAnchor = _messageAnchors[prompt];
-    final promptTop = _ChatStreamingViewportLock._visualOffsetInViewport(
-      promptAnchor,
-    );
-    final promptHeight = promptAnchor is ChatAnswerAnchorRenderBox
-        ? promptAnchor.laidOutHeight
-        : null;
-    if (promptTop != null &&
-        promptHeight != null &&
-        promptTop + promptHeight > readTop) {
-      return null;
-    }
-    return prompt;
+    return source[promptIndex];
   }
 
-  String get _pinnedPromptChatKey =>
+  String get _chatPrefsKey =>
       '${widget.connection.id}.${widget.session.logicalId}';
 
-  /// The pinned prompt's ×: hides it for this chat and offers Undo. The
-  /// chat menu can show it again later, and so can the Settings toggle.
-  void _hidePinnedPrompt() {
-    final prefs = PinnedPromptPrefs.shared;
-    final chatKey = _pinnedPromptChatKey;
-    unawaited(prefs.hideFor(chatKey));
-    final str = Strings.of(context);
-    HermesNotice.show(
-      context,
-      message: str.q90PinnedPromptHidden,
-      action: HermesNoticeAction(
-        label: str.q90PinnedPromptUndo,
-        onPressed: () => unawaited(prefs.showFor(chatKey)),
-      ),
-    );
-  }
-
-  /// What the pinned prompt follows. Built once.
-  late final Listenable _pinnedPromptListenable = Listenable.merge([
-    _stickyPrompt,
-    _pinnedBandFits,
-    _transcriptConcealed,
-    PinnedPromptPrefs.shared,
-  ]);
-
-  /// The prompt the band shows now; null while the band is shut.
-  Map<String, dynamic>? get _pinnedPromptShown {
-    final candidate = _stickyPrompt.value;
-    final prefs = PinnedPromptPrefs.shared;
-    return candidate == null ||
-            _compactHeader ||
-            !_pinnedBandFits.value ||
-            _findOpen ||
-            _transcriptConcealed.value ||
-            !prefs.enabled ||
-            prefs.isHiddenFor(_pinnedPromptChatKey)
-        ? null
-        : candidate;
-  }
-
-  /// pm1215 (QA 9494 «al hacer scroll se traba»): while the list moves the
-  /// pinned prompt changes every few frames; easing it then ran a fade
-  /// (offscreen layer) and a rebuild on every frame of the fling. Mid-scroll
-  /// the band changes at once; it only eases at rest.
-  Duration _pinnedBandDuration(BuildContext context) {
-    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    final scrolling =
-        _scrollController.hasClients &&
-        _scrollController.position.isScrollingNotifier.value;
-    return reduceMotion || scrolling ? Duration.zero : _pinnedBandMotion;
-  }
-
-  /// The room of the pinned prompt's band, [extent] tall, eased open and
-  /// shut. Nothing while it is shut: no chat keeps an empty band (gate
-  /// gint37).
-  static Widget _pinnedBandRoom({
-    required bool open,
-    required Duration duration,
-    double extent = _pinnedBandHeight,
-    Key? key,
-    Widget? child,
-  }) => TweenAnimationBuilder<double>(
-    tween: Tween(end: open ? extent : 0),
-    duration: duration,
-    curve: Curves.easeOutCubic,
-    child: child,
-    builder: (context, height, child) => SizedBox(
-      key: key,
-      height: height,
-      child: child == null
-          ? null
-          // The band slides out from under the header as its room opens.
-          : ClipRect(
-              child: OverflowBox(
-                alignment: Alignment.bottomCenter,
-                minHeight: extent,
-                maxHeight: extent,
-                child: child,
-              ),
-            ),
-    ),
-  );
-
-  /// The slim one-line pinned prompt, joined under the floating header: it
-  /// continues the header's solid band and has the same short fade below.
-  /// It lives in a layer of its own beside the header ([build]): it listens
-  /// to the pinned prompt and its preferences itself, so following the
-  /// scroll never rebuilds the screen, the transcript rows or the header,
-  /// and never repaints the header (gate gint38, pm1215 and kbp9494).
-  Widget _buildPinnedPromptHeader(Strings str) {
-    return ListenableBuilder(
-      listenable: _pinnedPromptListenable,
-      builder: (context, _) {
-        final prompt = _pinnedPromptShown;
-        final duration = _pinnedBandDuration(context);
-        Widget child = const SizedBox.shrink(
-          key: ValueKey('chat-pinned-prompt-none'),
-        );
-        if (prompt != null) {
-          final parsed = _parseUserContent(
-            (prompt['content'] ?? '').toString(),
-          );
-          var text = parsed.text.replaceAll(RegExp(r'\s+'), ' ').trim();
-          if (text.isEmpty && parsed.attachments.isNotEmpty) {
-            text = parsed.attachments.first.name;
-          }
-          // the owner (APK 9708): the chip floated over the reply and cut it
-          // («Pen…»). It is a band of the header now, as tall as
-          // [_pinnedBandHeight]: the header's solid band runs on under it
-          // and only then fades, so the reply scrolls under both, like
-          // Desktop's sticky prompt clips what it covers
-          // (use-sticky-prompt-clip.ts). It takes that room only while it
-          // shows (gate gint37: an empty band sat in every chat).
-          child = KeyedSubtree(
-            // The row's own identity: the transcript snapshot is rebuilt
-            // (cache, server, live) with new maps for the same prompt, and
-            // keying by the map made the switcher swap the same chip out
-            // and in again.
-            key: ValueKey<Object>(
-              chatReadMarkerKey(prompt) ?? identityHashCode(prompt),
-            ),
-            child: SizedBox(
-              key: const ValueKey('chat-pinned-prompt-band'),
-              height: _pinnedBandHeight,
-              child: Padding(
-                padding: const EdgeInsetsDirectional.only(end: HermesSpace.x3),
-                child: Align(
-                  alignment: AlignmentDirectional.centerEnd,
-                  child: ChatPinnedPromptHeader(
-                    key: const ValueKey('chat-sticky-prompt'),
-                    youLabel: str.cs1215PinnedPromptYou,
-                    text: text,
-                    attachmentCount: parsed.attachments.length,
-                    semanticLabel: str.pj1215StickyPromptLabel,
-                    hideLabel: str.cs1215PinnedPromptHide,
-                    onTap: () => unawaited(_revealStickyPrompt(prompt)),
-                    onHide: _hidePinnedPrompt,
-                  ),
-                ),
-              ),
-            ),
-          );
-        }
-        final switcher = AnimatedSwitcher(
-          duration: duration,
-          layoutBuilder: (current, previous) => Stack(
-            alignment: Alignment.topCenter,
-            children: [...previous, ?current],
-          ),
-          transitionBuilder: (child, animation) => AnimatedBuilder(
-            animation: animation,
-            child: child,
-            builder: (context, child) {
-              final exiting = animation.status == AnimationStatus.reverse;
-              return IgnorePointer(
-                ignoring: exiting,
-                child: ExcludeSemantics(
-                  excluding: exiting,
-                  child: FadeTransition(
-                    opacity: animation,
-                    child: SlideTransition(
-                      position: Tween(
-                        begin: const Offset(0, -0.25),
-                        end: Offset.zero,
-                      ).animate(animation),
-                      child: child,
-                    ),
-                  ),
-                ),
-              );
-            },
-          ),
-          child: child,
-        );
-        // The header's band, continued: solid under the prompt, then the
-        // header's short fade. It covers the header's own fade, which
-        // starts where the band does. In a frosting strip (Vistas v3) the
-        // chip is a piece of it and the reply shows around it, as under
-        // the header: no solid band.
-        final frosted = HermesGlassStrip.of(context) != null;
-        final bg = Theme.of(context).hermes.background;
-        const tail = FloatingChatHeader.scrimTail;
-        const total = _pinnedBandHeight + tail;
-        return _pinnedBandRoom(
-          key: const ValueKey('chat-pinned-prompt-room'),
-          open: prompt != null,
-          duration: duration,
-          extent: total,
-          child: Stack(
-            children: [
-              if (!frosted)
-                Positioned.fill(
-                  child: IgnorePointer(
-                    child: DecoratedBox(
-                      key: const ValueKey('chat-pinned-prompt-backdrop'),
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [bg, bg, bg.withValues(alpha: 0)],
-                          stops: const [0, _pinnedBandHeight / total, 1],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  SizedBox(height: _pinnedBandHeight, child: switcher),
-                  const SizedBox(height: tail),
-                ],
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  /// Over the transcript, the room the pinned prompt's band takes under the
-  /// header: the notices float below the band, never over it.
-  Widget _buildPinnedBandRoom() => ListenableBuilder(
-    listenable: _pinnedPromptListenable,
-    builder: (context, _) => _pinnedBandRoom(
-      open: _pinnedPromptShown != null,
-      duration: _pinnedBandDuration(context),
-    ),
-  );
-
-  /// Small row under the pinned prompt: a progress line while an earlier
+  /// Small row under the header: a progress line while an earlier
   /// page loads, or a retry pill after a failed one. Nothing otherwise.
   Widget _buildEarlierHistoryRow(Strings str) {
     return ValueListenableBuilder<bool>(
@@ -3403,53 +3260,6 @@ class _ChatScreenState extends State<ChatScreen>
     );
   }
 
-  /// Opens the prompt the pinned header shows. That prompt belongs to the
-  /// turn at the top edge, so it is always above: walk up from here. The
-  /// generic reveal starts at the bottom and has a frame budget, so in a
-  /// long chat (earlier pages loaded, tall replies) it never reached the
-  /// prompt and left the list wherever it ran out, up to the first message.
-  /// The prompt is looked up by its stable id on every frame, so a page
-  /// load or refresh that replaces the row objects cannot lose it; when it
-  /// cannot be built the reader stays where they were.
-  Future<void> _revealStickyPrompt(Map<String, dynamic> prompt) async {
-    if (_disposed || !mounted || !_scrollController.hasClients) return;
-    Map<String, dynamic> current() =>
-        chatRefreshFindAnchorMessage(prompt, _messages) ?? prompt;
-    _freezeStreamingFollow();
-    _streamingViewportLock.releaseLanding();
-    final start = _scrollController.position.pixels;
-    // The walk up to an unbuilt prompt is hidden, like the entry landing's:
-    // the reader sees one move, not every screen on the way.
-    final walk = !(_messageAnchors[current()]?.attached ?? false);
-    if (walk) _transcriptConcealed.value = true;
-    try {
-      final reached = await _materializeTranscriptAnchor(
-        current(),
-        resolve: current,
-        fromBottom: false,
-        // The list keeps a 1000 px cache on both sides: a step of one
-        // viewport plus that cache still builds every row it passes.
-        stepExtent: (position) => position.viewportDimension + 1000,
-      );
-      if (_disposed || !mounted || !_scrollController.hasClients) return;
-      final anchor = _messageAnchors[current()];
-      if (reached != true || anchor == null || !anchor.attached) {
-        if (reached == false) _scrollController.position.jumpTo(start);
-        return;
-      }
-      await scrollChatAnswerToStart(
-        anchor,
-        _scrollController.position,
-        duration: walk || _reduceMotion
-            ? Duration.zero
-            : chatNavigationDuration,
-        topInset: _readTop,
-      );
-    } finally {
-      if (walk && !_disposed) _transcriptConcealed.value = false;
-    }
-  }
-
   /// Walk budget of the entry landing: long enough to build a first unread
   /// row several screens up, short enough (~330 ms) that a blank transcript
   /// never reads as a broken screen.
@@ -3473,17 +3283,34 @@ class _ChatScreenState extends State<ChatScreen>
   /// Resolves the divider once, on the first transcript that contains the
   /// stored marker, and lands on the first unread row if it is off screen.
   void _resolveNewSinceYouLeft() {
-    if (_newSinceResolved || _disposed || !_chatBound) return;
+    if (_disposed || !_chatBound) return;
+    if (_newSinceResolved) {
+      // E3: a first resolution that ran before the transcript arrived could
+      // not look for the saved place yet.
+      if (_readingPositionAwaitsTranscript &&
+          _unreadPresence.present &&
+          _chat.messagesLoaded &&
+          _messages.isNotEmpty) {
+        _readingPositionAwaitsTranscript = false;
+        _restoreReadingPosition(_messages);
+      }
+      return;
+    }
     // Never position (or decide) under the App Lock, another route or in
     // the background: resolved again on the next read once on screen.
     if (!_unreadPresence.present) return;
     final markerKey = _lastReadKeyOnEntry;
+    final messages = _messages;
     if (markerKey == null) {
       _newSinceResolved = true;
       _scheduleStickyPromptUpdate();
+      if (messages.isNotEmpty && _chat.messagesLoaded) {
+        _restoreReadingPosition(messages);
+      } else {
+        _readingPositionAwaitsTranscript = true;
+      }
       return;
     }
-    final messages = _messages;
     if (messages.isEmpty || !_chat.messagesLoaded) return;
     final found = chatUnreadSinceStoredMarker(messages, markerKey);
     if (found == null && _newSinceMarkerMayBeOlder()) {
@@ -3494,7 +3321,13 @@ class _ChatScreenState extends State<ChatScreen>
     // After the frame, so a landing scheduled below is already pending.
     _scheduleStickyPromptUpdate();
     final firstUnread = found?.oldestNew;
-    if (found == null || firstUnread == null) return;
+    if (found == null || firstUnread == null) {
+      // Nothing new: back where the reader left it (E3), if saved.
+      _restoreReadingPosition(messages);
+      return;
+    }
+    // News win over the saved place, now and on any later resolution.
+    _readingPositionConsulted = true;
     _newSinceFirstUnread = firstUnread;
     _newSinceFirstUnreadKey = chatReadMarkerKey(firstUnread);
     final unread = found.count;
@@ -3559,15 +3392,37 @@ class _ChatScreenState extends State<ChatScreen>
     Map<String, dynamic> firstUnread,
     Map<String, dynamic> newestRead,
     int unread,
-  ) async {
+  ) => _landOnRow(
+    firstUnread,
+    // The reader lands away from the end. The divider already shows the
+    // news from while away: the scrubber's «n new» starts at zero here and
+    // counts only what arrives from now on (unread_rules.dart).
+    visualOffset: () => _newSinceLandingContext + _readTop,
+    // Anchor to the divider row, not to that pixel offset.
+    hold: _newSinceAnchor,
+    stayWhenOnScreen: true,
+  );
+
+  /// Puts [row]'s top [visualOffset] below the top of the viewport and
+  /// holds it there while late layouts settle ([hold] finds the row again):
+  /// the "new since you left" landing and the saved reading position (E3).
+  /// [stayWhenOnScreen]: a row whose top is already on screen leaves the
+  /// reader at the bottom.
+  Future<void> _landOnRow(
+    Map<String, dynamic> row, {
+    required double Function() visualOffset,
+    required RenderBox? Function() hold,
+    bool stayWhenOnScreen = false,
+  }) async {
     if (_disposed || !mounted || !_scrollController.hasClients) return;
     var position = _scrollController.position;
-    var anchor = _messageAnchors[firstUnread];
+    var anchor = _messageAnchors[row];
     double? target;
     if (anchor != null && anchor.attached) {
       target = chatAnswerStartOffset(anchor, position);
+      if (target == null) return;
       // Its top is already on screen: stay at the bottom.
-      if (target == null || target <= position.pixels) return;
+      if (stayWhenOnScreen && target <= position.pixels) return;
     } else {
       // The reversed list is lazy: a first unread row far above the bottom
       // has no render object yet. Walk up to it with the transcript hidden,
@@ -3579,14 +3434,14 @@ class _ChatScreenState extends State<ChatScreen>
       _transcriptConcealed.value = true;
       try {
         final reached = await _materializeTranscriptAnchor(
-          firstUnread,
+          row,
           stillWanted: () => !_disposed,
           maxFrames: _entryLandingWalkFrames,
           // The list keeps a 1000 px cache on both sides: a step of one
           // viewport plus that cache still builds every row it passes.
           stepExtent: (position) => position.viewportDimension + 1000,
         );
-        anchor = _messageAnchors[firstUnread];
+        anchor = _messageAnchors[row];
         position = _scrollController.hasClients
             ? _scrollController.position
             : position;
@@ -3608,26 +3463,189 @@ class _ChatScreenState extends State<ChatScreen>
     // One jump, before the reader has seen the bottom settle: no animation
     // that would read as a second movement after the route transition.
     _freezeStreamingFollow();
-    // The jump button appears with the landing (it floats over the list and
-    // reserves no padding). The divider already shows the news from while
-    // away: the pill starts at zero here and counts only what arrives from
-    // now on (unread_rules.dart). Showing the arrow sets that baseline.
+    // Marking the reader away sets the scrubber's baseline.
     _showScrollToBottom = true;
+    final offset = visualOffset();
+    // A saved row may start above the top (negative offset): clamped at
+    // both ends.
     position.jumpTo(
-      math.min(
-        target + _newSinceLandingContext + _readTop,
+      (target + offset).clamp(
+        position.minScrollExtent,
         position.maxScrollExtent,
       ),
     );
-    // Anchor to the divider row, not to that pixel offset: rows that finish
-    // their layout later (previews, markdown, a live reply below) would
-    // otherwise slide the divider down or off the top.
+    // Anchor to the row, not to that pixel offset: rows that finish their
+    // layout later (previews, markdown, a live reply below) would otherwise
+    // slide it down or off the top.
     if (!_disposed && _scrollController.hasClients) {
-      _streamingViewportLock.holdLanding(
-        _newSinceAnchor,
-        visualOffset: _newSinceLandingContext + _readTop,
-      );
+      _streamingViewportLock.holdLanding(hold, visualOffset: offset);
     }
+  }
+
+  // E3 (L6·4): device-local reading position per conversation, ChatGPT's
+  // `ReadingPosition` (row id + top offset). Saved when a scroll ends away
+  // from the bottom, dropped at the bottom (the default), restored on the
+  // next entry when nothing new arrived (news land on their divider).
+  String get _readingPositionPrefsKey =>
+      'chat_reading_position_v1.${widget.connection.id}.'
+      '${widget.session.logicalId}';
+
+  /// Loads one older page (the same contiguous backfill as scrolling to the
+  /// top), then looks for the saved row again. Nothing is hidden meanwhile
+  /// (a page is a network round trip): the newest rows stay on screen, as
+  /// when the divider pages back for its marker, and only the final landing
+  /// walk hides the transcript for its few frames.
+  Future<void> _pageBackForReadingPosition() async {
+    _readingPositionPagingBack = true;
+    _readingPositionPagedBack = true;
+    try {
+      final before = _chat.messages.length;
+      await _chat.loadEarlierMessages(continuePastInvisible: true);
+      if (_chat.messages.length == before) {
+        // No progress: stop looking instead of retrying in a loop.
+        _readingPositionPagesExhausted = true;
+      }
+    } finally {
+      _readingPositionPagingBack = false;
+    }
+    if (_disposed || !mounted) return;
+    _restoreReadingPosition(_messages);
+  }
+
+  /// The topmost row on screen below the header, and its top's offset from
+  /// the top of the viewport, kept for the next entry.
+  void _saveReadingPosition() {
+    final prefs = _lastReadPrefs;
+    if (prefs == null ||
+        _disposed ||
+        !_chatBound ||
+        _entryLandingPending ||
+        !_scrollController.hasClients) {
+      return;
+    }
+    if (_isNearBottom) {
+      unawaited(prefs.remove(_readingPositionPrefsKey));
+      return;
+    }
+    final viewportHeight = _scrollController.position.viewportDimension;
+    String? rowKey;
+    double? rowTop;
+    for (final entry in _messageAnchors.entries) {
+      final box = entry.value;
+      if (!box.attached || !box.hasSize) continue;
+      final top = _ChatStreamingViewportLock._visualOffsetInViewport(box);
+      if (top == null ||
+          top + box.size.height <= _readTop ||
+          top >= viewportHeight) {
+        continue;
+      }
+      if (rowTop != null && top >= rowTop) continue;
+      final key = chatReadMarkerKey(entry.key);
+      if (key == null) continue;
+      rowKey = key;
+      rowTop = top;
+    }
+    if (rowKey == null || rowTop == null) return;
+    unawaited(
+      prefs.setString(
+        _readingPositionPrefsKey,
+        jsonEncode({'row': rowKey, 'dy': rowTop}),
+      ),
+    );
+  }
+
+  /// The saved place belongs to the entry only: a later resolution (back
+  /// from a long absence with the reader at the bottom) never moves them.
+  bool _readingPositionConsulted = false;
+  bool _readingPositionPagingBack = false;
+  bool _readingPositionPagesExhausted = false;
+  bool _readingPositionPagedBack = false;
+
+  /// The entry's resolution ran with no transcript yet (no read marker).
+  bool _readingPositionAwaitsTranscript = false;
+
+  /// Lands on the saved reading position. A row older than what is loaded
+  /// is paged in first, as deep as the divider looks for its marker; a row
+  /// that is gone (rewound, compacted away, deeper than that) leaves the
+  /// reader at the bottom and the position is forgotten.
+  void _restoreReadingPosition(List<Map<String, dynamic>> messages) {
+    if (_readingPositionConsulted || _readingPositionPagingBack) return;
+    final prefs = _lastReadPrefs;
+    final raw = prefs?.getString(_readingPositionPrefsKey);
+    if (prefs == null || raw == null) {
+      _readingPositionConsulted = true;
+      return;
+    }
+    String? rowKey;
+    double? dy;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        final row = decoded['row'];
+        final offset = decoded['dy'];
+        if (row is String && offset is num && offset.isFinite) {
+          rowKey = row;
+          dy = offset.toDouble();
+        }
+      }
+    } on FormatException {
+      // Unreadable: forgotten below.
+    }
+    Map<String, dynamic>? row;
+    if (rowKey != null) {
+      for (final message in messages) {
+        if (chatReadMarkerKey(message) == rowKey) {
+          row = message;
+          break;
+        }
+      }
+    }
+    if (row == null &&
+        rowKey != null &&
+        dy != null &&
+        !_readingPositionPagesExhausted &&
+        _newSinceMarkerMayBeOlder()) {
+      unawaited(_pageBackForReadingPosition());
+      return;
+    }
+    _readingPositionConsulted = true;
+    if (row == null || dy == null) {
+      // A page that failed (network) is no proof the row is gone: the place
+      // is kept for the next entry.
+      if (!_chat.earlierMessagesLoadFailed) {
+        unawaited(prefs.remove(_readingPositionPrefsKey));
+      }
+      return;
+    }
+    // The reader moved while older pages came in: theirs is the place now
+    // (saved when their scroll ended), not the old one.
+    if (_readingPositionPagedBack && !_isNearBottom) return;
+    final target = row;
+    final offset = dy;
+    RenderBox? anchor() {
+      for (final entry in _messageAnchors.entries) {
+        if (entry.value.attached && chatReadMarkerKey(entry.key) == rowKey) {
+          return entry.value;
+        }
+      }
+      return null;
+    }
+
+    _entryLandingPending = true;
+    // As the "new since you left" landing: rows hidden from their first
+    // frame until the landing decided, so the bottom never flashes first.
+    final nothingPainted = !_messageAnchors.values.any((box) => box.attached);
+    if (nothingPainted) _transcriptConcealed.value = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(
+        _landOnRow(target, visualOffset: () => offset, hold: anchor)
+            .whenComplete(() {
+              _entryLandingPending = false;
+              if (!_disposed) _transcriptConcealed.value = false;
+              _scheduleStickyPromptUpdate();
+            }),
+      );
+    });
   }
 
   /// The laid-out row carrying the "new since you left" divider.
@@ -3759,8 +3777,8 @@ class _ChatScreenState extends State<ChatScreen>
     _newWhileAway.value = math.max(count, 0);
   }
 
-  // Alto medido del hueco de las pastillas de actividad. Notifier aparte por
-  // la misma razón que la flecha: cambiar no reconstruye la pantalla.
+  // Alto medido del hueco de las pastillas de actividad. Notifier aparte:
+  // cambiar no reconstruye la pantalla.
   final ValueNotifier<double> _activityPillExtent = ValueNotifier(0);
 
   /// Bumped by a `subagentActivity` flush that changed what is live but not
@@ -3768,6 +3786,12 @@ class _ChatScreenState extends State<ChatScreen>
   /// and the subagent card re-read the activity snapshot; the screen (and
   /// every cached row with it) is not rebuilt.
   final ValueNotifier<int> _activityRevision = ValueNotifier(0);
+
+  /// Bumped by in-place `toolProgress` updates during a live turn so only
+  /// the active turn row (or `_LiveAssistantHost`) rebuilds instead of
+  /// invalidating `_renderProjection` and calling screen-wide `setState`
+  /// at up to ~30 Hz (PERF-01).
+  final ValueNotifier<int> _liveTurnProgressRevision = ValueNotifier(0);
   int _queueActivityRevision = 0;
 
   // Only exists while the separate queue surface is mounted.
@@ -3782,6 +3806,10 @@ class _ChatScreenState extends State<ChatScreen>
   /// or gone, the last subagent finished) needs the screen build, since the
   /// composer is not under [_activityRevision].
   bool _composerStopProjected = false;
+  int _backgroundTaskOutcomesProjected = 0;
+  Object? _connectionRequestProjected;
+  int _approvalRevisionProjected = -1;
+  bool _desktopContinuationNoticeProjected = false;
 
   /// Compactación (automática o manual) de la sesión abierta: mide el tiempo,
   /// aprende la duración típica y conserva el resultado unos segundos. La
@@ -3850,6 +3878,7 @@ class _ChatScreenState extends State<ChatScreen>
       },
     );
   }
+
   Map<String, dynamic>? _consumedCompressionResult;
   int _seenCompactedEdges = 0;
 
@@ -3864,6 +3893,57 @@ class _ChatScreenState extends State<ChatScreen>
   // composer). The transcript runs under it and reserves this much below
   // its newest row.
   final ValueNotifier<double> _bottomBarsExtent = ValueNotifier(0);
+
+  /// Turns of this chat that ended while open: Hilos reads each one for a
+  /// thread a bot could only propose (PROTOCOL §10.12).
+  final ValueNotifier<int> _hilTurns = ValueNotifier(0);
+
+  /// This chat's own live work (Hermes' subagents and background
+  /// processes): counted and shown by the one pill over the input (owner,
+  /// 29 nov: «una sola píldora»), never by a capsule of its own.
+  final ChatLiveWork _liveWork = ChatLiveWork();
+
+  /// The threads born from this chat (told by the Hilos band when their set
+  /// changes): the row where the profile delegated gets one quiet line
+  /// («Trabajando 55 s») while its agents work. Empty for a chat without threads, which then
+  /// renders exactly as before.
+  List<Work> _hilWorks = const [];
+
+  /// [_hilWorks] anchored to [_messages], computed once per pair.
+  (Object?, Object?)? _hilAnchorsKey;
+  WorkChatAnchors? _hilAnchorsCache;
+
+  WorkChatAnchors? get _hilAnchors {
+    if (_hilWorks.isEmpty) return null;
+    final key = (_messages, _hilWorks);
+    if (_hilAnchorsKey != key) {
+      _hilAnchorsKey = key;
+      _hilAnchorsCache = workChatAnchors(_messages, [
+        for (final work in _hilWorks) (id: work.id, createdAt: work.createdAt),
+      ], traceKey: assistantActivityTraceKey);
+    }
+    return _hilAnchorsCache;
+  }
+
+  /// The line of the agents delegated from [rows] (the row at [index]);
+  /// null where there are none. Who they are is in «Agentes» (the pill).
+  Widget? _hilCardsFor(List<Map<String, dynamic>> rows, int index) {
+    final anchors = _hilAnchors;
+    final directory = ConsoleAgentsDirectory.instance;
+    if (anchors == null || directory == null) return null;
+    final ids = <String>[
+      for (final row in rows) ...?anchors.anchored[row],
+      if (index == 0) ...anchors.loose,
+    ];
+    if (ids.isEmpty) return null;
+    return WorkChatAgentLine(
+      key: ValueKey('work-chat-line-${ids.join(',')}'),
+      connection: widget.connection,
+      hub: directory.effectiveHub,
+      workIds: ids,
+    );
+  }
+
   final HermesScrimHoles _footScrimHoles = HermesScrimHoles();
 
   final GlobalKey _bottomBarsBoxKey = GlobalKey(debugLabel: 'chat-bottom-bars');
@@ -3977,6 +4057,13 @@ class _ChatScreenState extends State<ChatScreen>
   _assistantTerminalProjections = LinkedHashMap();
   final Map<String, _LinkPreviewData?> _linkCache = {};
   final Map<String, Future<void>> _linkPreviewFetches = {};
+  late final ChatNewsPreviewResolver _newsPreviewResolver =
+      ChatNewsPreviewResolver(
+        cachedImageUrl: _cachedNewsImageUrl,
+        loadImageUrl: _loadNewsImageUrl,
+        cachedImageBytes: lookupCachedLinkPreviewImage,
+        loadImageBytes: loadCachedLinkPreviewImage,
+      );
   // El servicio coalesca deltas a 30 Hz; el ritmo de revelado lo marca
   // the renderer. Este notifier limita cada delta al subtree del
   // asistente vivo; el Scaffold, el composer y las filas históricas no se
@@ -3985,6 +4072,14 @@ class _ChatScreenState extends State<ChatScreen>
     null,
   );
   bool _liveAssistantMaterialized = false;
+
+  /// The height last laid out of the host materialized now: a new one with
+  /// each materialization, kept while its row is rebuilt.
+  _LiveAssistantExtent _liveAssistantExtent = _LiveAssistantExtent();
+
+  /// Last laid-out height of the reaction bar under a reply the live host
+  /// draws, per transcript row id (see [_wrapReactions]).
+  final Map<int, _LiveAssistantExtent> _reactionBarExtents = {};
   bool _liveFollowFramePending = false;
   bool _terminalLiveHostReleasePending = false;
   Map<String, dynamic>? _retainedTerminalAssistant;
@@ -4214,6 +4309,7 @@ class _ChatScreenState extends State<ChatScreen>
     _transcriptConcealed.addListener(_scheduleStickyPromptUpdate);
     _scrollToBottomVisibility.addListener(_onBotHeaderCompactChanged);
     AppLockSensitiveReadFence.changes.addListener(_onDraftDisclosureChanged);
+    ChatDisplayDefaults.shared.addListener(_onChatDisplayDefaultsChanged);
     WidgetsBinding.instance.addObserver(this);
     unawaited(_loadSharedArchive());
     _loadPrefs();
@@ -4500,7 +4596,63 @@ class _ChatScreenState extends State<ChatScreen>
     'bot-mode-canonical',
   }.contains(widget.session.source.trim().toLowerCase());
 
-  bool get _allowsDedicatedVoiceLaunch => !_isBotChatSurface;
+  /// The chat's stored session, once it has one.
+  String? get _hilStoredSession =>
+      _chat.storedSessionId ??
+      (widget.session.isDraftOnly ? null : widget.session.id);
+
+  /// The chat's sessions: its threads are those born in them (the band's
+  /// «Hilos de este chat», and their copies in «Cambios», L10).
+  Set<String> get _hilSessions => {
+    ...widget.session.identityIds,
+    ?_hilStoredSession,
+  };
+
+  /// «Hilos de este chat», a bot's proposal and a finished thread, above the
+  /// composer. Null where the app does not watch the server's agents; the
+  /// band itself shows nothing on a server without Hilos.
+  Widget? _buildHilosBand() {
+    final directory = ConsoleAgentsDirectory.instance;
+    if (directory == null ||
+        widget.connection.sshGateway ||
+        widget.session.source == 'mobile-room') {
+      return null;
+    }
+    final stored = _hilStoredSession;
+    return ListenableBuilder(
+      key: const ValueKey('chat-hilos-band'),
+      listenable: _textFocusNode,
+      builder: (context, _) => WorkChatBand(
+        connection: widget.connection,
+        hub: directory.effectiveHub,
+        sessions: _hilSessions,
+        session: stored ?? '',
+        profile: _effectiveSessionProfile,
+        finishedTurns: _hilTurns,
+        onWorks: (works) {
+          if (!mounted) return;
+          setState(() => _hilWorks = works);
+          // The Git tab's badge counts what each copy's «Cambios» lists.
+          workWarmCopies(
+            _gitGateway,
+            widget.connection.id,
+            works,
+            _gitRepoPath,
+            sessions: _hilSessions,
+          );
+        },
+        profileName: _islandName,
+        liveWork: _liveWork,
+        compact: _textFocusNode.hasFocus,
+        hidden:
+            _chat.pendingApproval != null ||
+            _chat.pendingInteractivePrompt != null,
+      ),
+    );
+  }
+
+  bool get _allowsDedicatedVoiceLaunch =>
+      !_isBotChatSurface && !widget.connection.sshGateway;
 
   /// Bot Chat replies are attributed to the bot, never "Hermes" (spec 070 S2).
   String? get _botDisplayName {
@@ -5419,13 +5571,19 @@ class _ChatScreenState extends State<ChatScreen>
   /// a confirmed delete can be recorded without an await.
   SessionArchive? _sharedArchive;
 
+  /// [SessionArchive.readStateMark] when this chat opened: a «mark unread»
+  /// asked after it survives leaving.
+  int _readStateMark = 0;
+
   Future<void> _loadSharedArchive() async {
     final prefs = await SharedPreferences.getInstance();
     final archive = await SessionArchive.load(prefs, widget.connection.id);
     if (!mounted) return;
     _sharedArchive = archive;
+    _readStateMark = archive.readStateMark;
     // Opening a session marks it read on the server, from whichever surface
-    // opened it (Desktop `clearUnreadOnOpen`: every open, only when unread).
+    // opened it (Desktop `clearUnreadOnOpen`: every open, when unread; here
+    // also when the server never tracked it, to seed its watermark).
     unawaited(archive.markSessionReadOnOpen(widget.session));
   }
 
@@ -6252,9 +6410,51 @@ class _ChatScreenState extends State<ChatScreen>
     );
   }
 
-  String? get _newChatWorkspace {
-    final workspace = widget.newChatWorkspace?.trim() ?? '';
-    return workspace.isEmpty ? null : workspace;
+  String? get _newChatWorkspace =>
+      _chatFolder.draftFolder(widget.newChatWorkspace);
+
+  /// Project, folder and branch of this conversation. Bot Chats, rooms and
+  /// read-only connections have none to choose.
+  late final ChatFolderController _chatFolder = ChatFolderController(
+    readGateway: () {
+      final gateway = _chat.desktopControlGateway;
+      return !widget.connection.readOnly &&
+              !_isBotChatSurface &&
+              widget.session.source != 'mobile-room' &&
+              gateway is HermesSessionWorkspaceGateway
+          ? gateway as HermesSessionWorkspaceGateway
+          : null;
+    },
+    readGit: () => switch (_gitGateway) {
+      final HermesGitHubGateway git => git,
+      _ => null,
+    },
+    readSession: () => (
+      draft: widget.session.isUnpersistedMobileDraft && _messages.isEmpty,
+      runtimeId: _chat.desktopRuntimeSessionId,
+      storedId: _chat.storedSessionId,
+      busy: _chat.isStreaming,
+    ),
+    profile: Session.profileOwner(widget.session.profile),
+  )..addListener(_onChatFolderChanged);
+
+  String? _stagedChatFolder;
+  int _seenCheckoutRevision = 0;
+
+  void _onChatFolderChanged() {
+    if (!mounted) return;
+    final draft = _newChatWorkspace;
+    if (draft != _stagedChatFolder) {
+      _stagedChatFolder = draft;
+      _chat.stageFirstSubmitConfig(_firstSubmitConfig);
+    }
+    setState(() {});
+    if (_seenCheckoutRevision != _chatFolder.checkoutRevision ||
+        _gitRepoPath != _gitWarmedFolder) {
+      _seenCheckoutRevision = _chatFolder.checkoutRevision;
+      _warmGitStatus();
+    }
+    _panelFacts.value++;
   }
 
   // ── Configuración efectiva de esta sesión ─────────────────────────────────
@@ -6362,7 +6562,10 @@ class _ChatScreenState extends State<ChatScreen>
   /// Perfiles); el chip avisa de qué perfil está en contexto.
   String? _activeProfile;
   late final Future<void> _profileReady;
-  BusyInputMode _busyInputModeFor(String text, {required bool hasAttachments}) =>
+  BusyInputMode _busyInputModeFor(
+    String text, {
+    required bool hasAttachments,
+  }) =>
       _sending &&
           !_chat.hasAuthoritativePassiveRemoteActivity &&
           !_compressingSession &&
@@ -6698,7 +6901,12 @@ class _ChatScreenState extends State<ChatScreen>
         final snapshot = await _chat.loadPersistedSessionSnapshot();
         if (_disposed || !mounted || snapshot == null) return;
         _applyCronRunVerdict(snapshot);
+        final retitled =
+            _openedUntitled &&
+            snapshot.displayTitle != _sessionUsageSnapshot.displayTitle;
         _sessionUsageSnapshot = snapshot;
+        // The header of an untitled chat says the row's title now.
+        if (retitled) setState(() {});
         _sessionUsageRefreshedAt = DateTime.now();
         _chatService.updateHomeWidgetSessionMetadata(_chat, session: snapshot);
         _syncSessionContextMetrics(preserveKnownWindow: true);
@@ -6923,6 +7131,9 @@ class _ChatScreenState extends State<ChatScreen>
         info.running,
         info.lazy,
         info.title,
+        // The live auto-title (`session.title`) only sets this; the header
+        // falls back to it ([_headerTitle]).
+        _chat.sessionTitle,
         info.storedSessionId,
         info.desktopContract,
         info.version,
@@ -7615,7 +7826,7 @@ class _ChatScreenState extends State<ChatScreen>
     } else if (ticking && _coveredBehindOwnWindow) {
       _uncoverIfInFront();
     }
-    if (!_removedVoiceEnginesChecked) {
+    if (!_removedVoiceEnginesChecked && !widget.connection.sshGateway) {
       _removedVoiceEnginesChecked = true;
       unawaited(_migrateRemovedVoiceEngines(app.voice));
     }
@@ -7678,7 +7889,8 @@ class _ChatScreenState extends State<ChatScreen>
         durableChatId: () => _chat.serverSessionId,
         externallyOwnedTurnActive: () => _chat.remoteSurfaceOwnsLiveTurn,
         recoveryConverging: () => _chat.resumeReconciliationInFlight,
-        canRead: () => _canProbePassiveRemoteActivity,
+        canRead: () =>
+            _canProbePassiveRemoteActivity && !_chatPaneHiddenInRoute,
         read: _refreshPassiveTranscript,
       );
       if (widget.session.isUnpersistedMobileDraft &&
@@ -7788,6 +8000,7 @@ class _ChatScreenState extends State<ChatScreen>
           _publishedAssistantChars = _chat.assistantContent.length;
           if (_currentLiveAssistantMessage() != null) {
             _liveAssistantMaterialized = true;
+            _liveAssistantExtent = _LiveAssistantExtent();
             _publishLiveAssistantFrame();
           }
         }
@@ -7884,7 +8097,66 @@ class _ChatScreenState extends State<ChatScreen>
     _chatPreferenceStore = store;
     _chatPreferenceLogicalId = logicalId;
     _applyNotificationPreference(ChatPreferenceToggle.inherit);
-    setState(() => _chatPreferences = const ChatPreferences());
+    setState(() {
+      _chatPreferences = const ChatPreferences();
+      _adoptDisplayOverrides(prefs, logicalId);
+    });
+  }
+
+  /// The chat's «what is shown» choices for [logicalId]; a chat whose
+  /// logical id changed (its compaction lineage became known) carries the
+  /// choices made under the previous one.
+  void _adoptDisplayOverrides(SharedPreferences prefs, String logicalId) {
+    final store = ChatDisplayOverrideStore(prefs);
+    var loaded = store.load(
+      connectionId: widget.connection.id,
+      logicalSessionId: logicalId,
+    );
+    final previous = _displayOverridesLogicalId;
+    if (loaded.isDefault &&
+        previous != null &&
+        previous != logicalId &&
+        !_displayOverrides.isDefault) {
+      loaded = _displayOverrides;
+      unawaited(
+        store.save(
+          connectionId: widget.connection.id,
+          logicalSessionId: logicalId,
+          value: loaded,
+        ),
+      );
+    }
+    _displayOverridesLogicalId = logicalId;
+    _displayOverrides = loaded;
+  }
+
+  void _onChatDisplayDefaultsChanged() {
+    if (mounted) setState(() {});
+  }
+
+  ChatDisplayFilters get _displayFilters =>
+      ChatDisplayFilters.resolve(ChatDisplayDefaults.shared, _displayOverrides);
+
+  Future<void> _setDisplayOverride(
+    ChatDisplayCategory category,
+    ChatPreferenceToggle value,
+  ) async {
+    final next = _displayOverrides.withValue(category, value);
+    if (next == _displayOverrides) return;
+    setState(() => _displayOverrides = next);
+    final logicalId =
+        _displayOverridesLogicalId ?? _desiredChatPreferenceLogicalId;
+    try {
+      await ChatDisplayOverrideStore(
+        await SharedPreferences.getInstance(),
+      ).save(
+        connectionId: widget.connection.id,
+        logicalSessionId: logicalId,
+        value: next,
+      );
+    } catch (error) {
+      debugPrint('chat display choice not saved (${error.runtimeType})');
+    }
   }
 
   String get _desiredChatPreferenceLogicalId {
@@ -7923,7 +8195,12 @@ class _ChatScreenState extends State<ChatScreen>
     _chatPreferenceStore = store;
     _chatPreferenceLogicalId = target;
     _applyNotificationPreference(ChatPreferenceToggle.inherit);
-    setState(() => _chatPreferences = const ChatPreferences());
+    final prefs = await SharedPreferences.getInstance();
+    if (_disposed || !mounted || epoch != _chatPreferenceScopeEpoch) return;
+    setState(() {
+      _chatPreferences = const ChatPreferences();
+      _adoptDisplayOverrides(prefs, target);
+    });
   }
 
   void _applyNotificationPreference(ChatPreferenceToggle value) {
@@ -7954,16 +8231,16 @@ class _ChatScreenState extends State<ChatScreen>
     if (notif == null) return;
     if (visible) {
       final durableId = _chat.serverSessionId;
-      notif.visibleSessionId = durableId;
-      _markedNotificationSessionId = durableId;
+      notif.markVisibleChat(
+        _notificationRoute,
+        _chat.connection.id,
+        _chat.sessionProfile,
+        durableId,
+      );
       _clearOwnChatNotifications();
     } else {
       if (!_coveredByAppLock) _ownNotificationsClearedFor = null;
-      final marked = _markedNotificationSessionId;
-      if (marked != null && notif.visibleSessionId == marked) {
-        notif.visibleSessionId = null;
-      }
-      _markedNotificationSessionId = null;
+      notif.clearVisibleChat(_notificationRoute);
     }
   }
 
@@ -8046,7 +8323,8 @@ class _ChatScreenState extends State<ChatScreen>
     if (_disposed ||
         !mounted ||
         !_chatBound ||
-        !(_chatRouteVisible || _subagentDetailCovers) ||
+        !((_chatRouteVisible && !_chatPaneHiddenInRoute) ||
+            _subagentDetailCovers) ||
         !_appInForeground ||
         _subagentRosterPollInFlight ||
         _adaptiveSnapshotInFlight ||
@@ -8074,6 +8352,28 @@ class _ChatScreenState extends State<ChatScreen>
         : 0;
   }
 
+  /// The chat's pane came into or out of sight ([_chatPaneShown]). Hidden
+  /// behind a panel in its own route, its polls stop; shown again there, it
+  /// reads as a return does (Desktop reads again on reveal). Covered by or
+  /// back from another route, the route's own handlers already do it.
+  void _onChatPaneShown(bool shown) {
+    if (_disposed || !mounted || _chatPaneShown == shown) return;
+    _chatPaneShown = shown;
+    final wasHidden = _chatPaneHiddenInRoute;
+    _chatPaneHiddenInRoute = !shown && _chatRouteVisible;
+    if (wasHidden == _chatPaneHiddenInRoute) return;
+    _syncSubagentPolling();
+    if (_chatPaneHiddenInRoute) {
+      _syncPassiveTranscriptRefresh();
+      return;
+    }
+    _returnCheckPending = true;
+    _syncPassiveTranscriptRefresh(refreshNow: true);
+    if (_subagentRosterPollTimer != null) {
+      unawaited(_pollSubagentRoster());
+    }
+  }
+
   void _syncSubagentPolling() {
     final shouldOwnPresentation =
         !_disposed &&
@@ -8092,10 +8392,13 @@ class _ChatScreenState extends State<ChatScreen>
       }
     }
     final runtimeId = _chatBound ? _chat.desktopRuntimeSessionId : null;
-    final shouldPoll = shouldOwnPresentation && runtimeId != null;
+    final shouldPoll =
+        shouldOwnPresentation && !_chatPaneHiddenInRoute && runtimeId != null;
     _syncSubagentRosterPoll(
       active:
-          runtimeId != null && (shouldOwnPresentation || _subagentDetailCovers),
+          runtimeId != null &&
+          ((shouldOwnPresentation && !_chatPaneHiddenInRoute) ||
+              _subagentDetailCovers),
     );
     if (!shouldPoll) {
       _cancelAdaptiveSnapshotTimers();
@@ -8254,6 +8557,7 @@ class _ChatScreenState extends State<ChatScreen>
         _disposed ||
         !mounted ||
         !_chatRouteVisible ||
+        _chatPaneHiddenInRoute ||
         !_appInForeground ||
         _chat.desktopRuntimeSessionId != runtimeId) {
       return;
@@ -8295,6 +8599,7 @@ class _ChatScreenState extends State<ChatScreen>
     if (_disposed ||
         !mounted ||
         !_chatRouteVisible ||
+        _chatPaneHiddenInRoute ||
         !_appInForeground ||
         _subagentPollingRuntimeId != runtimeId ||
         _chat.desktopRuntimeSessionId != runtimeId) {
@@ -8374,7 +8679,8 @@ class _ChatScreenState extends State<ChatScreen>
       _chat.desktopChangeEventsAvailable,
       immediate: false,
     );
-    final shouldRun = _canProbePassiveRemoteActivity;
+    final shouldRun =
+        _canProbePassiveRemoteActivity && !_chatPaneHiddenInRoute;
     if (!shouldRun) {
       // Lifecycle, reconciliation, or local production is an authority
       // transition. Retire both the reader timer and any REST request that
@@ -8386,7 +8692,7 @@ class _ChatScreenState extends State<ChatScreen>
               ? 'resume-reconciliation'
               : !_appInForeground
               ? 'background'
-              : !_chatRouteVisible
+              : !_chatRouteVisible || _chatPaneHiddenInRoute
               ? 'covered'
               : 'unbound',
         );
@@ -8967,8 +9273,23 @@ class _ChatScreenState extends State<ChatScreen>
       passiveRemote:
           _chat.hasRecentPassiveRemoteActivity ||
           _chat.safeActiveSubagentCount > 0,
+      goalOutlivedStop: _goalStillOutlivesStop(turnActive),
     );
   }
+
+  /// The turn ([ActiveChat.turnRevision]) after which the reader stopped
+  /// only the turn with an active goal. It ends with a new turn (a new
+  /// revision); nothing here clears it while painting. The warning shows
+  /// while no turn runs (here or on another surface) and the goal is
+  /// active.
+  int? _goalOutlivedStopTurn;
+
+  bool _goalStillOutlivesStop(bool turnActive) =>
+      _goalOutlivedStopTurn != null &&
+      _goalOutlivedStopTurn == _chat.turnRevision &&
+      !turnActive &&
+      !_chat.remoteSurfaceOwnsLiveTurn &&
+      (_chat.goal?.isActive ?? false);
 
   ActivitySnapshot _provisionalActivitySnapshot(SessionLiveStatus status) {
     final s = Strings.of(context);
@@ -9015,6 +9336,12 @@ class _ChatScreenState extends State<ChatScreen>
         _chat.turnRevision,
         snapshot.subagentCount,
       );
+      // L9: the turn's children, for their cards under its «Trabajó ›».
+      _turnActivity.observeSubagents(_chat.turnRevision, snapshot.subagents);
+    } else if (!snapshot.subagentsStale) {
+      // L9: after the turn, a child that ends later (or keeps working in
+      // the background) still updates its card in the turn's fold.
+      _turnActivity.settleSubagents(_chat.turnRevision, snapshot.subagents);
     }
     if (_runningWork.value == snapshot) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -9023,8 +9350,10 @@ class _ChatScreenState extends State<ChatScreen>
     });
   }
 
-  /// What a row of «En marcha» can do in this chat. [leave] runs before a
-  /// row takes the reader somewhere else.
+  /// What a row of «En marcha» can do in this chat.
+  ///
+  /// Each action runs once at a time: a second tap while the first one is
+  /// still with the server does nothing.
   RunningWorkActions _runningWorkActions(VoidCallback leave) {
     final control = _chat.canControlSessionActivity;
     return RunningWorkActions(
@@ -9034,18 +9363,80 @@ class _ChatScreenState extends State<ChatScreen>
         if (goal != null) unawaited(_showGoalSheet(goal));
       },
       pauseGoal: control
-          ? () => unawaited(_sendGoalAction('goal.pause'))
+          ? () => _once('goal', () => _sendGoalAction('goal.pause'))
           : null,
       resumeGoal: control
-          ? () => unawaited(_sendGoalAction('goal.resume'))
+          ? () => _once('goal', () => _sendGoalAction('goal.resume'))
           : null,
       stopProcess: _chat.canStopBackgroundProcesses
-          ? (process) => unawaited(_stopBackgroundProcess(process.id))
+          ? (process) => _once(
+              'process-${process.id}',
+              () => _stopBackgroundProcess(process.id),
+            )
           : null,
       stopAllProcesses: _chat.canStopAllBackgroundProcesses
-          ? () => unawaited(_stopBackgroundProcess(null))
+          ? () => _once('processes', () => _stopBackgroundProcess(null))
+          : null,
+      clearGoal: _chat.canControlGoal
+          ? () => _once('goal', _clearEndedGoal)
+          : null,
+      clearSchedule: control
+          ? (schedule) => _once(
+              'schedule-${schedule.kind.name}',
+              () => _clearEndedSchedule(schedule.kind),
+            )
+          : null,
+      clearEnded: control && _chat.canControlGoal
+          ? () => _once('ended', _clearEndedWork)
           : null,
     );
+  }
+
+  /// The row actions still with the server, by what they act on.
+  final Set<String> _rowActionsInFlight = {};
+
+  void _once(String key, Future<void> Function() action) {
+    if (!_rowActionsInFlight.add(key)) return;
+    unawaited(action().whenComplete(() => _rowActionsInFlight.remove(key)));
+  }
+
+  /// «Limpiar terminados»: each thing that ended is cleared on the server,
+  /// one after the other, each only if the server still has it ended; the
+  /// rows go when the server says so.
+  Future<void> _clearEndedWork() async {
+    final value = _runningWork.value;
+    final kinds = {for (final schedule in value.endedSchedules) schedule.kind};
+    for (final kind in kinds) {
+      if (!mounted) return;
+      await _clearEndedSchedule(kind);
+    }
+    if (mounted && value.endedGoal != null) await _clearEndedGoal();
+  }
+
+  /// The goal is cleared only if the server still has it ended.
+  Future<void> _clearEndedGoal() async {
+    try {
+      await _chat.clearEndedGoal();
+    } catch (_) {
+      if (!mounted) return;
+      HermesNotice.of(context).showSnackBar(
+        SnackBar(content: Text(Strings.of(context).chaGoalActionFailed)),
+        kind: HermesNoticeKind.error,
+      );
+    }
+  }
+
+  /// A loop or heartbeat is cleared only if the server still has it ended.
+  Future<void> _clearEndedSchedule(SessionActivityScheduleKind kind) async {
+    try {
+      await _chat.clearEndedSchedule(kind);
+    } catch (_) {
+      if (!mounted) return;
+      HermesNotice.of(context).showSnackBar(
+        SnackBar(content: Text(Strings.of(context).chaBackgroundActionFailed)),
+        kind: HermesNoticeKind.error,
+      );
+    }
   }
 
   /// One process by [processId]; every one of them when it is null.
@@ -9064,9 +9455,6 @@ class _ChatScreenState extends State<ChatScreen>
       );
     }
   }
-
-  /// The island of this chat, for what opens out of it.
-  final GlobalKey _islandKey = GlobalKey(debugLabel: 'chat-island');
 
   /// The name on this chat's island: the bot's in a Bot Chat, else the
   /// profile's.
@@ -9120,6 +9508,78 @@ class _ChatScreenState extends State<ChatScreen>
         : IslandStatus.idle;
   }
 
+  /// The header's title (the owner, 08-dic): the chat's own, as the chat list
+  /// says it. If the row it was opened with has none (a chat reopened on a
+  /// cold start from its remembered route, which keeps ids only), the one
+  /// the server named it live, else the one of its row read from the server
+  /// since ([_readUntitledSessionRow]); never nothing: the generic
+  /// «Conversación».
+  String _headerTitle(Strings str) {
+    final own = localizedSessionTitle(str, widget.session).trim();
+    if (own.isNotEmpty) return own;
+    for (final title in [
+      _chat.sessionTitle,
+      localizedSessionTitle(str, _sessionUsageSnapshot),
+    ]) {
+      final shown = title.trim();
+      // A row without a title parses as «Untitled»: not a title to show.
+      if (!Session.isPlaceholderTitle(shown)) return shown;
+    }
+    return str.i18n1215Conversation;
+  }
+
+  /// The row this chat was opened with says no title of its own.
+  bool get _openedUntitled => widget.session.displayTitle.trim().isEmpty;
+
+  bool _untitledRowRequested = false;
+
+  /// Once per screen, an untitled chat reads its server row (the one the
+  /// chat list shows), so the header says its title, not the generic one.
+  void _readUntitledSessionRow() {
+    if (_untitledRowRequested || !_openedUntitled) return;
+    if (_sessionUsageRefreshedAt != null) return;
+    _untitledRowRequested = true;
+    unawaited(_refreshPublishedSessionUsage());
+  }
+
+  /// L2: the connection said under the header's title, with the island's
+  /// own grace ([_transportVisibility]): a short drop never flickers it.
+  ChatHeaderConnection _headerConnection() {
+    final lossVisible =
+        _transportVisibility.visible && !_chat.dashboardAuthRequired;
+    final display = _transportVisibility.displayState;
+    if ((lossVisible && display == ChatTransportState.offline) ||
+        (_chat.dashboardAuthRequired && !_chat.transportStatus.isConnected)) {
+      return ChatHeaderConnection.offline;
+    }
+    if (lossVisible && display == ChatTransportState.reconnecting) {
+      return ChatHeaderConnection.reconnecting;
+    }
+    return ChatHeaderConnection.online;
+  }
+
+  /// L11 (the owner, 05-dic, T3 v73 móvil 3): «carpeta · rama» under the title,
+  /// from what «Cambios» already read: the chat's folder and its
+  /// [GitStatusCache] answer. Uses `gitRepoRoot ?? cwd` when [repo] is still
+  /// inside the session's repository root, so the header and the conversation
+  /// list show the same folder name. Not read yet, or not a repository:
+  /// nothing (and nothing offers to make one). A touch opens «Cambios».
+  ChatHeaderPlace? _headerPlace() {
+    final repo = _gitRepoPath;
+    if (_gitGateway == null || repo == null) return null;
+    final status = GitStatusCache.instance.statusOf(widget.connection.id, repo);
+    final root = widget.session.gitRepoRoot?.trim() ?? '';
+    final folder = folderLeafName(
+      root.isNotEmpty && sessionInProjectFolder(root, cwd: repo) ? root : repo,
+    );
+    if (status == null || folder == null) return null;
+    return ChatHeaderPlace(
+      folder: folder,
+      branch: status.detached ? null : status.branch,
+      onTap: () => _workspaceFor(context).open(ChatWorkspaceTab.git),
+    );
+  }
+
   /// dc1215: the Bot Chat header compacts while the reader is away from
   /// the newest message. Never rebuilds inside a frame.
   bool _botHeaderCompact = false;
@@ -9134,90 +9594,45 @@ class _ChatScreenState extends State<ChatScreen>
   /// listens to it: a notice appearing never rebuilds the screen.
   final ValueNotifier<double> _floatingNoticesExtent = ValueNotifier(0);
 
+  /// L14 (the owner, 05-dic): what the header covers at rest, its row alone
+  /// ([FloatingChatHeader.restInsetFor]); [_floatingTopInset] (the row and
+  /// the notice lane) only while the lane says something ([_headerLane]).
+  double _floatingRowInset = 0;
+
+  /// The header's notice lane, kept clear only while it is used.
+  late final FloatingHeaderLane _headerLane = FloatingHeaderLane()
+    ..kept.addListener(_onHeaderLaneKept);
+
+  /// The lane is kept clear from now (after a frame, never inside one).
+  /// The transcript's top padding is at its far, oldest end: rows on screen
+  /// do not move. A reader at the top of the history would have its first
+  /// rows under what the lane says, so they come down with the lane, the
+  /// 40 dp it takes (and go back up when it goes, by the list's bounds).
+  ///
+  /// Only for a reader at rest, up in the history: a reader at the newest
+  /// row stays there (the follow), and a scroll on its way (a landing, the
+  /// way down after a send) is never cut short.
+  void _onHeaderLaneKept() {
+    if (_disposed || !mounted || !_headerLane.kept.value) return;
+    if (!_scrollController.hasClients) return;
+    final position = _scrollController.position;
+    final lane = _floatingTopInset - _floatingRowInset;
+    if (lane <= 0 || !position.hasContentDimensions) return;
+    if (position.isScrollingNotifier.value || position.pixels <= 0) return;
+    if (position.maxScrollExtent - position.pixels >= lane) return;
+    position.jumpTo(position.pixels + lane);
+  }
+
+  /// What the header covers now: the row, and the lane while it is used.
+  double get _headerCover =>
+      _headerLane.kept.value ? _floatingTopInset : _floatingRowInset;
+
   /// Where the reader's view starts: below the header and its notices.
-  /// The pinned prompt's band is not in it: the band joins the header only
-  /// while it shows, over rows that already scroll under the header, so
-  /// landings and the transcript's room never wait for it.
-  double get _readTop => _floatingTopInset + _floatingNoticesExtent.value;
+  double get _readTop => _headerCover + _floatingNoticesExtent.value;
 
   /// the owner (Fold horizontal, APK 9708): with the keyboard up on a short
   /// window the header is one thin row ([FloatingChatHeader.compact]).
   bool _compactHeader = false;
-
-  /// Height of the pinned prompt's own band under the header.
-  static const double _pinnedBandHeight = 48;
-
-  /// What the transcript keeps under the pinned prompt's band, at least, for
-  /// the band to show: about three lines of a reply.
-  static const double _pinnedBandMinReading = 2 * HermesSpace.tap;
-
-  /// How long the pinned prompt's band takes to open or close.
-  static const Duration _pinnedBandMotion = Duration(milliseconds: 150);
-
-  /// QA 9709 (the open Fold, keyboard up, a panel beside the chat): the
-  /// band fell on the composer and the model pill, which showed through it.
-  /// The keyboard does not always come as an inset (there the panes ended
-  /// above it and the header stayed whole), so what counts is the room the
-  /// transcript has above the bottom bars, [transcriptHeight], measured on
-  /// layout: the band shows only while it leaves [_pinnedBandMinReading]
-  /// under it. Applied after the frame.
-  void _followPinnedBandRoom(double transcriptHeight) {
-    _transcriptRoom = transcriptHeight;
-    if (_pinnedBandFitsNow() == _pinnedBandFits.value) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_disposed || !mounted) return;
-      _pinnedBandFits.value = _pinnedBandFitsNow();
-    });
-  }
-
-  /// The transcript's height above the bottom bars, as last laid out.
-  double _transcriptRoom = double.infinity;
-
-  bool _pinnedBandFitsNow() =>
-      _transcriptRoom >=
-      math.max(_readTop, _pinnedBandTop(_islandBottom.value)) +
-          _pinnedBandHeight +
-          FloatingChatHeader.scrimTail +
-          _pinnedBandMinReading;
-
-  /// Air between the island and the pinned prompt's band: the header's own
-  /// below an island showing an event.
-  static const double _pinnedBandGap = HermesSpace.x1;
-
-  /// Where the pinned prompt's band starts: [_pinnedBandGap] under the
-  /// island, whatever its shape (QA 9709, the owner: the band «pegada bajo la
-  /// isla»). At rest the island is shorter than the header's extent, which
-  /// keeps an event's room so the transcript never moves; the band sits on
-  /// the island itself, over rows that already scroll under the header. The
-  /// voice capsule is an island too: the band goes below it, never across
-  /// it (capture 1254). The header's extent until the island is measured.
-  double _pinnedBandTop(double? islandBottom) =>
-      islandBottom == null ? _floatingTopInset : islandBottom + _pinnedBandGap;
-
-  /// The island was laid out: after the frame, where it ends.
-  void _onIslandExtent(double _) {
-    if (_islandBottomPending) return;
-    _islandBottomPending = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _islandBottomPending = false;
-      if (_disposed || !mounted) return;
-      final island = _islandKey.currentContext?.findRenderObject();
-      final layer = _pinnedBandLayerKey.currentContext?.findRenderObject();
-      if (island is! RenderBox ||
-          layer is! RenderBox ||
-          !island.hasSize ||
-          !layer.attached) {
-        return;
-      }
-      final bottom = layer
-          .globalToLocal(island.localToGlobal(Offset(0, island.size.height)))
-          .dy;
-      if ((bottom - (_islandBottom.value ?? double.nan)).abs() < 0.5) return;
-      _islandBottom.value = bottom;
-      // A taller island (the voice capsule) leaves the band less room.
-      _pinnedBandFits.value = _pinnedBandFitsNow();
-    });
-  }
 
   /// The keyboard and the room above it: the header goes [compact] on a
   /// short window, and back. Runs while the frame is built, so the change
@@ -9415,6 +9830,26 @@ class _ChatScreenState extends State<ChatScreen>
             label: str.commonRetry,
             onPressed: () => unawaited(_retryLastPrompt(failedTurn.prompt)),
           ),
+        ),
+      );
+    }
+    // M1: a turn the gateway lost in a restart holds the server queue.
+    final lostTurns = _chat.lostTurns;
+    if (lostTurns.isNotEmpty) {
+      events.add(
+        lostTurnIslandEvent(
+          str: str,
+          turns: lostTurns,
+          // Review 3 F1-2: acknowledging writes (and releases the queue).
+          onDiscard: _chat.canDiscardLostTurns
+              ? () => unawaited(
+                  confirmAndDiscardLostTurn(
+                    context,
+                    turn: lostTurns.first,
+                    discard: _chat.discardLostTurn,
+                  ),
+                )
+              : null,
         ),
       );
     }
@@ -9619,6 +10054,17 @@ class _ChatScreenState extends State<ChatScreen>
     Widget build() => _lockWhileEditing(
       SubagentActivityCard(
         capsule: true,
+        // Draws nothing over the input: it owns the roster and its actions
+        // and hands them to the one pill (its count and its sheet).
+        live: _liveWork,
+        liveName: _islandName,
+        // The one pill: its queue segment opens the queue (what the queue
+        // chip did), its agents are those of the chat's turn.
+        queuedCount: _slashPaletteVisible ? 0 : _chat.queuedEntries.length,
+        onOpenQueue: () => unawaited(_openQueueSurface()),
+        turnOf: _chat.subagentTurnOf,
+        activeTurn: _sending ? _chat.lastStartedTurn : null,
+        latestTurn: _chat.lastStartedTurn,
         tasks: _capsuleTasks,
         capsulePadding: const EdgeInsets.symmetric(
           horizontal: kConsoleComposerSideInset + kConsoleComposerSurfaceInset,
@@ -9718,30 +10164,6 @@ class _ChatScreenState extends State<ChatScreen>
     }
   }
 
-  Widget _buildQueueChip() {
-    final entries = _chat.queuedEntries;
-    if (entries.isEmpty || _slashPaletteVisible) return const SizedBox.shrink();
-    final entry = entries.first;
-    return Padding(
-      padding: const EdgeInsets.symmetric(
-        horizontal: kConsoleComposerSideInset + kConsoleComposerSurfaceInset,
-      ),
-      child: _lockWhileEditing(
-        ChatQueueChip(
-          text: [
-            entry.text,
-            if (entries.length > 1) '+${entries.length - 1}',
-          ].join(' '),
-          onOpen: () => unawaited(_openQueueSurface()),
-          onRemove:
-              entry.sending || entry.serverAccepted || entry.deliveryUnknown
-              ? null
-              : () => unawaited(_deleteQueuedEntry(entry.id)),
-        ),
-      ),
-    );
-  }
-
   Widget _buildFloatingHeader(Strings str, ConnectionManager? connManager) {
     final botSurface = _isBotChatSurface;
     final navigator = Navigator.of(context);
@@ -9786,13 +10208,17 @@ class _ChatScreenState extends State<ChatScreen>
     // Vistas v3 (the owner): [Vistas] [Ajustes], two round buttons apart, on
     // every width. «+» (and a Bot Chat's «Escritorio», D2) moved into
     // Ajustes' quick pill.
-    final trailing = Builder(
-      builder: (buttonContext) => FloatingHeaderButton(
-        key: const ValueKey('chat-settings-button'),
-        icon: HIcons.more_horiz_rounded,
-        tooltip: str.chaControlTitle,
-        onPressed: () =>
-            unawaited(_showChatControlSheet(anchor: buttonContext)),
+    // Ronda 150: Ajustes opens «Buscar»; beside Vistas in its capsule it is
+    // touched 48 high on its 44 width, drawn the same (Vistas too).
+    final trailing = CapsuleTallTarget(
+      child: Builder(
+        builder: (buttonContext) => FloatingHeaderButton(
+          key: const ValueKey('chat-settings-button'),
+          icon: HIcons.more_horiz_rounded,
+          tooltip: str.chaControlTitle,
+          onPressed: () =>
+              unawaited(_showChatControlSheet(anchor: buttonContext)),
+        ),
       ),
     );
     final profile = botSurface ? widget.missionBotProfile : null;
@@ -9803,131 +10229,163 @@ class _ChatScreenState extends State<ChatScreen>
     final headerMascot = HeaderMascotRequest(
       identity: botSurface ? botName : (_activeProfile ?? 'hermes'),
       originalFace: true,
-      // The face on the island never acts a state out: the dot says it.
+      // The header's own request: the face's state is set on the activity's
+      // revision (see `identity`).
       state: HeaderMascotState.idle,
       name: name,
     );
+    // barra-1463 ronda 2 (the owner: «como la app oficial»): the face follows
+    // what the chat is doing, on the activity's own revision.
     final identity = _ChatPillIdentityGate(
-      child: _ChatHeaderFace(
-        connection: widget.connection,
-        connectionId: widget.connection.id,
-        botSurface: botSurface,
-        profile: profile,
-        profileName: botSurface ? botName : _activeProfile,
-        avatarCache: botSurface ? widget.missionAvatarCache : null,
-        hermes: headerMascot,
-      ),
-    );
-    return FloatingChatHeader(
-      key: ValueKey(botSurface ? 'bot-chat-header' : 'chat-header'),
-      // Vistas v3: the header of the composer's glass, one strip with the
-      // pinned prompt's chip (see where it is mounted).
-      glass: true,
-      compact: _compactHeader,
-      leading: leading,
-      trailing: trailing,
-      // Vistas controls the layout; Ajustes opens the panels.
-      // A long press opens the panel last used.
-      trailingSecondary: ListenableBuilder(
-        // Git is offered as soon as its folder is known.
-        listenable: _panelChanges,
-        builder: (context, _) => ChatViewsButton(
-          key: const ValueKey('chat-views-button'),
-          controller: workspace,
-          availableTabs: _workspaceTabsAvailable(context),
-          // Each use reads Git again (a folder made a repository since).
-          onUse: _warmGitStatus,
-          onPopover: (closed) {
-            _viewsPopoverOpen = true;
-            unawaited(closed.whenComplete(() => _viewsPopoverOpen = false));
-          },
-        ),
-      ),
-      // Seam for the mascot engine (review/1215-mascot). QA 9493: the face
-      // is always the chat's ORIGINAL one (custom avatar, the bot's face);
-      // only the default Hermes chat asks the engine, from inside
-      // [_ChatHeaderFace].
-      mascot: headerMascot,
-      // Voz inline: the face stays on the island while voice is on, with
-      // the voice's halo behind it.
-      faces: identity,
-      faceHalo: Stack(
-        fit: StackFit.expand,
-        children: [
-          ListenableBuilder(
-            listenable: _activityRevision,
-            builder: (context, _) {
-              final snapshot = _buildActivitySnapshot();
-              return DelegatedWorkEffect(
-                active:
-                    !snapshot.subagentsStale &&
-                    !snapshot.processesStale &&
-                    (snapshot.subagentsRunning || snapshot.backgroundCount > 0),
-                halo: true,
-              );
-            },
-          ),
-          ?_voiceFaceHalo(),
-        ],
-      ),
-      // The pill re-reads the activity on its own revision: a live-only
-      // flush repaints the island without a screen build.
-      pill: ValueListenableBuilder<int>(
+      child: ValueListenableBuilder<int>(
         valueListenable: _activityRevision,
         builder: (context, _, _) {
           final snapshot = _buildActivitySnapshot();
-          _trackRunningWork(snapshot, str);
-          return ActivityTaskLingerHost(
-            key: const ValueKey('chat-activity-pill'),
-            snapshot: snapshot,
-            clock: _chat.wallNow,
-            ticking: false,
-            headerBuilder: (context, model, now) => ListenableBuilder(
-              listenable: Listenable.merge([
-                _chat.transportStatusListenable,
-                _chat.desktopRecoveryUnconfirmedListenable,
-                _transportVisibility,
-                // «Restaurar» follows the composer: it is offered only while
-                // the composer is empty.
-                if (_recoveredTurnNotice != null) _textController,
-              ]),
-              builder: (context, _) {
-                final status = _islandStatus(snapshot);
-                final island = ChatIsland(
-                  name: name,
-                  status: status,
-                  // The drawer slides over the island: while it is open the
-                  // notices keep to the top lane, above it. With the voice the
-                  // island still says them, each in its turn: nothing floats
-                  // over it.
-                  notices: _navigationDrawerOpen
-                      ? null
-                      : HermesNotice.feedOf(context),
-                  voice: _voiceIsland(str, name: name),
-                  events: _islandEvents(str, snapshot: snapshot),
-                  restKey: const ValueKey('chat-header-pill'),
-                  onTap: null,
-                );
-                // QA 9709: where the island ends, for the pinned prompt's
-                // band below it ([_onIslandExtent]).
-                return _ExtentReporter(
-                  key: _islandKey,
-                  onExtent: _onIslandExtent,
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(
-                      minHeight: IslandHeadroom.of(context) + 48,
-                    ),
-                    child: Align(
-                      alignment: Alignment.topCenter,
-                      heightFactor: 1,
-                      child: _lockWhileEditing(island),
-                    ),
-                  ),
-                );
-              },
+          final state = headerMascotStateOf(
+            turnActive: snapshot.turnActive,
+            waitingForUser: snapshot.waitingForUser,
+          );
+          return _ChatHeaderFace(
+            connection: widget.connection,
+            connectionId: widget.connection.id,
+            botSurface: botSurface,
+            profile: profile,
+            profileName: botSurface ? botName : _activeProfile,
+            avatarCache: botSurface ? widget.missionAvatarCache : null,
+            hermes: HeaderMascotRequest(
+              identity: headerMascot.identity,
+              originalFace: true,
+              state: state,
+              name: name,
             ),
           );
         },
+      ),
+    );
+    // L2 (the owner, 04-dic, T3 on the Fold): the connection under the title. The
+    // header is rebuilt when the transport's state or its grace changes (a
+    // rare event), not on every live flush. L11: and when «Cambios» reads
+    // the folder (its place under the title).
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        _chat.transportStatusListenable,
+        _transportVisibility,
+        _panelChanges,
+      ]),
+      builder: (context, _) => FloatingChatHeader(
+        key: ValueKey(botSurface ? 'bot-chat-header' : 'chat-header'),
+        // Tramo 11 (the owner, final): the title between two capsules; no face and
+        // no island at rest. L2: at the start, the connection under it.
+        // Carril J (the owner): the title is the chat's, through the chat list's
+        // own helper, so the two never say different things; a Bot Chat keeps
+        // its bot's name (Spec 070 S2).
+        title: botSurface ? name : _headerTitle(str),
+        titleStatus: _headerConnection(),
+        titlePlace: _headerPlace(),
+        // L14: the notice lane is kept clear only while it says something.
+        lane: _headerLane,
+        // Vistas v3: the header of the composer's glass (see where it is
+        // mounted).
+        glass: true,
+        compact: _compactHeader,
+        leading: leading,
+        trailing: trailing,
+        // Vistas controls the layout; Ajustes opens the panels.
+        // A long press opens the panel last used.
+        // Ronda 150: the same pattern as Ajustes beside it: touched 48 high on
+        // its 44 width, drawn the same.
+        trailingSecondary: CapsuleTallTarget(
+          child: ListenableBuilder(
+            // Git is offered as soon as its folder is known.
+            listenable: _panelChanges,
+            builder: (context, _) => ChatViewsButton(
+              key: const ValueKey('chat-views-button'),
+              controller: workspace,
+              availableTabs: _workspaceTabsAvailable(context),
+              // Each use reads Git again (a folder made a repository since).
+              onUse: _warmGitStatus,
+              onPopover: (closed) {
+                _viewsPopoverOpen = true;
+                unawaited(closed.whenComplete(() => _viewsPopoverOpen = false));
+              },
+            ),
+          ),
+        ),
+        // Seam for the mascot engine (review/1215-mascot). QA 9493: the face
+        // is always the chat's ORIGINAL one (custom avatar, the bot's face);
+        // only the default Hermes chat asks the engine, from inside
+        // [_ChatHeaderFace].
+        mascot: headerMascot,
+        // Voz inline: the face stays on the island while voice is on, with
+        // the voice's halo behind it.
+        faces: identity,
+        faceHalo: Stack(
+          fit: StackFit.expand,
+          children: [
+            ListenableBuilder(
+              listenable: _activityRevision,
+              builder: (context, _) {
+                final snapshot = _buildActivitySnapshot();
+                return DelegatedWorkEffect(
+                  active:
+                      !snapshot.subagentsStale &&
+                      !snapshot.processesStale &&
+                      (snapshot.subagentsRunning ||
+                          snapshot.backgroundCount > 0),
+                  halo: true,
+                );
+              },
+            ),
+            ?_voiceFaceHalo(),
+          ],
+        ),
+        // The pill re-reads the activity on its own revision: a live-only
+        // flush repaints the island without a screen build.
+        pill: ValueListenableBuilder<int>(
+          valueListenable: _activityRevision,
+          builder: (context, _, _) {
+            final snapshot = _buildActivitySnapshot();
+            _trackRunningWork(snapshot, str);
+            return ActivityTaskLingerHost(
+              key: const ValueKey('chat-activity-pill'),
+              snapshot: snapshot,
+              clock: _chat.wallNow,
+              ticking: false,
+              headerBuilder: (context, model, now) => ListenableBuilder(
+                listenable: Listenable.merge([
+                  _chat.transportStatusListenable,
+                  _chat.desktopRecoveryUnconfirmedListenable,
+                  _transportVisibility,
+                  // «Restaurar» follows the composer: it is offered only while
+                  // the composer is empty.
+                  if (_recoveredTurnNotice != null) _textController,
+                ]),
+                builder: (context, _) {
+                  final status = _islandStatus(snapshot);
+                  final island = ChatIsland(
+                    name: name,
+                    status: status,
+                    // The drawer slides over the island: while it is open the
+                    // notices keep to the top lane, above it. With the voice the
+                    // island still says them, each in its turn: nothing floats
+                    // over it.
+                    notices: _navigationDrawerOpen
+                        ? null
+                        : HermesNotice.feedOf(context),
+                    voice: _voiceIsland(str, name: name),
+                    events: _islandEvents(str, snapshot: snapshot),
+                    restKey: const ValueKey('chat-header-pill'),
+                    onTap: null,
+                    // Tramo 11: no pill at rest; the title says the name. The
+                    // island only says events and notices, in the top lane.
+                    restHidden: true,
+                  );
+                  return _lockWhileEditing(island);
+                },
+              ),
+            );
+          },
+        ),
       ),
     );
   }
@@ -9995,7 +10453,9 @@ class _ChatScreenState extends State<ChatScreen>
     }
   }
 
-  void _syncCompaction() {
+  /// [messages] is the public transcript the caller already read in this
+  /// same pass; without it the scan reads it fresh.
+  void _syncCompaction({List<Map<String, dynamic>>? messages}) {
     if (!_chatBound) return;
     // Live compaction of this process, or one the gateway positively reports
     // as still running after a restart (display-only: never a lock).
@@ -10006,7 +10466,7 @@ class _ChatScreenState extends State<ChatScreen>
     final manual =
         _chat.desktopManualCompressionInFlight || _compressionCommandInFlight;
     Map<String, dynamic>? head;
-    for (final message in _messages) {
+    for (final message in messages ?? _messages) {
       if (message['display_kind'] == 'compression_result') {
         head = message;
         break;
@@ -10274,6 +10734,7 @@ class _ChatScreenState extends State<ChatScreen>
 
   void _onChatEvent(ActiveChatEvent event) {
     if (_disposed || !mounted) return;
+    if (event == ActiveChatEvent.done) _hilTurns.value++;
     // The turn the reader is watching ended: well, or not. Never while the
     // app is in the background or another screen covers the chat, and never
     // for the streaming itself.
@@ -10393,6 +10854,7 @@ class _ChatScreenState extends State<ChatScreen>
     if (event != ActiveChatEvent.started &&
         _surfaceTurnTerminal &&
         _chat.isStreaming) {
+      _anchorReaderAcrossTurnHandoff();
       _beginSurfaceTurn();
     }
     // The coalesced service event owns the announcement. A fast done still
@@ -10408,7 +10870,16 @@ class _ChatScreenState extends State<ChatScreen>
       _deferredModelId = null;
     }
     _syncTurnActivityClock();
-    _syncCompaction();
+    // Every read of the public transcript while a turn streams is a full
+    // projection (or a deep comparison of every row). A live toolProgress
+    // pass reads it once, here, for the compaction scan and the live-only
+    // check below: nothing between them changes the transcript (PERF-01
+    // follow-up; three reads per frame, as before PERF-01).
+    final liveProgressMessages =
+        event == ActiveChatEvent.toolProgress && _chat.isStreaming
+        ? _messages
+        : null;
+    _syncCompaction(messages: liveProgressMessages);
     _syncSubagentPolling();
     final passiveTerminalEvent =
         event == ActiveChatEvent.done ||
@@ -10598,17 +11069,40 @@ class _ChatScreenState extends State<ChatScreen>
     // transcript row (a task list that changed is the exception: the scope
     // is built with it). Tool progress stays a screen build: the live
     // turn's row reads its steps and reasoning from the message itself.
-    final liveOnly =
+    final subagentLiveOnly =
         event == ActiveChatEvent.subagentActivity &&
         _renderProjection != null &&
         identical(_chat.transcriptAgentTasks, _agentTasksProjected) &&
         _composerHoldsWork == _composerStopProjected;
+    final toolProgressLiveOnly =
+        liveProgressMessages != null &&
+        _chat.isStreaming &&
+        liveProgressMessages.isNotEmpty &&
+        liveProgressMessages.first['role'] == 'assistant' &&
+        _renderProjection != null &&
+        _renderProjection!.canReuseFor(
+          liveProgressMessages,
+          streamingHead: true,
+        ) &&
+        identical(_chat.transcriptAgentTasks, _agentTasksProjected) &&
+        _composerHoldsWork == _composerStopProjected &&
+        _chat.backgroundTaskOutcomes.length ==
+            _backgroundTaskOutcomesProjected &&
+        identical(_chat.connectionRequest, _connectionRequestProjected) &&
+        // The approval dock and the Desktop notice are painted by the screen
+        // build: a flush that settles, retires or promotes an approval, or
+        // flips the notice, needs it (PERF-01 follow-up).
+        _chat.approvalRevision == _approvalRevisionProjected &&
+        _chat.desktopContinuationNoticeVisible ==
+            _desktopContinuationNoticeProjected;
+    final liveOnly = subagentLiveOnly || toolProgressLiveOnly;
     if (event != ActiveChatEvent.token && !liveOnly) _renderProjection = null;
     var materializeLiveAssistant = false;
     if (event == ActiveChatEvent.token) {
       if (!_liveAssistantMaterialized &&
           _currentLiveAssistantMessage() != null) {
         _liveAssistantMaterialized = true;
+        _liveAssistantExtent = _LiveAssistantExtent();
         materializeLiveAssistant = true;
         _releaseLiveTurnRow(toLiveHost: true);
       }
@@ -10617,6 +11111,7 @@ class _ChatScreenState extends State<ChatScreen>
     }
     // message.interim sella la burbuja y abre otro segmento del mismo turno
     // (llega como toolProgress): el host vivo suelta el texto ya sellado.
+    final frameBeforeToolSync = _liveAssistantFrame.value;
     if (event == ActiveChatEvent.toolProgress) {
       _syncStreamingSegmentBoundary();
     }
@@ -10692,11 +11187,22 @@ class _ChatScreenState extends State<ChatScreen>
       } else {
         _liveAssistantFrame.value = null;
       }
+      if (event == ActiveChatEvent.done) {
+        _anchorReaderAcrossTurnEnd(
+          live: previousFrame?.metadata,
+          sealed: terminalAssistant,
+        );
+      }
     }
     // Solo el primer token cambia la estructura (placeholder -> host vivo).
     // Los siguientes deltas actualizan exclusivamente ValueListenableBuilder.
     if (liveOnly) {
       _activityRevision.value++;
+      if (toolProgressLiveOnly &&
+          (!_liveAssistantMaterialized ||
+              identical(frameBeforeToolSync, _liveAssistantFrame.value))) {
+        _liveTurnProgressRevision.value++;
+      }
     } else if ((event != ActiveChatEvent.token || materializeLiveAssistant) &&
         !contextOnlySessionInfo) {
       setState(() {});
@@ -10729,14 +11235,17 @@ class _ChatScreenState extends State<ChatScreen>
         _scheduleComposerTurnTranscriptSettle();
         // Auto-leer la respuesta si está activado y NO estamos en modo voz (ahí
         // el bucle de voz ya se encarga de hablarla).
-        if (!_editingUserMessage &&
+        if (!widget.connection.sshGateway &&
+            !_editingUserMessage &&
             !_voiceForThisSession &&
             _autoReadReplies &&
-            _chat.assistantContent.isNotEmpty &&
+            _chat.deliveredAssistantContent.isNotEmpty &&
             _pipelineState == ChatPipelineState.completed) {
           // A-015 (spec 028): mismo filtrado que el botón altavoz — leer solo
           // la respuesta final, nunca el razonamiento interno (`<think>`).
-          final rawAnswer = splitReasoning(_chat.assistantContent).answer;
+          final rawAnswer = splitReasoning(
+            _chat.deliveredAssistantContent,
+          ).answer;
           final answer = GeneratedMediaService.stripDirectives(rawAnswer);
           final message = _assistantMessageForAnswer(rawAnswer);
           final voice = _voice;
@@ -10837,10 +11346,20 @@ class _ChatScreenState extends State<ChatScreen>
     final source = widget.session.source.trim().toLowerCase();
     if (source == 'bot-mode' || source == 'bot-mode-canonical') {
       try {
-        await _botChatStore?.clear(
-          connectionId: widget.connection.id,
-          profile: _chat.sessionProfile,
-        );
+        final store = _botChatStore;
+        // The pin that opened this very chat stays: on a gateway that cannot
+        // title a session it is the only way back to it (bot_chat_registry).
+        // Any other pin is a retired pointer.
+        final pinned = store == null
+            ? null
+            : await store.load(widget.connection.id, _chat.sessionProfile);
+        final current = _chat.storedSessionId?.trim();
+        if (pinned != null && pinned != current) {
+          await store?.clear(
+            connectionId: widget.connection.id,
+            profile: _chat.sessionProfile,
+          );
+        }
         await _ensureOfficialBotChatHidden();
       } catch (_) {}
       return;
@@ -11009,21 +11528,30 @@ class _ChatScreenState extends State<ChatScreen>
     unawaited(answer().catchError((Object _) {}));
   }
 
-  Future<ApprovalSendResult> Function(ApprovalSubmission) _approvalResponder(ActiveChat owner) {
+  Future<ApprovalSendResult> Function(ApprovalSubmission) _approvalResponder(
+    ActiveChat owner,
+  ) {
     final revision = owner.approvalRevision;
     return (submission) => _resolveChatApproval(submission, owner, revision);
   }
 
   Future<ApprovalSendResult> _resolveChatApproval(
-    ApprovalSubmission submission, ActiveChat owner, int revision,
+    ApprovalSubmission submission,
+    ActiveChat owner,
+    int revision,
   ) async {
     final approval = owner.pendingApproval;
     final choice = submission.choice;
-    bool stillPresented() => mounted && identical(_chat, owner) &&
+    bool stillPresented() =>
+        mounted &&
+        identical(_chat, owner) &&
         owner.approvalRevision == revision &&
         submission.target.matches(owner.pendingApproval);
-    final policy = context.findAncestorStateOfType<HermesAppState>()?.approvalPolicy;
-    if (!stillPresented() || approval == null ||
+    final policy = context
+        .findAncestorStateOfType<HermesAppState>()
+        ?.approvalPolicy;
+    if (!stillPresented() ||
+        approval == null ||
         !permittedApprovalChoices(approval).contains(choice) ||
         choice == 'always' && policy?.allowAlways == false) {
       if (mounted) setState(() {}); // Refresh a stale, still-painted dock.
@@ -11046,33 +11574,45 @@ class _ChatScreenState extends State<ChatScreen>
     return owner.submitApproval(submission);
   }
 
-  bool get _approvalNeedsCompactNavigation => _chat.pendingApproval != null &&
+  bool get _approvalNeedsCompactNavigation =>
+      _chat.pendingApproval != null &&
       MediaQuery.sizeOf(context).width < 360 &&
       MediaQuery.textScalerOf(context).scale(HermesType.textSize) >=
           HermesType.textSize * 2;
 
-  Widget _buildApprovalNavigation() => Builder(builder: (ctx) {
-    final navigator = Navigator.of(ctx);
-    final scaffold = Scaffold.of(ctx);
-    return Row(mainAxisSize: MainAxisSize.min, children: [
-      if (navigator.canPop())
-        IconButton(
-          key: const ValueKey('approval-back'),
-          tooltip: MaterialLocalizations.of(ctx).backButtonTooltip,
-          constraints: const BoxConstraints(minWidth: HermesSpace.tap, minHeight: HermesSpace.tap),
-          onPressed: () => navigator.maybePop(),
-          icon: const Icon(HIcons.arrow_back_rounded),
-        ),
-      if (scaffold.hasDrawer)
-        IconButton(
-          key: const ValueKey('approval-menu'),
-          tooltip: Strings.of(ctx).chaMenuTooltip,
-          constraints: const BoxConstraints(minWidth: HermesSpace.tap, minHeight: HermesSpace.tap),
-          onPressed: scaffold.openDrawer,
-          icon: const Icon(HIcons.menu_rounded),
-        ),
-    ]);
-  });
+  Widget _buildApprovalNavigation() => Builder(
+    builder: (ctx) {
+      final navigator = Navigator.of(ctx);
+      final scaffold = Scaffold.of(ctx);
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (navigator.canPop())
+            IconButton(
+              key: const ValueKey('approval-back'),
+              tooltip: MaterialLocalizations.of(ctx).backButtonTooltip,
+              constraints: const BoxConstraints(
+                minWidth: HermesSpace.tap,
+                minHeight: HermesSpace.tap,
+              ),
+              onPressed: () => navigator.maybePop(),
+              icon: const Icon(HIcons.arrow_back_rounded),
+            ),
+          if (scaffold.hasDrawer)
+            IconButton(
+              key: const ValueKey('approval-menu'),
+              tooltip: Strings.of(ctx).chaMenuTooltip,
+              constraints: const BoxConstraints(
+                minWidth: HermesSpace.tap,
+                minHeight: HermesSpace.tap,
+              ),
+              onPressed: scaffold.openDrawer,
+              icon: const Icon(HIcons.menu_rounded),
+            ),
+        ],
+      );
+    },
+  );
 
   Future<void> _resolveInteractivePrompt(String submittedValue) async {
     if (_resolvingInteractivePrompt) return;
@@ -11243,6 +11783,7 @@ class _ChatScreenState extends State<ChatScreen>
     _profileRoster?.removeListener(_onProfileRoster);
     _agentNameRoster?.removeListener(_onAgentNameRoster);
     AppLockSensitiveReadFence.changes.removeListener(_onDraftDisclosureChanged);
+    ChatDisplayDefaults.shared.removeListener(_onChatDisplayDefaultsChanged);
     final foregroundLifecycle = _foregroundConversationLifecycle;
     _modelPulse.dispose();
     _teammateWatch?.dispose();
@@ -11346,6 +11887,20 @@ class _ChatScreenState extends State<ChatScreen>
       );
     }
 
+    // The owner, 09-dic: leaving stamps the server's read watermark, so what the
+    // agent answers after this shows in «SIN LEER» on every surface.
+    final readState = _sharedArchive;
+    if (readState != null) {
+      unawaited(
+        readState.markSessionReadOnLeave(
+          widget.session,
+          storedId: _chatBound ? _chat.serverSessionId : null,
+          profile: _chatBound ? _chat.sessionProfile : null,
+          since: _readStateMark,
+        ),
+      );
+    }
+
     _draftTimer?.cancel();
     if (!_composerSubmissionInFlight && _failedTurnDiscardInFlightId == null) {
       final finalDraftSave = _saveDraftSnapshot(
@@ -11381,6 +11936,7 @@ class _ChatScreenState extends State<ChatScreen>
       ..dispose();
     _textController.dispose();
     _scrollController.removeListener(_onScroll);
+    // Before the controller it listens to.
     _scrollController.dispose();
     _liveAssistantFrame.dispose();
     _scrollToBottomVisibility.dispose();
@@ -11388,6 +11944,7 @@ class _ChatScreenState extends State<ChatScreen>
     _slashSuggestions.dispose();
     _activityRevision.dispose();
     _floatingNoticesExtent.dispose();
+    _headerLane.dispose();
     _newWhileAway.dispose();
     _entryRouteAnimation?.removeStatusListener(_onEntryRouteStatus);
     _transcriptConcealed
@@ -11395,12 +11952,13 @@ class _ChatScreenState extends State<ChatScreen>
       ..dispose();
     _loadingEarlierMessages.dispose();
     _stickyPrompt.dispose();
-    _pinnedBandFits.dispose();
-    _islandBottom.dispose();
     _findStatus.dispose();
     _findActiveMessage.dispose();
     _activityPillExtent.dispose();
+    _liveTurnProgressRevision.dispose();
     _bottomBarsExtent.dispose();
+    _hilTurns.dispose();
+    _liveWork.dispose();
     _voiceTyping.dispose();
     _footScrimHoles.dispose();
     _browserPip.dispose();
@@ -11413,6 +11971,7 @@ class _ChatScreenState extends State<ChatScreen>
     _sessionContextMetrics.dispose();
     _sheetCompaction.dispose();
     _modelSheetTick.dispose();
+    _chatFolder.dispose();
     super.dispose();
   }
 
@@ -11604,12 +12163,12 @@ class _ChatScreenState extends State<ChatScreen>
     // (cerca de lo más viejo) → el botón "ir abajo" salía invertido en chats
     // largos y el auto-seguimiento del streaming no enganchaba.
     final atBottom = _isNearBottom;
-    // La flecha representa una distancia real al final, no el estado interno
+    // «Lejos del final» es una distancia real al final, no el estado interno
     // del seguimiento. Un toque sin desplazamiento puede pausar el auto-follow
-    // durante unos milisegundos, pero no debe enseñar una acción inútil si el
-    // viewport ya está abajo.
+    // durante unos milisegundos, pero no cuenta como lejos si el viewport ya
+    // está abajo.
     final shouldShowBottom = !atBottom;
-    // ValueNotifier: la flecha se repinta sola, sin setState de pantalla.
+    // ValueNotifier: sus lectores se actualizan solos, sin setState.
     _showScrollToBottom = shouldShowBottom;
     // Outside a turn the flag stays true from the last one, so a reader who
     // drags away from the tail must turn it off himself, or any later event
@@ -11766,6 +12325,10 @@ class _ChatScreenState extends State<ChatScreen>
   }
 
   void _expectRetainedReaderAnchorChange(Map<String, dynamic> retained) {
+    // The turn that just ended already holds the body being read for this
+    // layout (QA 14042: the Pixel drains a queued turn with the end and the
+    // successor's start in one frame); its head must not replace that hold.
+    if (_turnEndAnchorPending) return;
     final anchor = _messageAnchors[retained];
     if (anchor == null || !anchor.attached) return;
     if (!_streamingViewportLock.expectAnchorVisualChange(
@@ -11828,7 +12391,7 @@ class _ChatScreenState extends State<ChatScreen>
     }
     // Sin setState de pantalla: la lista no cambia de estructura (el host vivo
     // sigue siendo la misma entrada), la física del viewport compensa la
-    // extensión y la flecha se repinta por su ValueNotifier. Congelar el
+    // extensión y «lejos del final» va por su ValueNotifier. Congelar el
     // seguimiento significa conservar el viewport, no recortar el mensaje al
     // contador del último frame: todo lo recibido es contenido autoritativo y
     // debe seguir visible mientras el usuario desplaza la conversación.
@@ -11840,7 +12403,7 @@ class _ChatScreenState extends State<ChatScreen>
 
   /// Si el gesto termina sin alejarse del fondo, restaura el seguimiento que
   /// se congeló en PointerDown. Si sí hubo scroll, conserva el viewport del
-  /// lector y la flecha aparece por posición mediante [_onScroll].
+  /// lector y «lejos del final» sale por posición mediante [_onScroll].
   void _finishStreamingScrollInteraction(PointerEvent event) {
     final interaction = _finishTrackedStreamingPointer(event);
     if (interaction == null) return;
@@ -11853,8 +12416,8 @@ class _ChatScreenState extends State<ChatScreen>
       return;
     }
     // Un arrastre real expresa intención de lectura incluso si termina dentro
-    // del margen de 100 px usado por la flecha. Reengancharlo aquí hacía que el
-    // siguiente token devolviera la lista al fondo y peleara con el dedo.
+    // del margen de 100 px de «cerca del final». Reengancharlo aquí hacía que
+    // el siguiente token devolviera la lista al fondo y peleara con el dedo.
     if (gestureMoved && _transcriptOverflows) {
       _onScroll();
       return;
@@ -11871,7 +12434,7 @@ class _ChatScreenState extends State<ChatScreen>
       _scrollController.jumpTo(position.minScrollExtent);
     }
     // Reenganche sin setState: la estructura de la lista no cambia; el host
-    // vivo se actualiza por su notifier y la flecha por el suyo.
+    // vivo se actualiza por su notifier y «lejos del final» por el suyo.
     _autoFollowStreaming = true;
     _publishedAssistantChars = target;
     _showScrollToBottom = false;
@@ -11894,7 +12457,7 @@ class _ChatScreenState extends State<ChatScreen>
 
   /// Follows the tail of a growing turn (new step rows, text) only while the
   /// reader is pinned to it (see [_followingTail]). A reader who went up to
-  /// read is never dragged: the «ir abajo» arrow is theirs.
+  /// read is never dragged: the scrubber's last tick is their way back.
   void _autoScrollIfNearBottom() {
     if (!_followingTail) return;
     followTurnTail(_scrollController, reduceMotion: _reduceMotion);
@@ -12077,8 +12640,46 @@ class _ChatScreenState extends State<ChatScreen>
       }
       entries.add(_WholeChatListEntry(sourcePlan));
     }
+    _drawLegacyQueuedRowBehindLiveReply(entries, messages);
     _listEntriesProjection = projection;
     return _listEntries = List<_ChatListEntry>.unmodifiable(entries);
+  }
+
+  /// A standalone (legacy) owner's queued follow-up is stored one row behind
+  /// the live reply, which the stream, the host and the deltas address as the
+  /// newest row (`messages.first`). Desktop draws the queued row after that
+  /// reply, so only the visual order of the entries changes here: the rows,
+  /// their indexes and the service projection stay as they are. Only rows the
+  /// resume snapshot produced (`desktopQueuedFromSnapshotKey`) move; a
+  /// canonical redirect keeps its own row and position.
+  void _drawLegacyQueuedRowBehindLiveReply(
+    List<_ChatListEntry> entries,
+    List<Map<String, dynamic>> messages,
+  ) {
+    if (messages.length < 2) return;
+    final head = messages[0];
+    final queued = messages[1];
+    if (head['role'] != 'assistant' ||
+        queued['_desktopAcceptedQueued'] != true ||
+        queued[desktopQueuedFromSnapshotKey] != true) {
+      return;
+    }
+    bool isQueuedEntry(_ChatListEntry entry) {
+      final plan = entry.sourcePlan;
+      return plan is ChatUserTurnUnitPlan &&
+          plan.primaryMessageIndex == 1 &&
+          plan.supplementMessageIndexes.isEmpty;
+    }
+
+    bool isHeadEntry(_ChatListEntry entry) {
+      final plan = entry.sourcePlan;
+      return plan is ChatMessageUnitPlan && plan.messageIndex == 0;
+    }
+
+    final at = entries.indexWhere(isQueuedEntry);
+    if (at <= 0 || !entries.take(at).every(isHeadEntry)) return;
+    final moved = entries.removeAt(at);
+    entries.insert(0, moved);
   }
 
   _AssistantRenderPlan? _assistantRenderPlanFor(Map<String, dynamic> message) {
@@ -12171,23 +12772,39 @@ class _ChatScreenState extends State<ChatScreen>
 
   String? _firstUrl(String text) => _urlRegex.firstMatch(text)?.group(0);
 
-  // M2: one bounded read per URL, title parsed off the main isolate. The
+  String? _cachedNewsImageUrl(String url) {
+    final imageUrl = _linkCache[url]?.imageUrl;
+    if (imageUrl == null || isFailedLinkPreviewImage(imageUrl)) return null;
+    return imageUrl;
+  }
+
+  Future<String?> _loadNewsImageUrl(String url) async {
+    await _fetchLinkPreview(url);
+    return _cachedNewsImageUrl(url);
+  }
+
+  // M2: one bounded read per URL, head parsed off the main isolate. The
   // loader that asked rebuilds itself; the chat screen does not.
   Future<void> _fetchLinkPreview(String url) =>
       _linkPreviewFetches[url] ??= _loadLinkPreview(url);
 
   Future<void> _loadLinkPreview(String url) async {
     _linkCache[url] = null;
-    final uri = Uri.parse(url);
-    String? title;
+    final uri = Uri.tryParse(url);
+    if (uri == null) {
+      _linkCache[url] = _LinkPreviewData(title: url, domain: '');
+      return;
+    }
+    LinkPreviewHead? preview;
     try {
-      title = await fetchLinkPreviewTitle(uri);
+      preview = await fetchLinkPreview(uri);
     } catch (_) {
       // Unreachable or not a page: the domain stands in for the title.
     }
     _linkCache[url] = _LinkPreviewData(
-      title: title ?? uri.host,
+      title: preview?.title ?? uri.host,
       domain: uri.host,
+      imageUrl: preview?.imageUrl,
     );
   }
 
@@ -12289,6 +12906,144 @@ class _ChatScreenState extends State<ChatScreen>
       if (!_chat.isStreaming && _messageRefreshAnchorEpoch == null) {
         _streamingViewportLock.disable();
       }
+    });
+  }
+
+  /// A turn sealed and its successor is already live (the server drained a
+  /// queued prompt: `done` and the next turn arrive back to back, QA 14039).
+  /// The terminal change was armed as a structural one, whose correction is
+  /// the sliver's estimated maximum over a virtualized history, and the
+  /// successor's rows enter under the reader in the same layout: the text
+  /// being read left the screen. A reader away from the bottom keeps the
+  /// bubble he was reading by measure instead, as for a service hydration.
+  /// Does nothing at the bottom (following is untouched) or under a finger.
+  void _anchorReaderAcrossTurnHandoff() {
+    if (_isNearBottom || _userIsDragging || !_scrollController.hasClients) {
+      return;
+    }
+    final candidate = _readerViewportAnchorCandidate();
+    if (candidate == null) return;
+    final selected = candidate.message;
+    final serial = ++_hydrationAnchorSerial;
+    RenderBox? lookup() {
+      if (_hydrationAnchorSerial != serial) return null;
+      final message = chatRefreshFindAnchorMessage(selected, _messages);
+      return message == null ? null : _messageAnchors[message];
+    }
+
+    _streamingViewportLock.enable();
+    _streamingViewportLock.expireStructuralChange();
+    _streamingViewportLock.expireReportedStructuralChange();
+    if (!_streamingViewportLock.expectAnchorVisualChange(
+      candidate.anchor,
+      lookup,
+      bottomEdge: true,
+    )) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_disposed || _hydrationAnchorSerial != serial) return;
+      _hydrationAnchorSerial++;
+      _streamingViewportLock.expireAnchorVisualChange();
+    });
+  }
+
+  /// A turn's end holds the body being read for the next layout (see
+  /// [_anchorReaderAcrossTurnEnd]); until that layout the retained-reply
+  /// anchor of a successor starting in the same frame must not replace it.
+  bool _turnEndAnchorPending = false;
+
+  /// A turn ended under a reader away from the bottom, reading its reply:
+  /// the activity card folds out of the reply's header, above the text being
+  /// read, and the reply's actions appear at its foot. The lock's reported
+  /// growth keeps the bubble's head, so the text moved up by the card (QA
+  /// 14042: -101 px on the Pixel, single turn or drained queue alike). Hold
+  /// the top of the reply's body for the next layout instead.
+  ///
+  /// The box that draws the reply is found through the SEALED copy [sealed]
+  /// the service published with `done`: the live map has no durable identity
+  /// and the row is rebuilt under the sealed one in this same frame (a chat
+  /// opened before its resume reported the running turn remounts the row; a
+  /// drained queue hands the live host to the successor), so the box read
+  /// before is detached by the time the lock measures. The new box registers
+  /// itself while it is laid out, before the lock's correction runs.
+  ///
+  /// Only when the text at the viewport's centre is the reply's body; a
+  /// reader looking above it (the request, older rows) keeps the head, as
+  /// before. Never under a finger, never without the lock already holding.
+  void _anchorReaderAcrossTurnEnd({
+    required Map<String, dynamic>? live,
+    required Map<String, dynamic>? sealed,
+  }) {
+    if (_isNearBottom ||
+        _userIsDragging ||
+        !_scrollController.hasClients ||
+        !_streamingViewportLock.enabled) {
+      return;
+    }
+    // What is being read: the reply's row under the viewport's centre line.
+    // Not the bubble whose own centre is nearest: a long reply's centre lies
+    // far below the view and the short request above it would win (QA 14045
+    // on the Pixel, a reader in the middle of a long reply).
+    final viewportHeight = _scrollController.position.viewportDimension;
+    final centre = viewportHeight / 2;
+    bool isReply(Map<String, dynamic> message) =>
+        message['role'] == 'assistant' &&
+        (identical(message, live) ||
+            identical(message, sealed) ||
+            // The live map the row was last laid out with: the service
+            // already replaced it in the transcript.
+            (live != null && !_messages.any((m) => identical(m, message))));
+    Map<String, dynamic>? readMessage;
+    RenderBox? readAnchor;
+    for (final entry in _messageAnchors.entries) {
+      final anchor = entry.value;
+      if (!anchor.attached) continue;
+      final top = _ChatStreamingViewportLock._visualOffsetInViewport(anchor);
+      final height = anchor is ChatAnswerAnchorRenderBox
+          ? anchor.laidOutHeight
+          : null;
+      if (top == null || height == null) continue;
+      if (top > centre || top + height < centre) continue;
+      if (!isReply(entry.key)) continue;
+      readMessage = entry.key;
+      readAnchor = anchor;
+      break;
+    }
+    final read = readMessage;
+    final readBox = readAnchor;
+    if (read == null || readBox == null) return;
+    final bodyTop = _ChatStreamingViewportLock._anchorEdge(
+      readBox,
+      bottomEdge: false,
+      bodyEdge: true,
+    );
+    if (bodyTop == null || bodyTop > centre) return;
+    final serial = ++_hydrationAnchorSerial;
+    // Never the box read before as such: a drained queue hands it to the
+    // successor's reply. Unmeasured, the hold does nothing and the lock
+    // keeps the head, as before.
+    RenderBox? lookup() {
+      if (_hydrationAnchorSerial != serial) return null;
+      final message = sealed ?? read;
+      final anchor = _messageAnchors[message];
+      return anchor != null && anchor.attached ? anchor : null;
+    }
+
+    if (!_streamingViewportLock.expectAnchorVisualChange(
+      readBox,
+      lookup,
+      bodyEdge: true,
+      topSlack: true,
+    )) {
+      return;
+    }
+    _turnEndAnchorPending = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _turnEndAnchorPending = false;
+      if (_disposed || _hydrationAnchorSerial != serial) return;
+      _hydrationAnchorSerial++;
+      _streamingViewportLock.expireAnchorVisualChange();
     });
   }
 
@@ -12436,6 +13191,8 @@ class _ChatScreenState extends State<ChatScreen>
         unawaited(_ensureDesktopRuntimeAndBootstrapContext());
         _syncDesktopSessionConfig();
       }
+      // Its transcript read: an untitled chat reads its row too (the title).
+      _readUntitledSessionRow();
       if (!hadTranscript) {
         _scrollToBottom();
       } else {
@@ -12689,6 +13446,14 @@ class _ChatScreenState extends State<ChatScreen>
       // Stopped on its way out: the Stop that was pressed already says it.
       return _sendRefused('stopped');
     }
+    if (delivery.current.state == PreparedTurnState.ambiguous) {
+      // M2: written and never answered. «Not sent» would be false: Hermes may
+      // have it. Same copy as a restored ambiguous turn.
+      return _sendRefused(
+        'deliveryUnconfirmed',
+        notice: str?.chaAmbiguousRestored,
+      );
+    }
     return _sendRefused('notAccepted', notice: str?.chaSendNotSentRetry);
   }
 
@@ -12721,9 +13486,8 @@ class _ChatScreenState extends State<ChatScreen>
   Future<bool> _foregroundSend(
     LocalConversationLifecycle captured,
     int generation,
-    ProfileReadTicket profileTicket, {
-    bool queueOnly = false,
-  }) {
+    ProfileReadTicket profileTicket,
+  ) {
     final ignored = _foregroundSendIgnoredReason(
       captured,
       generation,
@@ -12749,7 +13513,7 @@ class _ChatScreenState extends State<ChatScreen>
         sessionId: widget.session.id,
         lifecycle: captured,
       );
-      return _sendMessage(actionLifecycle: captured, queueOnly: queueOnly);
+      return _sendMessage(actionLifecycle: captured);
     } on LocalConversationWriteRejected {
       // A popped viewer is the only recoverable displacement below.
     }
@@ -12791,15 +13555,101 @@ class _ChatScreenState extends State<ChatScreen>
       _textController.addListener(listener);
       setState(() => _foregroundConversationLifecycle = renewed);
     }
-    return _sendMessage(actionLifecycle: renewed, queueOnly: queueOnly);
+    return _sendMessage(actionLifecycle: renewed);
   }
 
+  /// Captured on pointer-down, before the WebView can post an intent.
+  PreviewSubmit? _capturePreviewSubmit() {
+    final app = context.findAncestorStateOfType<HermesAppState>();
+    if (app == null || !_chatBound) return null;
+    final chat = _chat;
+    final owner =
+        _foregroundConversationLifecycle ?? _localConversationLifecycle;
+    final session = widget.session.id;
+    final manager = app.connManager;
+    final revision = manager.connectionRevisionFor(owner.connectionId);
+    final connectionVersion = revision.value;
+    final stored = manager
+        .getConnections()
+        .where((c) => c.id == owner.connectionId)
+        .firstOrNull;
+    if (stored?.readOnly == true) return null;
+    final scope = ActiveProfileScope.of(manager, owner.connectionId).capture();
+    final lock = AppLockSensitiveReadFence.capture();
+    final generation = _foregroundActionGeneration;
+    final viewer = _viewerAttachGeneration;
+
+    bool current() =>
+        mounted &&
+        !_disposed &&
+        _appInForeground &&
+        _chatRouteVisible &&
+        _onScreen &&
+        _chatOrOwnWindowInFront() &&
+        _viewerAttachGeneration == viewer &&
+        lock.isCurrent &&
+        revision.value == connectionVersion &&
+        widget.session.id == session &&
+        identical(_chat, chat) &&
+        chat.sessionId == session &&
+        !chat.conflictReadOnly &&
+        !chat.connection.readOnly &&
+        !_cronRunReadOnly &&
+        !_interactiveMessageRefreshPending &&
+        _foregroundSendIgnoredReason(owner, generation, scope) == null;
+    if (!current()) return null;
+    return (text, live) {
+      bool admitted() => live() && current();
+      if (!admitted()) return Future.value(false);
+      return AppLockSensitiveReadFence.runWithTicket(
+        lock,
+        () => _sendMessage(
+          initialText: text,
+          actionLifecycle: owner,
+          previewAdmission: admitted,
+        ),
+      );
+    };
+  }
+
+  /// «Trabajar» in «Cambios» (the owner, 7 Dec): [text] to this chat, whose agent
+  /// creates the thread. The composer's send and its fence, but [text] goes
+  /// alone: the composer's text, attachments and saved draft are the user's
+  /// and stay. A turn running (or a compression) puts it in the queue, never
+  /// a steer into that turn nor a cut, whatever the busy mode:
+  /// `_sendMessageOnce` steers or interrupts only the composer's own text,
+  /// and the Stop cooldown's interrupt is the composer's. Refusals are told
+  /// here or by the send (read-only, outbox, ownership…; a failed turn by
+  /// its error card); the panel adds nothing.
+  Future<bool> _askChatFromCambios(String text) async {
+    if (!mounted || _disposed) return false;
+    // The send's one silent refusal (another submission in flight shows on
+    // the send button, which «Cambios» does not see) and a chat not bound
+    // yet are told here.
+    if (!_chatBound ||
+        _composerSubmissionInFlight ||
+        _attachmentSubmitting ||
+        _attachmentMutationInFlight) {
+      HermesNotice.of(context).showSnackBar(
+        SnackBar(content: Text(Strings.of(context).cmbWorkAskFailed)),
+        kind: HermesNoticeKind.warning,
+      );
+      return false;
+    }
+    return _sendMessage(initialText: text, withoutComposer: true);
+  }
+
+  /// [withoutComposer]: [initialText] goes alone, as `/steer` sends its
+  /// prompt; the composer's text, attachments and draft are not touched.
   Future<bool> _sendMessage({
+    bool Function()? previewAdmission,
     String? initialText,
-    bool queueOnly = false,
+    bool withoutComposer = false,
     LocalConversationLifecycle? actionLifecycle,
   }) async {
+    assert(!withoutComposer || initialText != null);
     final lifecycle = actionLifecycle ?? _localConversationLifecycle;
+    final usesComposer = previewAdmission == null && !withoutComposer;
     // A compression in flight no longer refuses the send: `_sendMessageOnce`
     // routes it to the queue, which holds it until the compression ends.
     if (_composerSubmissionInFlight ||
@@ -12818,8 +13668,9 @@ class _ChatScreenState extends State<ChatScreen>
     _composerSubmissionInFlight = true;
     final claim = ++_composerSubmissionClaim;
     try {
-      // Queuing behind a compression must never interrupt it.
-      if (!_compressingSession) {
+      // Queuing behind a compression must never interrupt it; a request sent
+      // without the composer («Trabajar») never cuts a turn either.
+      if (!_compressingSession && usesComposer) {
         await _recentInterrupt.interruptBeforeSend(_chat.cancel);
       }
     } catch (_) {
@@ -12843,14 +13694,17 @@ class _ChatScreenState extends State<ChatScreen>
     } else {
       _composerSubmissionInFlight = true;
     }
-    final submitsAttachment = _pendingAttachments.isNotEmpty;
+    final submitsAttachment = usesComposer && _pendingAttachments.isNotEmpty;
     if (submitsAttachment && mounted) {
       setState(() => _attachmentSubmitting = true);
     }
     try {
       return await _sendMessageOnce(
         textOverride: initialText,
-        queueOnly: queueOnly,
+        previewAdmission: previewAdmission,
+        skipSlashRouting: !usesComposer,
+        includeComposerAttachments: usesComposer,
+        withoutComposer: withoutComposer,
         actionLifecycle: lifecycle,
       );
     } finally {
@@ -12929,10 +13783,11 @@ class _ChatScreenState extends State<ChatScreen>
   }
 
   Future<bool> _sendMessageOnce({
+    bool Function()? previewAdmission,
     bool skipSlashRouting = false,
     String? textOverride,
     bool includeComposerAttachments = true,
-    bool queueOnly = false,
+    bool withoutComposer = false,
     LocalConversationLifecycle? actionLifecycle,
   }) async {
     final lifecycle = actionLifecycle ?? _localConversationLifecycle;
@@ -12944,7 +13799,9 @@ class _ChatScreenState extends State<ChatScreen>
       _initialOutboxReadParked.future.then<bool?>((_) => null),
     ]);
     if (!mounted) return _sendRefused('routeClosed');
+    if (previewAdmission?.call() == false) return false;
     final cronRunAllowsSend = await _cronRunAllowsSend();
+    if (previewAdmission?.call() == false) return false;
     if (!mounted) return _sendRefused('routeClosed');
     final str = Strings.of(context);
     try {
@@ -13257,12 +14114,16 @@ class _ChatScreenState extends State<ChatScreen>
       fullText = text;
     }
 
-    if (RegExp(r'(^|\s)@[a-z0-9]', caseSensitive: false).hasMatch(text)) {
+    // A «Trabajar» request names no bot: an `@name` in an issue's title is
+    // the title's (the owner, 7 Dec: no agent is picked; the chat's creates it).
+    final resolvesMentions = previewAdmission == null && !withoutComposer;
+    if (resolvesMentions &&
+        RegExp(r'(^|\s)@[a-z0-9]', caseSensitive: false).hasMatch(text)) {
       await _chat.loadMentionRoster();
     }
-    final mentions = List<BotMention>.unmodifiable(
-      _chat.mentionResolver.resolve(text),
-    );
+    final mentions = resolvesMentions
+        ? List<BotMention>.unmodifiable(_chat.mentionResolver.resolve(text))
+        : const <BotMention>[];
     final mentionAnnotation = buildBotMentionAnnotation(mentions);
     try {
       LocalConversationCleanupFence.ensureWriteAllowed(
@@ -13280,10 +14141,21 @@ class _ChatScreenState extends State<ChatScreen>
     final waitsForCompression = _compressingSession;
     // Busy policy applies to live plain text, as on Desktop. Attachments,
     // blocked tools, compaction and externally owned work keep queue admission.
-    final busyMode = _busyInputModeFor(text, hasAttachments: attachments.isNotEmpty);
+    final busyMode = _busyInputModeFor(
+      text,
+      hasAttachments: attachments.isNotEmpty,
+    );
+    if (previewAdmission != null &&
+        _sending &&
+        !waitsForCompression &&
+        !waitsForExternalOwner &&
+        !_chat.needsInput) {
+      if (!previewAdmission()) return false;
+      if (await _chat.steerPreview(text, previewAdmission)) return true;
+    }
+    if (previewAdmission?.call() == false) return false;
     final liveCorrection =
-        !queueOnly && textOverride == null &&
-        _sending && busyMode == BusyInputMode.steer;
+        textOverride == null && _sending && busyMode == BusyInputMode.steer;
     if (liveCorrection) {
       final corrected = await _steerLiveCorrection(
         fullText,
@@ -13293,8 +14165,7 @@ class _ChatScreenState extends State<ChatScreen>
       if (corrected != null) return corrected;
     }
     final interruptThenSend =
-        !queueOnly && textOverride == null &&
-        _sending && busyMode == BusyInputMode.interrupt;
+        textOverride == null && _sending && busyMode == BusyInputMode.interrupt;
     // Every queued composer turn is written to the encrypted outbox before the
     // composer is cleared. This preserves FIFO across process death and keeps a
     // rejected head visible for explicit retry instead of dropping it.
@@ -13316,6 +14187,7 @@ class _ChatScreenState extends State<ChatScreen>
         profile: _effectiveSessionProfile,
         state: PreparedTurnState.prepared,
         restoresComposer: usesComposerState,
+        hiddenPreview: previewAdmission != null,
         queued: true,
       );
       final delivery = ActiveTurnDelivery(
@@ -13324,7 +14196,9 @@ class _ChatScreenState extends State<ChatScreen>
       );
       if (interruptThenSend) {
         try {
-          final disposition = await _chat.redirectPreparedComposerTurn(delivery);
+          final disposition = await _chat.redirectPreparedComposerTurn(
+            delivery,
+          );
           if (disposition != DesktopRedirectDisposition.rejected) {
             if (!mounted) {
               if (usesComposerState) {
@@ -13366,7 +14240,10 @@ class _ChatScreenState extends State<ChatScreen>
           // compatibility Stop path, with the original durable clientTurnId.
         }
       }
-      if (!await _chat.enqueuePreparedTurn(delivery)) {
+      if (!await _chat.enqueuePreparedTurn(
+        delivery,
+        admitted: previewAdmission,
+      )) {
         if (usesComposerState) await _saveDraftSnapshot(text, attachments);
         return _sendRefused('queueRefused', notice: str.chaOutboxUnavailable);
       }
@@ -13423,6 +14300,16 @@ class _ChatScreenState extends State<ChatScreen>
       return true;
     }
 
+    // An external action must not replace the draft's recoverable submission.
+    if ((previewAdmission != null || withoutComposer) &&
+        _preparedTurn?.restoresComposer == true &&
+        _preparedTurn?.state != PreparedTurnState.terminal) {
+      // A card tells it itself; «Trabajar» is told here.
+      return _sendRefused(
+        'externalBehindComposerTurn',
+        notice: withoutComposer ? str.cmbWorkAskFailed : null,
+      );
+    }
     final unresolvedHiddenTurn = _preparedTurn;
     if (unresolvedHiddenTurn != null &&
         !unresolvedHiddenTurn.restoresComposer &&
@@ -13456,6 +14343,7 @@ class _ChatScreenState extends State<ChatScreen>
           model: selectedModel,
           profile: profile,
           restoresComposer: usesComposerState,
+          hiddenPreview: previewAdmission != null,
         ) ??
         false;
     final replacesProvenRejectedProjection =
@@ -13481,6 +14369,7 @@ class _ChatScreenState extends State<ChatScreen>
       profile: profile,
       state: PreparedTurnState.prepared,
       restoresComposer: usesComposerState,
+      hiddenPreview: previewAdmission != null,
     );
     final outbox = TurnOutboxStore(lifecycle: lifecycle);
     if (!await _persistPreparedTurn(outbox, prepared)) {
@@ -13491,11 +14380,20 @@ class _ChatScreenState extends State<ChatScreen>
       );
     }
 
+    if (previewAdmission?.call() == false) {
+      await outbox.delete(prepared);
+      if (identical(_preparedTurn, prepared)) _preparedTurn = null;
+      return false;
+    }
     // A title is independent metadata. Its storage must not hold the first
     // optimistic frame or the transport after the outbox is already durable.
-    unawaited(_persistAutoTitleIfNeeded(fullText).catchError((Object error) {
-      debugPrint('[chat] auto title unavailable (${error.runtimeType})');
-    }));
+    if (previewAdmission == null) {
+      unawaited(
+        _persistAutoTitleIfNeeded(fullText).catchError((Object error) {
+          debugPrint('[chat] auto title unavailable (${error.runtimeType})');
+        }),
+      );
+    }
 
     // Última fence local: entre la escritura segura y ActiveChat.send todavía
     // puede llegar un remove. No se entrega al transporte un lote distinto del
@@ -13557,16 +14455,19 @@ class _ChatScreenState extends State<ChatScreen>
     _observeAttachmentDelivery(delivery);
     final acceptedFuture = _chat.send(
       actionLifecycle: lifecycle,
+      previewAdmission: previewAdmission,
       fullText: prepared.fullText,
       model: selectedModel,
       history: history,
       profile: _effectiveSessionProfile,
       nativeAttachments: attachments,
       desktopText: prepared.desktopText,
-      voicePlaybackInterrupted: typedSendInterruptsVoicePlayback(
-        voiceRuntimeActive: _voiceForThisSession,
-        voicePlaybackActive: _vc?.voicePlaybackActive ?? false,
-      ),
+      voicePlaybackInterrupted:
+          previewAdmission == null &&
+          typedSendInterruptsVoicePlayback(
+            voiceRuntimeActive: _voiceForThisSession,
+            voicePlaybackActive: _vc?.voicePlaybackActive ?? false,
+          ),
       delivery: delivery,
       sessionConfig: firstSubmitConfig,
       beforeDesktopPromptSubmit: _usesLocalBotChatPin
@@ -13602,6 +14503,42 @@ class _ChatScreenState extends State<ChatScreen>
       FocusManager.instance.primaryFocus?.unfocus();
     }
     final accepted = await acceptedFuture;
+    // «Trabajar» (withoutComposer): nothing of it goes back to the composer,
+    // so a request the chat proved it did not take is withdrawn, as a card's
+    // below. Kept, its hidden turn would hold the user's next send behind the
+    // recovered-turn notice; «Trabajar» can be tapped again. One that may
+    // have arrived (ambiguous) keeps the recovery path: sent again, the agent
+    // could create the thread twice.
+    if (!accepted &&
+        withoutComposer &&
+        !delivery.acknowledged &&
+        (delivery.transportStarted
+            ? delivery.current.state ==
+                      PreparedTurnState.failedBeforeAcceptance &&
+                  await delivery.abandonUncertain()
+            : await delivery.markPreparedTerminalAndDelete())) {
+      debugPrint('[composer-send] withdrawn (withoutComposer)');
+      if (identical(_attachmentDelivery, delivery)) {
+        _observeAttachmentDelivery(null);
+      }
+      if (_preparedTurn?.storageId == prepared.storageId) _preparedTurn = null;
+      _chat.releaseTurnDelivery(delivery);
+      return _sendNotAccepted(delivery, lifecycle);
+    }
+    if (!accepted &&
+        previewAdmission != null &&
+        !delivery.transportStarted &&
+        !delivery.acknowledged &&
+        await delivery.markPreparedTerminalAndDelete()) {
+      // A card's turn that never reached the transport has nothing to
+      // recover: the card can be tapped again. Kept, its hidden text would
+      // block the composer behind the recovered-turn notice. A started or
+      // acknowledged transport keeps the recovery path below.
+      // The card tells the user itself (HtmlPreviewIntent.failed).
+      if (_preparedTurn?.storageId == prepared.storageId) _preparedTurn = null;
+      _withdrawnPreviewTurnIds.add(prepared.clientTurnId);
+      return _sendRefused('previewNotDelivered');
+    }
     if (!accepted) {
       // El transporte no confirmó el turno. Texto y lote permanecen tanto en
       // pantalla como en el borrador persistente; reintentar no pierde imágenes.
@@ -13659,7 +14596,14 @@ class _ChatScreenState extends State<ChatScreen>
     // ActiveChat guardó accepted ANTES de devolver true. Conserva la propiedad
     // aunque esta ruta se haya destruido mientras esperaba el ACK.
     final acceptedTurn = delivery.current;
-    _preparedTurn = acceptedTurn;
+    // A run can end before this continuation: [_handleChatEvent] then
+    // released the acknowledged delivery and its record. The record is not
+    // installed again here or after the draft writes below: a copy left
+    // `running` while the outbox closes asynchronously would block a card's
+    // send in silence (D1, Pixel QA: a fast reply in a new chat).
+    bool releasedByRunEnd() =>
+        _attachmentDelivery == null && _preparedTurn == null;
+    if (!releasedByRunEnd()) _preparedTurn = acceptedTurn;
     _composerPreparedTurnClientTurnId = null;
     if (delivery.persistenceFailed) {
       // El servidor ya confirmó el prompt; no se vuelve a habilitar como si no
@@ -13704,7 +14648,7 @@ class _ChatScreenState extends State<ChatScreen>
     // Si la pantalla se cerró antes del ACK, `_clearDraft` no puede escribir.
     // El borrado condicionado solo retira el lote enlazado a este turno.
     await _clearSubmittedTurnDraft(prepared.clientTurnId);
-    _preparedTurn = acceptedTurn;
+    if (!releasedByRunEnd()) _preparedTurn = acceptedTurn;
 
     if (mounted) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
@@ -13726,15 +14670,40 @@ class _ChatScreenState extends State<ChatScreen>
 
   Future<void> _cancelStream() async {
     if (!_chat.gatewayConnected) return;
+    // An active goal outlives a stopped turn: say so, and let it be paused
+    // or abandoned on the server with the same Stop. Dismissed: nothing is
+    // stopped, and nothing is marked as interrupted.
+    final override = widget.cancelStreamOverride;
+    final goalAction = override == null ? await _askStopGoalAction() : null;
+    if (goalAction == _stopCancelled || !mounted) return;
     _recentInterrupt.markInterrupted();
     var cancelled = false;
     try {
-      final override = widget.cancelStreamOverride;
       SessionStopResult? result;
       if (override != null) {
         await override();
       } else {
-        result = await _chat.stopSessionWork();
+        // The turn first: an interrupted turn does not carry the goal on,
+        // and a goal call that hangs must not hold the stop back.
+        final revisionBeforeStop = _chat.turnRevision;
+        try {
+          result = await _chat.stopSessionWork();
+        } finally {
+          // Chosen is chosen: the goal action goes even when the stop fails,
+          // and straight away — never held back by a row action in flight.
+          if (goalAction != null) unawaited(_sendGoalAction(goalAction));
+        }
+        // Only the turn: the goal stays active and its row says so, until a
+        // new turn starts. The revision is the cancel's own: a turn that
+        // began while the stop was still being completed is already past
+        // it, and nothing is shown for it.
+        if (goalAction == null && (_chat.goal?.isActive ?? false)) {
+          // A stop that reached no live turn cancelled none: the revision
+          // read before it is the one to hold.
+          _goalOutlivedStopTurn = _chat.lastStopAffectedLiveTurn
+              ? _chat.cancelledAtTurnRevision
+              : revisionBeforeStop;
+        }
       }
       _chat.clearStaleResumedSessionStopOffer();
       if (result != null && !result.allBackgroundWorkStopped && mounted) {
@@ -13990,6 +14959,16 @@ class _ChatScreenState extends State<ChatScreen>
 
   /// Retry the last failed send.
   Future<void> _retryLastPrompt([String? bubblePrompt]) async {
+    // A withdrawn card turn is retried by tapping the card again.
+    final failedTurnId = _chat.latestFailedTurnClientTurnId;
+    if (failedTurnId != null &&
+        _withdrawnPreviewTurnIds.contains(failedTurnId)) {
+      _sendRefused(
+        'previewRetry',
+        notice: Strings.of(context).htmlPreviewSendFailed,
+      );
+      return;
+    }
     // The error bubble remembers its own prompt; after a relaunch the screen's
     // last prompt can be empty while the bubble is still on screen.
     final prompt = _lastPrompt.isNotEmpty ? _lastPrompt : (bubblePrompt ?? '');
@@ -14337,6 +15316,13 @@ class _ChatScreenState extends State<ChatScreen>
     return _durableToolOutputs[toolId];
   }
 
+  /// Restricted lookup for a retained terminal live host: exposes only
+  /// `web_search` results so diff/terminal cards never appear there.
+  ToolOutputRecord? _webSearchToolOutputFor(String toolId) {
+    final record = _toolOutputFor(toolId);
+    return record != null && record.hasSearchResults ? record : null;
+  }
+
   /// While a sent message is being edited the composer and the activity pill
   /// ignore touches and screen readers (the existing dim stays).
   Widget _lockWhileEditing(Widget child, {bool unless = false}) {
@@ -14640,26 +15626,25 @@ class _ChatScreenState extends State<ChatScreen>
     ).trim();
     if (prompt.isEmpty) return;
     releaseTextFocusIfKeyboardHidden(context);
-    final confirmed = await showHermesDialogRoute<bool>(
+    final strings = Strings.of(context);
+    final confirmed = await showHermesDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(Strings.of(dialogContext).chaRegenerate),
-        content: Text(
-          Strings.of(dialogContext).mpnRegenerateWarning(_assistantName),
+      surfaceKey: const ValueKey('chat-regenerate-confirm'),
+      title: strings.chaRegenerate,
+      message: strings.mpnRegenerateWarning(_assistantName),
+      actions: [
+        HermesDialogAction<bool>(
+          key: const ValueKey('chat-regenerate-cancel'),
+          label: MaterialLocalizations.of(context).cancelButtonLabel,
+          value: false,
+          style: HermesDialogActionStyle.cancel,
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: Text(
-              MaterialLocalizations.of(dialogContext).cancelButtonLabel,
-            ),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: Text(Strings.of(dialogContext).chaRegenerate),
-          ),
-        ],
-      ),
+        HermesDialogAction<bool>(
+          key: const ValueKey('chat-regenerate-yes'),
+          label: strings.chaRegenerate,
+          value: true,
+        ),
+      ],
     );
     if (confirmed != true || !mounted) return;
     try {
@@ -14971,9 +15956,9 @@ class _ChatScreenState extends State<ChatScreen>
       // prompt is then the next message, as below.
       if (steered != null || !mounted) return;
     } else {
-      HermesNotice.of(context).showSnackBar(
-        SnackBar(content: Text(str.slashSteerIdle)),
-      );
+      HermesNotice.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(str.slashSteerIdle)));
     }
     final sent = await _sendMessageOnce(
       skipSlashRouting: true,
@@ -15910,6 +16895,10 @@ class _ChatScreenState extends State<ChatScreen>
   String? get _gitRepoPath {
     final live = _chat.desktopRuntimeInfo.cwd?.trim() ?? '';
     if (live.isNotEmpty) return live;
+    final chosen =
+        _chatFolder.movedTo ??
+        (widget.session.isUnpersistedMobileDraft ? _newChatWorkspace : null);
+    if (chosen != null) return chosen;
     final listed = widget.session.cwd?.trim() ?? '';
     return listed.isEmpty ? null : listed;
   }
@@ -15944,6 +16933,10 @@ class _ChatScreenState extends State<ChatScreen>
   StreamSubscription<ActiveChatEvent>? _panelChatSub;
   String? _panelStoredSessionId;
 
+  /// «Último turno»: this chat's own turns give the Git tab its base (the
+  /// HEAD of [_gitRepoPath] when a turn begins), read over REST.
+  ForegroundGitTurnFeed? _gitTurnFeed;
+
   /// The panels follow the conversation from its first frame: Git is read
   /// for its folder, and again whenever `session.info` moves the folder
   /// (Desktop keys its review pane by `$currentCwd`), so Git is offered as
@@ -15951,7 +16944,26 @@ class _ChatScreenState extends State<ChatScreen>
   void _startPanels() {
     _warmGitStatus();
     _panelStoredSessionId = _chat.storedSessionId;
+    _gitTurnFeed ??= ForegroundGitTurnFeed(
+      connectionId: widget.connection.id,
+      sessionKey: _chat.sessionId,
+      busy: () => _chat.isStreaming,
+      sessionIds: () => {
+        _chat.sessionId,
+        _chat.logicalSessionId,
+        _chat.serverSessionId,
+        ?_chat.storedSessionId,
+      },
+      cwd: () => _gitRepoPath,
+      gateway: () {
+        final gateway = _gitGateway;
+        return gateway is HermesGitLastTurnGateway
+            ? gateway as HermesGitLastTurnGateway
+            : null;
+      },
+    );
     _panelChatSub ??= _chat.changes.listen((event) {
+      _gitTurnFeed?.observe();
       if (event == ActiveChatEvent.sessionInfo) _followPanelFolder();
     });
     unawaited(_readSshProfile());
@@ -16006,6 +17018,8 @@ class _ChatScreenState extends State<ChatScreen>
   void _stopPanels() {
     _panelChatSub?.cancel();
     _panelChatSub = null;
+    _gitTurnFeed?.dispose();
+    _gitTurnFeed = null;
     SshProfilePresence.instance.revision.removeListener(_onSshProfiles);
   }
 
@@ -16122,6 +17136,7 @@ class _ChatScreenState extends State<ChatScreen>
       focused!.unfocus();
     }
     setState(() => _controlSheetOpen = true);
+    unawaited(_chatFolder.probe());
     final action = await showHermesSurface<_ChatControlAction>(
       context: context,
       surfaceKey: const ValueKey('chat-control-dialog'),
@@ -16175,7 +17190,12 @@ class _ChatScreenState extends State<ChatScreen>
         refresh: strings.chaUpdateTitle,
         content: strings.chaArtifactsAction,
         voiceSettings: _voiceInThisChat ? strings.chaVoiceSettingsCta : null,
+        display: strings.chatDisplayTitle,
+        displayValue: _displayOverrides.isDefault
+            ? null
+            : strings.chatDisplayCustom,
         prompts: strings.pj1215PromptsAction,
+        history: strings.hilHistory,
         usage: strings.kluUsageTitle,
         usageValue: _pillContextMetrics.value.percent == null
             ? null
@@ -16187,7 +17207,10 @@ class _ChatScreenState extends State<ChatScreen>
                 strings,
                 policy.effectiveMode(widget.session.id),
               ),
-        showPinnedPrompt: strings.q90PinnedPromptShow,
+        folder: strings.cwf150Title,
+        folderValue: _gitRepoPath == null
+            ? null
+            : shortServerPath(_gitRepoPath!),
         branch: strings.tc1215BranchChat,
         details: strings.chaSessionDetailsAction,
         cron: strings.crnOpenFromConversation,
@@ -16242,22 +17265,26 @@ class _ChatScreenState extends State<ChatScreen>
       onDesktop: botSurface ? () => select(_ChatControlAction.desktop) : null,
       onRefresh: () => select(_ChatControlAction.refresh),
       onContent: () => select(_ChatControlAction.content),
+      onDisplay: () => select(_ChatControlAction.display),
       onPrompts: () => select(_ChatControlAction.prompts),
+      // v30 (audit G10): «Historial» from the chat's ⋯, where it has
+      // threads.
+      onHistory: _hilWorks.isEmpty
+          ? null
+          : () => select(_ChatControlAction.history),
       onUsage: () => select(_ChatControlAction.usage),
       onPermissions: policy == null
           ? null
           : () => select(_ChatControlAction.permissions),
-      onShowPinnedPrompt:
-          PinnedPromptPrefs.shared.enabled &&
-              PinnedPromptPrefs.shared.isHiddenFor(_pinnedPromptChatKey)
-          ? () => select(_ChatControlAction.showPinnedPrompt)
-          : null,
       onSubagents:
           _displaySubagentActivities.isEmpty && _reopenableSubagents.isEmpty
           ? null
           : () => select(_ChatControlAction.subagents),
       onShowHiddenSubagents: _hasHiddenSubagents
           ? () => select(_ChatControlAction.showHiddenSubagents)
+          : null,
+      onFolder: _chatFolderInSettings
+          ? () => select(_ChatControlAction.folder)
           : null,
       onBranch: _chat.canBranchChat
           ? () => select(_ChatControlAction.branch)
@@ -16285,6 +17312,14 @@ class _ChatScreenState extends State<ChatScreen>
       onDelete: () => select(_ChatControlAction.delete),
     );
   }
+
+  /// Desktop hides «change working directory» on a chat with neither a live
+  /// runtime nor a stored row to re-home.
+  bool get _chatFolderInSettings =>
+      _chatFolder.available &&
+      (widget.session.isUnpersistedMobileDraft ||
+          _chat.desktopRuntimeSessionId != null ||
+          _chat.storedSessionId != null);
 
   void _onControlAction(
     _ChatControlAction action,
@@ -16322,14 +17357,48 @@ class _ChatScreenState extends State<ChatScreen>
         }
       case _ChatControlAction.prompts:
         unawaited(_showPromptSheet());
-      case _ChatControlAction.showPinnedPrompt:
-        unawaited(PinnedPromptPrefs.shared.showFor(_pinnedPromptChatKey));
+      case _ChatControlAction.history:
+        final directory = ConsoleAgentsDirectory.instance;
+        if (directory != null) {
+          unawaited(
+            showChatWorkHistory(
+              context,
+              connection: widget.connection,
+              hub: directory.effectiveHub,
+              chatSession:
+                  _chat.storedSessionId ??
+                  (widget.session.isDraftOnly ? null : widget.session.id),
+            ),
+          );
+        }
       case _ChatControlAction.subagents:
         _openSubagentsFromMenu();
       case _ChatControlAction.showHiddenSubagents:
         _showHiddenSubagents();
       case _ChatControlAction.content:
         unawaited(_openChatContent());
+      case _ChatControlAction.display:
+        _composerBehindSheet(composerHadKeyboard);
+        unawaited(
+          showHermesSurface<void>(
+            context: context,
+            surfaceKey: const ValueKey('chat-display-sheet'),
+            builder: (_) => ChatDisplaySheet(
+              overrides: _displayOverrides,
+              onChanged: (category, value) =>
+                  unawaited(_setDisplayOverride(category, value)),
+            ),
+          ),
+        );
+      case _ChatControlAction.folder:
+        _composerBehindSheet(composerHadKeyboard);
+        unawaited(
+          showChatFolderSheet(
+            context,
+            controller: _chatFolder,
+            folder: _gitRepoPath,
+          ),
+        );
       case _ChatControlAction.branch:
         unawaited(_branchChat());
       case _ChatControlAction.details:
@@ -16742,7 +17811,7 @@ class _ChatScreenState extends State<ChatScreen>
     _findActiveMessage.value = null;
     setState(() => _findOpen = false);
     // Restaura el comportamiento normal: quien está en el fondo vuelve a
-    // seguirlo; quien quedó leyendo arriba conserva su vista y la flecha.
+    // seguirlo; quien quedó leyendo arriba conserva su vista.
     if (!_isNearBottom) {
       _showScrollToBottom = true;
       return;
@@ -16933,8 +18002,10 @@ class _ChatScreenState extends State<ChatScreen>
     }
 
     // A profile switch while the pages are read drops them.
-    final ticket = appActiveProfileScope(context, widget.connection.id)
-        ?.capture();
+    final ticket = appActiveProfileScope(
+      context,
+      widget.connection.id,
+    )?.capture();
     Future<ParentTranscriptPage> parentPage(int offset, int limit) async {
       final parent = chat.serverSessionId.trim();
       if (parent.isEmpty) return const ParentTranscriptPage([]);
@@ -17386,8 +18457,7 @@ class _ChatScreenState extends State<ChatScreen>
           // reported live that the chat is reconciling after a cut is still
           // working; «Conectando…» there was a connection word inside the
           // five-minute silence (the owner's criterion, harness SC13).
-          ChatPipelineState.connecting
-              when _chat.turnRegistry.value.turnLive =>
+          ChatPipelineState.connecting when _chat.turnRegistry.value.turnLive =>
             s.ss1215StatusWorking,
           ChatPipelineState.connecting => s.chaPipelineConnecting,
           ChatPipelineState.streaming => s.chaPipelineStreaming,
@@ -17677,9 +18747,7 @@ class _ChatScreenState extends State<ChatScreen>
         HermesNotice.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              Strings.of(
-                context,
-              ).chaImageTooBig(
+              Strings.of(context).chaImageTooBig(
                 AttachmentUploader.maxImageBytes ~/ (1024 * 1024),
               ),
             ),
@@ -18127,6 +19195,8 @@ class _ChatScreenState extends State<ChatScreen>
               ),
         body: Stack(
           children: [
+            // 1461: the owner's chat photo, veiled; empty without one.
+            const Positioned.fill(child: ChatWallpaperLayer()),
             // fh1215: the transcript runs under the floating header, so
             // geometry alone would read a row scrolled under it before
             // the header. Pin the reading order: header, then body.
@@ -18134,7 +19204,7 @@ class _ChatScreenState extends State<ChatScreen>
               container: true,
               explicitChildNodes: true,
               sortKey: const OrdinalSortKey(1),
-              child: Center(
+              child: _clearOfSideBars(Center(
                 child: ChatReadingWidth(
                   views: _workspaceFor(context),
                   child: Column(
@@ -18155,6 +19225,13 @@ class _ChatScreenState extends State<ChatScreen>
                           // are not rebuilt on every frame.
                           final agentTasks = _agentTasksProjected =
                               _chat.transcriptAgentTasks;
+                          _backgroundTaskOutcomesProjected =
+                              _chat.backgroundTaskOutcomes.length;
+                          _connectionRequestProjected = _chat.connectionRequest;
+                          _approvalRevisionProjected =
+                              _chat.approvalRevision;
+                          _desktopContinuationNoticeProjected =
+                              _chat.desktopContinuationNoticeVisible;
                           final layers = Stack(
                             children: [
                               // ct1215: the live turn's rows read what the
@@ -18165,17 +19242,35 @@ class _ChatScreenState extends State<ChatScreen>
                               // not the screen.
                               ValueListenableBuilder<int>(
                                 valueListenable: _activityRevision,
-                                builder: (context, _, child) => LiveTurnScope(
-                                  status: LiveTurnStatus.of(
-                                    _buildActivitySnapshot(),
-                                  ),
-                                  approvalTool: _chat.approvalDisplayTool,
-                                  approvalChoice: _chat.approvalDisplayChoice,
-                                  compactSteps: _compactHeader,
-                                  inlineActivity: true,
-                                  clock: _chat.wallNow,
-                                  child: child!,
-                                ),
+                                builder: (context, _, child) {
+                                  final snapshot = _buildActivitySnapshot();
+                                  return LiveTurnScope(
+                                    status: LiveTurnStatus.of(snapshot),
+                                    // L9: after the turn, the live roster
+                                    // for the cards in its «Trabajó ›».
+                                    roster:
+                                        snapshot.turnActive ||
+                                            snapshot.subagentsStale
+                                        ? const []
+                                        : snapshot.subagents,
+                                    approvalTool: _chat.approvalDisplayTool,
+                                    approvalChoice:
+                                        _chat.approvalDisplayChoice,
+                                    compactSteps: _compactHeader,
+                                    inlineActivity: true,
+                                    clock: _chat.wallNow,
+                                    // L9: a subagent's card in the turn
+                                    // opens it as its row in the sheet does;
+                                    // only with the capsule mounted (its
+                                    // opener) and never while a message is
+                                    // edited (the capsule's interactions
+                                    // are locked).
+                                    onOpenSubagent: _editingUserMessage
+                                        ? null
+                                        : _subagentController.opener,
+                                    child: child!,
+                                  );
+                                },
                                 child: AgentTaskScope(
                                   tasks: agentTasks,
                                   ownerStepId:
@@ -18195,8 +19290,11 @@ class _ChatScreenState extends State<ChatScreen>
                                   crossAxisAlignment:
                                       CrossAxisAlignment.stretch,
                                   children: [
-                                    SizedBox(height: _floatingTopInset),
-                                    _buildPinnedBandRoom(),
+                                    ValueListenableBuilder<bool>(
+                                      valueListenable: _headerLane.kept,
+                                      builder: (context, _, _) =>
+                                          SizedBox(height: _headerCover),
+                                    ),
                                     // No band behind it: nothing opaque
                                     // cuts the transcript under the header.
                                     _ExtentReporter(
@@ -18212,8 +19310,8 @@ class _ChatScreenState extends State<ChatScreen>
                                   ],
                                 ),
                               ),
-                              // The lower work pill and jump control share
-                              // their measured reserve above the composer.
+                              // The lower work pill rides its measured
+                              // reserve above the composer.
                               ValueListenableBuilder<double>(
                                 valueListenable: _bottomBarsExtent,
                                 builder: (context, bars, child) => Positioned(
@@ -18226,87 +19324,9 @@ class _ChatScreenState extends State<ChatScreen>
                                 child: Column(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    Container(
-                                      width: double.infinity,
-                                      height: 48,
-                                      padding: const EdgeInsetsDirectional.only(
-                                        end: HermesSpace.x2,
-                                      ),
-                                      child: ValueListenableBuilder<bool>(
-                                        valueListenable:
-                                            _scrollToBottomVisibility,
-                                        builder: (context, showScrollToBottom, _) {
-                                          return ExcludeSemantics(
-                                            excluding: !showScrollToBottom,
-                                            child: IgnorePointer(
-                                              ignoring: !showScrollToBottom,
-                                              // QA 9493: one small round
-                                              // button at the row's end,
-                                              // clear of the centred notch.
-                                              child: Align(
-                                                alignment: AlignmentDirectional
-                                                    .centerEnd,
-                                                // One key for both states:
-                                                // a key that changed with
-                                                // the state remounted the
-                                                // fade at its end value, so
-                                                // the arrow popped instead
-                                                // of fading.
-                                                child: AnimatedOpacity(
-                                                  key: const ValueKey(
-                                                    'chat-scroll-to-bottom-fade',
-                                                  ),
-                                                  opacity: showScrollToBottom
-                                                      ? 1
-                                                      : 0,
-                                                  duration: _reduceMotion
-                                                      ? Duration.zero
-                                                      : const Duration(
-                                                          milliseconds: 160,
-                                                        ),
-                                                  curve: Curves.easeOutCubic,
-                                                  child: AnimatedScale(
-                                                    scale: showScrollToBottom
-                                                        ? 1
-                                                        : 0.94,
-                                                    duration: _reduceMotion
-                                                        ? Duration.zero
-                                                        : const Duration(
-                                                            milliseconds: 160,
-                                                          ),
-                                                    curve: Curves.easeOutCubic,
-                                                    // The state key stays on
-                                                    // the (stateless) button
-                                                    // itself, inside the
-                                                    // fade.
-                                                    child: KeyedSubtree(
-                                                      key: ValueKey(
-                                                        showScrollToBottom
-                                                            ? 'scroll-to-bottom-visible'
-                                                            : 'scroll-to-bottom-hidden',
-                                                      ),
-                                                      child:
-                                                          _ScrollToBottomButton(
-                                                            key: const ValueKey(
-                                                              'chat-scroll-to-bottom',
-                                                            ),
-                                                            newMessages:
-                                                                _newWhileAway,
-                                                            onTap:
-                                                                _scrollToBottom,
-                                                          ),
-                                                    ),
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                          );
-                                        },
-                                      ),
-                                    ),
-                                    // Keep the arrow's resting offset at 8 dp;
-                                    // the visible pill below sits 4 dp from the
-                                    // composer, with its touch padding above it.
+                                    // The visible pill sits 4 dp from the
+                                    // composer, with its touch padding above
+                                    // it.
                                     const SizedBox(height: HermesSpace.x1),
                                     _BottomGapWhenVisible(
                                       gap: 0,
@@ -18315,21 +19335,14 @@ class _ChatScreenState extends State<ChatScreen>
                                       child: Column(
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
-                                          // Live events repaint the pill without a screen build.
+                                          // The capsule of delegated work,
+                                          // right above the composer.
                                           ListenableBuilder(
                                             listenable: Listenable.merge([
                                               _activityRevision,
                                               _slashSuggestions,
                                               _textFocusNode,
                                             ]),
-                                            builder: (context, _) {
-                                              return _buildQueueChip();
-                                            },
-                                          ),
-                                          // The capsule of delegated work,
-                                          // right above the composer.
-                                          ListenableBuilder(
-                                            listenable: _activityRevision,
                                             builder: (context, _) =>
                                                 _buildDelegatedCapsule(
                                                   _buildActivitySnapshot(),
@@ -18341,6 +19354,18 @@ class _ChatScreenState extends State<ChatScreen>
                                     ),
                                   ],
                                 ),
+                              ),
+                              // v34 (T3 :366-395): with no capsule, the
+                              // way to the end alone, where it would ride.
+                              ValueListenableBuilder<double>(
+                                valueListenable: _bottomBarsExtent,
+                                builder: (context, bars, child) => Positioned(
+                                  left: 0,
+                                  right: 0,
+                                  bottom: bars + HermesSpace.x1 + 2,
+                                  child: child!,
+                                ),
+                                child: const ConsoleLoneScrollToEnd(),
                               ),
                               if (_chat.pendingInteractivePrompt != null)
                                 ValueListenableBuilder<double>(
@@ -18404,12 +19429,16 @@ class _ChatScreenState extends State<ChatScreen>
                                 );
                                 _bottomBarsExtent.value = bars;
                               }
-                              _followPinnedBandRoom(constraints.maxHeight);
                               return OverflowBox(
                                 alignment: Alignment.topCenter,
                                 minHeight: constraints.maxHeight + bars,
                                 maxHeight: constraints.maxHeight + bars,
-                                child: layers,
+                                // v34: the capsule's way to the end.
+                                child: ConsoleScrollToEndScope(
+                                  away: _scrollToBottomVisibility,
+                                  onTap: _scrollToBottom,
+                                  child: layers,
+                                ),
                               );
                             },
                           );
@@ -18528,6 +19557,7 @@ class _ChatScreenState extends State<ChatScreen>
                                     if (!voiceSessionActive &&
                                         (_vc?.active ?? false))
                                       _buildVoiceReturnBar(colors),
+                                    ?_buildHilosBand(),
                                     if (_chat.pendingApproval
                                         case final approval?)
                                       ChatApprovalDock(
@@ -18584,74 +19614,50 @@ class _ChatScreenState extends State<ChatScreen>
                     ],
                   ),
                 ),
-              ),
+              )),
             ),
-            // Vistas v3 (the owner): the header and the pinned prompt's chip are
-            // one strip of the composer's glass, one blur for all their
-            // pieces. Only they are in it: the transcript stays behind the
-            // strip, which is what it frosts. A chat's header outranks a
+            // Vistas v3 (the owner): the header is one strip of the
+            // composer's glass, one blur for all its pieces. Only they are
+            // in it: the transcript stays behind the strip, which is what it frosts. A chat's header outranks a
             // list's beside it (the Chats screen on the open Fold).
             // At 320 dp with large type the decision can use nearly all the
             // room above input. Keep the floating header out of its way.
             if (!_approvalNeedsCompactNavigation)
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              child: HermesGlassStrip(
-                priority: 1,
-                child: Stack(
-                  children: [
-                    Semantics(
-                      container: true,
-                      explicitChildNodes: true,
-                      sortKey: const OrdinalSortKey(0),
-                      // QA 9494: its own layer. It shared the body's
-                      // layer, so every keyboard frame (the body
-                      // relayouts as the inset grows) re-recorded the
-                      // whole header.
-                      child: RepaintBoundary(
-                        child: _buildFloatingHeader(str, connManager),
-                      ),
-                    ),
-                    // The pinned prompt's band, joined under the header in
-                    // a layer of its own: as turns scroll under the header
-                    // the prompt changes, and the header must not rebuild
-                    // or repaint with it (gate gint38). Only the chip takes
-                    // touches; above it the header keeps its own.
-                    Semantics(
-                      container: true,
-                      explicitChildNodes: true,
-                      sortKey: const OrdinalSortKey(0.5),
-                      child: RepaintBoundary(
-                        key: _pinnedBandLayerKey,
-                        child: ValueListenableBuilder<double?>(
-                          valueListenable: _islandBottom,
-                          child: _buildPinnedPromptHeader(str),
-                          builder: (context, islandBottom, band) => Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              SizedBox(height: _pinnedBandTop(islandBottom)),
-                              band!,
-                            ],
-                          ),
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: _clearOfSideBars(HermesGlassStrip(
+                  priority: 1,
+                  child: Stack(
+                    children: [
+                      Semantics(
+                        container: true,
+                        explicitChildNodes: true,
+                        sortKey: const OrdinalSortKey(0),
+                        // QA 9494: its own layer. It shared the body's
+                        // layer, so every keyboard frame (the body
+                        // relayouts as the inset grows) re-recorded the
+                        // whole header.
+                        child: RepaintBoundary(
+                          child: _buildFloatingHeader(str, connManager),
                         ),
                       ),
-                    ),
-                  ],
-                ),
+                    ],
+                  ),
+                )),
               ),
-            ),
             // T2-B (mock 138 v2): the agent's browser over the chat, between
             // the header's band and the bottom bars; it takes touches only
             // where it draws.
             Positioned.fill(
-              child: AgentBrowserPipLayer(
+              child: _clearOfSideBars(AgentBrowserPipLayer(
                 controller: _browserPip,
                 topInset: _floatingTopInset,
                 bottomBars: _bottomBarsExtent,
-                // The jump arrow's row above the composer.
+                // The room the old «go to the end» row held above the
+                // composer: kept so the window parks, docks and sizes
+                // exactly as before (owner: the PiP stays as it is).
                 bottomClearance: HermesSpace.tap,
                 agentConnectionId: widget.connection.id,
                 agentSessionId: () => _chat.desktopRuntimeSessionId,
@@ -18665,7 +19671,7 @@ class _ChatScreenState extends State<ChatScreen>
                     _openInAppBrowser(url, label: label, byAgent: byAgent),
                 // The bridge this chat registers with.
                 bridge: ActiveChat.agentBrowserBridge,
-              ),
+              )),
             ),
           ],
         ),
@@ -18673,47 +19679,58 @@ class _ChatScreenState extends State<ChatScreen>
     );
     return AgentNameScope(
       name: _assistantName,
-      child: _BotChatIdentity(
-        profile: botSurface ? widget.missionBotProfile : null,
-        avatarCache: botSurface ? widget.missionAvatarCache : null,
-        child: ChatAskAboutScope(
-          label: Strings.of(context).rpl1215AskAboutThis,
-          // Stable tear-off: a fresh closure would rebuild every message.
-          onAsk: widget.connection.readOnly || _cronRunReadOnly
-              ? null
-              : _askAboutSelection,
-          // F4: on tablets and an open Fold the chat shares the screen with
-          // the workspace once a tab is open; otherwise it is the same chat.
-          // The panels on offer follow Git's answers and the folder; the
-          // chat itself is the same widget across those rebuilds.
-          child: ListenableBuilder(
-            listenable: _panelChanges,
-            // QA 9709 (open Fold, a panel beside the chat): a pane gives the
-            // chat no system padding of its own (`_paneBox`), so the header in
-            // it starts at the pane's top, while this screen, above the host,
-            // still sees the status bar. The header's extent read here put the
-            // pinned prompt's band (and every landing) one status bar below
-            // the island. It is read inside the chat's own place instead.
-            child: Builder(
-              builder: (paneContext) {
-                _floatingTopInset = FloatingChatHeader.insetFor(
-                  paneContext,
-                  compact: _compactHeader,
-                );
-                return HermesReadingZone(child: scaffold());
-              },
-            ),
-            builder: (context, chat) => ChatWorkspaceHost(
-              controller: _workspaceFor(context),
-              chat: chat!,
-              tabBuilder: _buildWorkspaceTab,
-              tabRouteScope: _workspaceTabRouteScope,
-              availableTabs: _workspaceTabsAvailable(context),
-              tabBadge: _workspaceTabBadge,
-              herdrFor: _workspaceHerdr,
-              // the owner (Q9): no dock inside a chat, not even v25's side rail
-              // on tablets; the chat and its panes take the whole width.
-              navigation: null,
+      // What this chat shows between messages: read by the rows themselves,
+      // so a change reaches the rows the list keeps cached.
+      child: ChatDisplayScope(
+        filters: _displayFilters,
+        child: _BotChatIdentity(
+          profile: botSurface ? widget.missionBotProfile : null,
+          avatarCache: botSurface ? widget.missionAvatarCache : null,
+          child: ChatAskAboutScope(
+            label: Strings.of(context).rpl1215AskAboutThis,
+            // Stable tear-off: a fresh closure would rebuild every message.
+            onAsk: widget.connection.readOnly || _cronRunReadOnly
+                ? null
+                : _askAboutSelection,
+            // F4: on tablets and an open Fold the chat shares the screen with
+            // the workspace once a tab is open; otherwise it is the same chat.
+            // The panels on offer follow Git's answers and the folder; the
+            // chat itself is the same widget across those rebuilds.
+            child: ListenableBuilder(
+              listenable: _panelChanges,
+              // QA 9709 (open Fold, a panel beside the chat): a pane gives the
+              // chat no system padding of its own (`_paneBox`), so the header in
+              // it starts at the pane's top, while this screen, above the host,
+              // still sees the status bar. The header's extent read here put
+              // every landing one status bar below the island. It is read
+              // inside the chat's own place instead.
+              child: Builder(
+                builder: (paneContext) {
+                  _floatingTopInset = FloatingChatHeader.insetFor(
+                    paneContext,
+                    compact: _compactHeader,
+                  );
+                  _floatingRowInset = FloatingChatHeader.restInsetFor(
+                    paneContext,
+                  );
+                  return _ChatPaneShown(
+                    onChanged: _onChatPaneShown,
+                    child: HermesReadingZone(child: scaffold()),
+                  );
+                },
+              ),
+              builder: (context, chat) => ChatWorkspaceHost(
+                controller: _workspaceFor(context),
+                chat: chat!,
+                tabBuilder: _buildWorkspaceTab,
+                tabRouteScope: _workspaceTabRouteScope,
+                availableTabs: _workspaceTabsAvailable(context),
+                tabBadge: _workspaceTabBadge,
+                herdrFor: _workspaceHerdr,
+                // the owner (Q9): no dock inside a chat, not even v25's side rail
+                // on tablets; the chat and its panes take the whole width.
+                navigation: null,
+              ),
             ),
           ),
         ),
@@ -19196,10 +20213,43 @@ class _ChatScreenState extends State<ChatScreen>
       ),
       builder: (ctx) {
         final colors = Theme.of(ctx).hermes;
+        final folder = _gitRepoPath;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
+            // L14 (the owner, 05-dic): where this chat works, beside its mode;
+            // nothing when its folder is not known.
+            if (folder != null)
+              Padding(
+                key: const ValueKey('chat-mode-workspace'),
+                padding: const EdgeInsets.fromLTRB(
+                  HermesSpace.x2,
+                  0,
+                  HermesSpace.x2,
+                  HermesSpace.x2,
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      HIcons.folder_outlined,
+                      size: HermesSpace.x5,
+                      color: colors.textSecondary,
+                    ),
+                    const SizedBox(width: HermesSpace.x3),
+                    Expanded(
+                      child: Text(
+                        Strings.of(ctx).permWorksIn(shortServerPath(folder)),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: HermesType.support.copyWith(
+                          color: colors.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ..._approvalModeOptionTiles(
               ctx: ctx,
               policy: policy,
@@ -19313,6 +20363,7 @@ class _ChatScreenState extends State<ChatScreen>
       : const Duration(seconds: 4);
 
   Future<void> _startDictation() async {
+    if (_directSshBlocksVoice()) return;
     final voice = _voice;
     if (voice == null) return;
     // Los `await` previos a escuchar dejan el micro pulsable: un segundo toque
@@ -19454,6 +20505,23 @@ class _ChatScreenState extends State<ChatScreen>
                 HermesNotice.of(context).showSnackBar(
                   SnackBar(
                     content: Text(Strings.of(context).voiceNoAudioHeard),
+                  ),
+                  kind: HermesNoticeKind.warning,
+                );
+                return;
+              }
+              if (e is SttDictationEnded) {
+                // The phone's recogniser stopped by itself with no word: say
+                // so instead of leaving the composer recording with nothing.
+                final strings = Strings.of(context);
+                HermesNotice.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(switch (e.kind) {
+                      SttDictationEndKind.nothingHeard =>
+                        strings.chaDictationNothingHeard,
+                      SttDictationEndKind.recognizerFailed =>
+                        strings.chaDictationRecognizerFailed,
+                    }),
                   ),
                   kind: HermesNoticeKind.warning,
                 );
@@ -19854,6 +20922,7 @@ class _ChatScreenState extends State<ChatScreen>
     Map<String, dynamic> message,
     String text,
   ) async {
+    if (_directSshBlocksVoice()) return;
     final voice = _voice;
     if (voice == null || text.trim().isEmpty) return;
     try {
@@ -20068,8 +21137,17 @@ class _ChatScreenState extends State<ChatScreen>
     );
   }
 
+  bool _directSshBlocksVoice() {
+    if (!widget.connection.sshGateway) return false;
+    HermesNotice.show(
+      context,
+      message: Strings.of(context).sshGatewayFeatureUnavailable,
+    );
+    return true;
+  }
+
   Future<void> _enterVoiceMode({bool retryRestore = true}) async {
-    if (!kVoiceRuntimeEnabled) return;
+    if (!kVoiceRuntimeEnabled || _directSshBlocksVoice()) return;
     await _profileReady;
     final outboxRecoveryAvailable = retryRestore
         ? await _outboxReadForSend()
@@ -20704,6 +21782,90 @@ class _ChatScreenState extends State<ChatScreen>
     );
   }
 
+  static const String _stopCancelled = '';
+
+  /// With an active goal, Stop asks what becomes of it: `goal.pause` (the
+  /// main choice), nothing (the turn only), or `goal.clear` after its own
+  /// confirmation. [_stopCancelled] when the reader chose nothing; null
+  /// without an active goal or when the turn alone is stopped.
+  Future<String?> _askStopGoalAction() async {
+    final goal = _chat.goal;
+    if (goal == null || !goal.isActive || !_chat.canControlGoal) return null;
+    final s = Strings.of(context);
+    final choice = await showHermesFloatingSurface<String>(
+      context: context,
+      surfaceKey: const ValueKey('chat-stop-goal'),
+      maxWidth: 560,
+      builder: (sheetContext) => Padding(
+        padding: const EdgeInsets.fromLTRB(
+          HermesSpace.x5,
+          HermesSpace.x1,
+          HermesSpace.x5,
+          HermesSpace.x5,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              s.chaStopGoalTitle,
+              style: Theme.of(sheetContext).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 6),
+            Text(s.chaStopGoalBody),
+            const SizedBox(height: 12),
+            FilledButton(
+              key: const ValueKey('chat-stop-goal-pause'),
+              onPressed: () => Navigator.of(sheetContext).pop('goal.pause'),
+              child: Text(s.chaStopGoalPause),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton(
+              key: const ValueKey('chat-stop-goal-turn'),
+              onPressed: () => Navigator.of(sheetContext).pop('turn'),
+              child: Text(s.chaStopGoalTurnOnly),
+            ),
+            const SizedBox(height: 8),
+            TextButton(
+              key: const ValueKey('chat-stop-goal-abandon'),
+              style: TextButton.styleFrom(
+                foregroundColor: Theme.of(sheetContext).hermes.error,
+              ),
+              onPressed: () => Navigator.of(sheetContext).pop('goal.clear'),
+              child: Text(s.chaStopGoalAbandon),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || choice == null) return _stopCancelled;
+    if (choice == 'turn') return null;
+    if (choice != 'goal.clear') return choice;
+    final confirmed = await showHermesDialogRoute<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        key: const ValueKey('chat-stop-goal-abandon-confirm'),
+        title: Text(s.chaStopGoalAbandonConfirm),
+        content: Text(s.chaGoalClearConfirmBody),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(
+              MaterialLocalizations.of(dialogContext).cancelButtonLabel,
+            ),
+          ),
+          TextButton(
+            key: const ValueKey('chat-stop-goal-abandon-yes'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(s.chaStopGoalAbandon),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return _stopCancelled;
+    return 'goal.clear';
+  }
+
   Future<void> _sendGoalAction(String action) async {
     try {
       await _chat.sendGoalAction(action);
@@ -20714,6 +21876,127 @@ class _ChatScreenState extends State<ChatScreen>
         kind: HermesNoticeKind.error,
       );
     }
+  }
+
+  /// The goal's subgoals, editable where the server's session control is
+  /// (`subgoal.add`, `subgoal.remove`, `subgoal.clear`). Each action runs
+  /// once at a time and the list shows what the server read back after it.
+  Widget _goalSubgoals(BuildContext sheetContext, List<String> initial) {
+    final s = Strings.of(sheetContext);
+    final colors = Theme.of(sheetContext).hermes;
+    // A goal mutation: under an ownership conflict, as the goal's own
+    // actions, it is not offered.
+    final canEdit = _chat.canControlGoal && _chat.canControlSessionActivity;
+    var subgoals = initial;
+    return StatefulBuilder(
+      key: const ValueKey('goal-subgoals'),
+      builder: (context, setSheet) {
+        Future<void> act(String action, [Map<String, Object?>? args]) async {
+          if (!_rowActionsInFlight.add('subgoal')) return;
+          try {
+            if (action == 'subgoal.remove') {
+              final index = args!['index']! as int;
+              final removed = await _chat.removeSubgoal(
+                index,
+                subgoals[index - 1],
+              );
+              if (!removed && mounted) {
+                // The list changed since it was painted: nothing removed;
+                // it shows what the server has now.
+                HermesNotice.of(this.context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      Strings.of(this.context).chaGoalSubgoalsChanged,
+                    ),
+                  ),
+                  kind: HermesNoticeKind.warning,
+                );
+              }
+            } else {
+              await _chat.sendSessionControlAction(action, args: args);
+            }
+          } catch (_) {
+            if (mounted) {
+              HermesNotice.of(this.context).showSnackBar(
+                SnackBar(
+                  content: Text(Strings.of(this.context).chaGoalActionFailed),
+                ),
+                kind: HermesNoticeKind.error,
+              );
+            }
+          } finally {
+            _rowActionsInFlight.remove('subgoal');
+          }
+          if (context.mounted) {
+            setSheet(() => subgoals = _chat.goal?.subgoals ?? const []);
+          }
+        }
+
+        if (subgoals.isEmpty && !canEdit) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.only(bottom: HermesSpace.x3),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                s.chaGoalSheetSubgoals,
+                style: Theme.of(
+                  context,
+                ).textTheme.labelMedium?.copyWith(color: colors.textSecondary),
+              ),
+              for (final (index, text) in subgoals.indexed)
+                Row(
+                  key: ValueKey('goal-subgoal-${index + 1}'),
+                  children: [
+                    Expanded(child: Text('${index + 1}. $text')),
+                    if (canEdit)
+                      IconButton(
+                        key: ValueKey('goal-subgoal-remove-${index + 1}'),
+                        tooltip: s.chaGoalSubgoalRemove,
+                        icon: const Icon(HIcons.close, size: 18),
+                        onPressed: () =>
+                            act('subgoal.remove', {'index': index + 1}),
+                      ),
+                  ],
+                ),
+              if (canEdit)
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    TextButton.icon(
+                      key: const ValueKey('goal-subgoal-add'),
+                      icon: const Icon(HIcons.add, size: 18),
+                      label: Text(s.chaGoalSubgoalAdd),
+                      onPressed: () async {
+                        final text = await _askSubgoal(context);
+                        if (text != null) {
+                          await act('subgoal.add', {'text': text});
+                        }
+                      },
+                    ),
+                    if (subgoals.isNotEmpty)
+                      TextButton(
+                        key: const ValueKey('goal-subgoal-clear'),
+                        onPressed: () => act('subgoal.clear'),
+                        child: Text(s.chaGoalSubgoalClearAll),
+                      ),
+                  ],
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  /// The text of a new subgoal, or null when nothing was written.
+  Future<String?> _askSubgoal(BuildContext context) async {
+    final text = await showHermesDialogRoute<String>(
+      context: context,
+      builder: (dialogContext) => const _SubgoalDialog(),
+    );
+    final trimmed = text?.trim() ?? '';
+    return trimmed.isEmpty ? null : trimmed;
   }
 
   Future<void> _showGoalSheet(SessionGoalSnapshot goal) async {
@@ -20763,8 +22046,7 @@ class _ChatScreenState extends State<ChatScreen>
             section(s.chaGoalSheetConstraints, goal.constraints),
             section(s.chaGoalSheetBoundaries, goal.boundaries),
             section(s.chaGoalSheetStopWhen, goal.stopWhen),
-            if (goal.subgoals.isNotEmpty)
-              section(s.chaGoalSheetSubgoals, goal.subgoals.join('\n')),
+            _goalSubgoals(sheetContext, goal.subgoals),
             if (goal.gates.isNotEmpty)
               section(
                 s.chaGoalSheetGates,
@@ -20785,7 +22067,7 @@ class _ChatScreenState extends State<ChatScreen>
                   OutlinedButton(
                     onPressed: () {
                       Navigator.of(sheetContext).pop();
-                      unawaited(_sendGoalAction('goal.pause'));
+                      _once('goal', () => _sendGoalAction('goal.pause'));
                     },
                     child: Text(s.chaGoalActionPause),
                   ),
@@ -20793,7 +22075,7 @@ class _ChatScreenState extends State<ChatScreen>
                   OutlinedButton(
                     onPressed: () {
                       Navigator.of(sheetContext).pop();
-                      unawaited(_sendGoalAction('goal.resume'));
+                      _once('goal', () => _sendGoalAction('goal.resume'));
                     },
                     child: Text(s.chaGoalActionResume),
                   ),
@@ -20801,43 +22083,42 @@ class _ChatScreenState extends State<ChatScreen>
                   OutlinedButton(
                     onPressed: () {
                       Navigator.of(sheetContext).pop();
-                      unawaited(_sendGoalAction('goal.unwait'));
+                      _once('goal', () => _sendGoalAction('goal.unwait'));
                     },
                     child: Text(s.chaGoalActionResumeNow),
                   ),
-                if (!goal.isDone)
-                  TextButton(
-                    onPressed: () async {
-                      final confirmed = await showHermesDialogRoute<bool>(
-                        context: sheetContext,
-                        builder: (dialogContext) => AlertDialog(
-                          title: Text(s.chaGoalClearConfirmTitle),
-                          content: Text(s.chaGoalClearConfirmBody),
-                          actions: [
-                            TextButton(
-                              onPressed: () =>
-                                  Navigator.of(dialogContext).pop(false),
-                              child: Text(
-                                MaterialLocalizations.of(
-                                  dialogContext,
-                                ).cancelButtonLabel,
-                              ),
-                            ),
-                            TextButton(
-                              onPressed: () =>
-                                  Navigator.of(dialogContext).pop(true),
-                              child: Text(s.chaGoalActionClear),
-                            ),
-                          ],
+                // A goal that ended is cleared here too: the server keeps
+                // it «done» until then.
+                TextButton(
+                  onPressed: () async {
+                    final confirmed = await showHermesDialog<bool>(
+                      context: sheetContext,
+                      surfaceKey: const ValueKey('chat-goal-clear-confirm'),
+                      title: s.chaGoalClearConfirmTitle,
+                      message: s.chaGoalClearConfirmBody,
+                      actions: [
+                        HermesDialogAction<bool>(
+                          key: const ValueKey('chat-goal-clear-cancel'),
+                          label: MaterialLocalizations.of(
+                            sheetContext,
+                          ).cancelButtonLabel,
+                          value: false,
+                          style: HermesDialogActionStyle.cancel,
                         ),
-                      );
-                      if (confirmed == true && sheetContext.mounted) {
-                        Navigator.of(sheetContext).pop();
-                        unawaited(_sendGoalAction('goal.clear'));
-                      }
-                    },
-                    child: Text(s.chaGoalActionClear),
-                  ),
+                        HermesDialogAction<bool>(
+                          key: const ValueKey('chat-goal-clear-yes'),
+                          label: s.chaGoalActionClear,
+                          value: true,
+                        ),
+                      ],
+                    );
+                    if (confirmed == true && sheetContext.mounted) {
+                      Navigator.of(sheetContext).pop();
+                      _once('goal', () => _sendGoalAction('goal.clear'));
+                    }
+                  },
+                  child: Text(s.chaGoalActionClear),
+                ),
               ],
             ),
           ],
@@ -21011,7 +22292,8 @@ class _ChatScreenState extends State<ChatScreen>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        HermesSurfaceHeader(title: Strings.of(context).activityProcessesTitle),
+        // Hoja A (the owner, v41): the sheet's one label, «EN SEGUNDO PLANO»,
+        // sits above this section (SubagentActivityCard): no second title.
         RunningWork(
           snapshot: _runningWork,
           actions: _runningWorkActions(close),
@@ -21135,7 +22417,8 @@ class _ChatScreenState extends State<ChatScreen>
     if (_chat.isStreaming || entries.isEmpty) return false;
     final head = entries.first;
     if (head.kind == QueuedEntryKind.desktopAccepted) return false;
-    return head.deliveryUnknown || head.stopWaitingAvailable ||
+    return head.deliveryUnknown ||
+        head.stopWaitingAvailable ||
         head.missingAttachment ||
         _queuedRetryExhausted(head);
   }
@@ -21217,15 +22500,14 @@ class _ChatScreenState extends State<ChatScreen>
       onPointerDown: widget.connection.readOnly
           ? null
           : (_) => _recognizerPrewarm?.armOnMicPressDown(),
-      child: HermesTactileAction(
+      // v34 (el propietario): no glow. The flat 28 dp face, dim, as T3's grey send
+      // with an empty box (ComposerToolbar.tsx:314-320).
+      child: ConsoleSendFace(
         icon: HIcons.graphic_eq_rounded,
-        semanticLabel: Strings.of(context).chaVoiceModeTooltip,
-        onPressed: widget.connection.readOnly ? null : _enterVoiceMode,
-        backgroundColor: colors.secondary,
-        foregroundColor: colors.onAccent,
+        tooltip: Strings.of(context).chaVoiceModeTooltip,
+        onPressed: () => unawaited(_enterVoiceMode()),
         enabled: !widget.connection.readOnly,
-        size: 42,
-        iconSize: 23,
+        quiet: true,
       ),
     );
   }
@@ -21519,31 +22801,29 @@ class _ChatScreenState extends State<ChatScreen>
       // The voice conversation has the microphone: no dictation beside it.
       // Under the dock the input row keeps it (hidden and out of reach), so
       // the row keeps its rest height.
-      dictation: _voiceInThisChat && !voiceDockShown
+      dictation:
+          widget.connection.sshGateway || (_voiceInThisChat && !voiceDockShown)
           ? null
           : _composerDictation(dictationInteractive: dictationInteractive),
-      hintText: _attachmentSubmitting
-          ? Strings.of(context).chaUploadingAttachment
-          : _pendingAttachments.isNotEmpty
-          ? Strings.of(context).chaHintSystem
-          // The voice controls leave a narrow field: a hint that fits it.
-          : voiceControls != null
-          ? Strings.of(context).chaVoiceComposerHint
-          // conn-registry C22: past the grace the field says it is
-          // reconnecting and stays editable, as Desktop's composer does
-          // (use-composer-placeholder.ts `placeholderReconnecting`;
-          // composer-utils.ts:65 keeps the textbox editable). Send stays
-          // available: on a phone it redials at once and the outbox keeps
-          // the turn (deviation from Desktop's disabled submit, kept on
-          // purpose: the outbox retry flows depend on it). Busy, Stop and
-          // the queue keep following the server's last word.
-          : _transportVisibility.visible && !_chat.dashboardAuthRequired
-          ? Strings.of(context).islandReconnecting
-          : _composerHoldsWork || _compressingSession
-          ? _busyInputLabel(Strings.of(context))
-          : _botDisplayName != null
-          ? Strings.of(context).botChatComposerHint(_botDisplayName!)
-          : Strings.of(context).mpnComposerHint(_assistantName),
+      // 1462: the placeholder says what send will do; the button keeps its
+      // one round shape (stop only with nothing written, as T3).
+      hintText: chatComposerHint(
+        Strings.of(context),
+        uploading: _attachmentSubmitting,
+        hasAttachments: _pendingAttachments.isNotEmpty,
+        voiceControls: voiceControls != null,
+        // Send stays available: on a phone it redials at once and the
+        // outbox keeps the turn (deviation from Desktop's disabled submit,
+        // kept on purpose: the outbox retry flows depend on it). Busy, Stop
+        // and the queue keep following the server's last word.
+        reconnecting:
+            _transportVisibility.visible && !_chat.dashboardAuthRequired,
+        busyLabel: _composerHoldsWork || _compressingSession
+            ? _busyInputLabel(Strings.of(context))
+            : null,
+        botName: _botDisplayName,
+        assistantName: _assistantName,
+      ),
       onKeyboardSubmit: () {
         if (_voiceForThisSession) {
           _composerKeyboardSubmit();
@@ -21604,22 +22884,63 @@ class _ChatScreenState extends State<ChatScreen>
         composerGeneration,
         composerProfileTicket,
       ),
-      onQueue:
-          _sending ||
-              _chat.hasAuthoritativePassiveRemoteActivity ||
-              _compressingSession
-          ? () => _foregroundSend(
-              composerLifecycle,
-              composerGeneration,
-              composerProfileTicket,
-              queueOnly: true,
-            )
+      // What send does while the agent works, from the server's mode: named
+      // in the send circle's tooltip only (1462, no «Cola» capsule).
+      sendAction: _composerHoldsWork || _compressingSession
+          ? switch (_composerBusyInputMode) {
+              BusyInputMode.steer => ConsoleSendAction.steer,
+              BusyInputMode.queue => ConsoleSendAction.queue,
+              BusyInputMode.interrupt => null,
+            }
           : null,
       onStop: _cancelStream,
       // Nothing sits on the composer's top edge (Vistas v3: no notch).
       topPadding: 0,
       footer: _buildFloatingStatusPill(colors),
       footerInside: true,
+      modelIcon: _composerModelIcon(colors),
+    );
+  }
+
+  /// 1462 (the owner, T3 `iconOnly`): the model in the thin row as its provider
+  /// logo and a chevron, opening the same model sheet as the pill. Only for
+  /// a model the session names (with its provider); otherwise null, and the
+  /// box keeps opening on focus with the pill.
+  Widget? _composerModelIcon(HermesThemeColors colors) {
+    final model = _headerModelId;
+    if (model == null) return null;
+    final label = _activeModelLabel;
+    return Semantics(
+      key: const ValueKey('composer-model-icon'),
+      button: true,
+      label: label,
+      excludeSemantics: true,
+      child: Tooltip(
+        message: label,
+        child: InkResponse(
+          onTap: _showModelSheet,
+          radius: HermesSpace.tap / 2,
+          child: SizedBox(
+            width: ConsoleComposer.modelIconExtent,
+            height: HermesSpace.tap,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                ProviderLogo(
+                  provider: _headerProviderSlug,
+                  model: model,
+                  size: 14,
+                ),
+                Icon(
+                  HIcons.keyboard_arrow_down,
+                  size: HermesSpace.x3,
+                  color: colors.textSecondary,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -21918,10 +23239,25 @@ class _ChatScreenState extends State<ChatScreen>
         children: [
           KeyedSubtree(
             key: const ValueKey('chat-empty-state'),
-            child: _EmptyChatState(
-              model: _activeModelLabel,
-              agentName: _assistantName,
-              workspace: _newChatWorkspace,
+            // L2 (v60-B): the chips sit right above the input. The body
+            // already ends where the composer starts ([_buildBody]); the
+            // work pill that rides on it is added here.
+            child: ListenableBuilder(
+              listenable: Listenable.merge([
+                _activityPillExtent,
+                _headerLane.kept,
+              ]),
+              builder: (context, _) => _EmptyChatState(
+                topGap: _headerCover,
+                bottomGap: HermesSpace.x2 + _activityPillExtent.value,
+                // A draft whose runtime already exists follows its cwd.
+                workspace: _chat.hasDesktopRuntime
+                    ? _gitRepoPath
+                    : _newChatWorkspace,
+                folderPicker: widget.session.isUnpersistedMobileDraft
+                    ? _chatFolder
+                    : null,
+              ),
             ),
           ),
           if (voice != null && _voiceInThisChat)
@@ -21965,7 +23301,7 @@ class _ChatScreenState extends State<ChatScreen>
       _scheduleStickyPromptUpdate();
     }
 
-    // Overlay extents (activity pill, arrow) only change the list
+    // Overlay extents (the activity pill) only change the list
     // padding. Reusing the same delegate lets the sliver skip rebuilding
     // every cached row when the ListenableBuilder below re-runs.
     Widget buildRow(BuildContext context, int index) {
@@ -21985,13 +23321,50 @@ class _ChatScreenState extends State<ChatScreen>
         _readerPreservedTurnInsertions.contains,
       );
       final unit = _materializeRenderUnit(plan);
-      Widget child = _wrapFindHighlight(
-        ChatRowFaults.debugRowChild?.call(unit) ??
-            _buildRenderUnit(unit, assistantSlice: assistantSlice),
-        unit: unit,
-        sourceMessages: sourceMessages,
-      );
+      final isLiveStreamingHeadRow =
+          _chat.isStreaming &&
+          !_liveAssistantMaterialized &&
+          assistantSlice == null &&
+          plan is ChatMessageUnitPlan &&
+          plan.messageIndex == 0 &&
+          _messages.isNotEmpty &&
+          _messages.first['role'] == 'assistant';
+      Widget child = isLiveStreamingHeadRow
+          ? ValueListenableBuilder<int>(
+              valueListenable: _liveTurnProgressRevision,
+              builder: (context, _, _) {
+                final liveUnit = _materializeRenderUnit(plan);
+                return _wrapFindHighlight(
+                  ChatRowFaults.debugRowChild?.call(liveUnit) ??
+                      _buildRenderUnit(
+                        liveUnit,
+                        assistantSlice: assistantSlice,
+                      ),
+                  unit: liveUnit,
+                  sourceMessages: _sourceMessagesForRenderPlan(plan),
+                );
+              },
+            )
+          : _wrapFindHighlight(
+              ChatRowFaults.debugRowChild?.call(unit) ??
+                  _buildRenderUnit(unit, assistantSlice: assistantSlice),
+              unit: unit,
+              sourceMessages: sourceMessages,
+            );
       child = _wrapReactions(child, unit: unit, assistantSlice: assistantSlice);
+      // Hilos: the cards of the agents this row delegated to. Only a chat
+      // with threads ever takes this branch.
+      if (_hilWorks.isNotEmpty &&
+          (assistantSlice == null || assistantSlice.showFooter)) {
+        final cards = _hilCardsFor(sourceMessages, index);
+        if (cards != null) {
+          child = Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [child, cards],
+          );
+        }
+      }
       // Inside every other wrapper: the outermost widget types of a row must
       // stay as they were so a live row keeps its slot when it turns terminal.
       child = ChatRowScope(
@@ -22213,6 +23586,7 @@ class _ChatScreenState extends State<ChatScreen>
         _activityPillExtent,
         _bottomBarsExtent,
         _floatingNoticesExtent,
+        _headerLane.kept,
       ]),
       builder: (context, _) {
         final overlayExtent =
@@ -22245,7 +23619,7 @@ class _ChatScreenState extends State<ChatScreen>
             // Deja aire real bajo la última respuesta. Con solo 4 dp el cierre del
             // texto quedaba pegado al compositor y parecía visualmente recortado.
             // `bottom` reserva la altura medida de toda la pila flotante (no la
-            // flecha: flota sobre filas antiguas y nunca sobre la última). Así
+            // columna de palitos: flota sobre filas antiguas). Así
             // ninguna fila tapa el último mensaje, aunque cambie de alto o
             // convivan varias actividades.
             // fh1215: under the floating header the transcript reserves its
@@ -22328,9 +23702,10 @@ class _ChatScreenState extends State<ChatScreen>
               child: NotificationListener<ScrollEndNotification>(
                 onNotification: (notification) {
                   if (notification.depth == 0 && mounted && !_disposed) {
-                    WidgetsBinding.instance.addPostFrameCallback(
-                      (_) => _resumeFollowAtBottom(),
-                    );
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      _resumeFollowAtBottom();
+                      _saveReadingPosition();
+                    });
                   }
                   return false;
                 },
@@ -22379,6 +23754,41 @@ class _ChatScreenState extends State<ChatScreen>
           return child!;
         }
         final reactions = _chat.reactionsFor(rowId);
+        Widget bar = Padding(
+          padding: const EdgeInsets.fromLTRB(
+            HermesSpace.x4,
+            0,
+            HermesSpace.x4,
+            6,
+          ),
+          child: Align(
+            alignment: role == 'user'
+                ? Alignment.centerRight
+                : Alignment.centerLeft,
+            child: MessageReactionBar(
+              key: ValueKey('message-reactions-$rowId'),
+              reactions: reactions,
+              addTooltip: Strings.of(context).reactAdd,
+              onPick: (emoji) => _react(rowId, emoji),
+            ),
+          ),
+        );
+        // The reply the live host still draws gets its bar when its turn
+        // ends (the sealed copy brings the row id). The bar sits under the
+        // host, outside its reporter: unmeasured, the text read above went
+        // up by the bar's height (-46 dp). It reports like the host does,
+        // with its last height kept per row so a remounted row does not
+        // report the bar as new.
+        if (_messageKeepsLiveHost(unit)) {
+          bar = _LiveAssistantExtentReporter(
+            onExtentDelta: _streamingViewportLock.record,
+            extent: _reactionBarExtents.putIfAbsent(
+              rowId,
+              _LiveAssistantExtent.new,
+            ),
+            child: bar,
+          );
+        }
         return Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -22394,25 +23804,7 @@ class _ChatScreenState extends State<ChatScreen>
               copyText: () => _reactionCopyText(unit),
               child: child!,
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                HermesSpace.x4,
-                0,
-                HermesSpace.x4,
-                6,
-              ),
-              child: Align(
-                alignment: role == 'user'
-                    ? Alignment.centerRight
-                    : Alignment.centerLeft,
-                child: MessageReactionBar(
-                  key: ValueKey('message-reactions-$rowId'),
-                  reactions: reactions,
-                  addTooltip: Strings.of(context).reactAdd,
-                  onPick: (emoji) => _react(rowId, emoji),
-                ),
-              ),
-            ),
+            bar,
           ],
         );
       },
@@ -22745,7 +24137,8 @@ class _ChatScreenState extends State<ChatScreen>
             answering: message,
             queued: queued,
             answerStreaming:
-                answerStreaming || _hasVisibleAnswer(_chat.assistantContent),
+                answerStreaming ||
+                _hasVisibleAnswer(_chat.visibleAssistantContent),
           );
       }
     }
@@ -22767,6 +24160,42 @@ class _ChatScreenState extends State<ChatScreen>
     );
   }
 
+  /// The Hilos plugin's wake lines for the bot (§10.12) in a user turn:
+  /// notices of the thread, never (part of) the owner's bubble, also one
+  /// stored while the bot answered (a later row of the turn). Null when the
+  /// turn has none.
+  Widget? _withoutWakeLines(_UserTurnGroup unit) {
+    final split = splitWorkWakeLines<Map<String, dynamic>>([
+      unit.primary,
+      ...unit.supplements,
+    ], (row) => (row['content'] as String?) ?? '');
+    if (split.wakes.isEmpty) return null;
+    final notices = [
+      for (final wake in split.wakes)
+        WorkWakeNotice(
+          wake: wake,
+          connection: widget.connection,
+          hub: ConsoleAgentsDirectory.instance?.effectiveHub,
+        ),
+    ];
+    final rest = split.rest;
+    final bubble = rest.isEmpty
+        ? null
+        : _buildRenderUnit(
+            _UserTurnGroup(rest.first)..supplements.addAll(rest.skip(1)),
+          );
+    if (bubble == null && notices.length == 1) return notices.single;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (split.wakeFirst) ...notices,
+        ?bubble,
+        if (!split.wakeFirst) ...notices,
+      ],
+    );
+  }
+
   Widget _buildRenderUnit(
     Object unit, {
     _AssistantRenderSlice? assistantSlice,
@@ -22775,13 +24204,14 @@ class _ChatScreenState extends State<ChatScreen>
     // Grupo de actividad: TODAS las llamadas/resultados/aprobaciones de un
     // tramo consecutivo en un solo desplegable colapsado.
     if (unit is List<ChatEventInfo>) {
-      return ToolActivityGroup(events: unit);
+      return ChatToolUnit(events: unit);
     }
 
     // Las indicaciones enviadas durante el turno pertenecen visualmente a la
     // petición que ya estaba ejecutándose. Se presentan dentro de una única
     // burbuja compacta en lugar de apilar mensajes de usuario independientes.
     if (unit is _UserTurnGroup) {
+      if (_withoutWakeLines(unit) case final shown?) return shown;
       final rawContent = (unit.primary['content'] as String?) ?? '';
       // What the bubble shows of the raw text (memory-context lens): Edit
       // stays available when that is all the projection changed.
@@ -22851,6 +24281,8 @@ class _ChatScreenState extends State<ChatScreen>
         editingLaterTurns: _laterTurnsAfter(_editingUserMessageOrdinal),
         onCancelEdit: _cancelUserMessageEdit,
         onSaveEdit: (text) => unawaited(_saveUserMessageEdit(text)),
+        userServerMediaScope: userServerMediaScope,
+        downloadUserServerAttachment: downloadUserServerAttachment,
       );
     }
 
@@ -23146,6 +24578,7 @@ class _ChatScreenState extends State<ChatScreen>
         metadata: msg,
         linkCache: _linkCache,
         fetchLinkPreview: _fetchLinkPreview,
+        newsPreviewResolver: _newsPreviewResolver,
         firstUrl: _firstUrl,
         agentName: _assistantName,
         slice: displaySlice,
@@ -23157,6 +24590,16 @@ class _ChatScreenState extends State<ChatScreen>
     if (role == 'assistant') {
       widget.performanceProbe?.terminalAssistantBuilds++;
     }
+    if (role == 'user') {
+      final wakes = WorkWakeLine.parseAll(content);
+      if (wakes.isNotEmpty) {
+        return WorkWakeNoticeList(
+          wakes: wakes,
+          connection: widget.connection,
+          hub: ConsoleAgentsDirectory.instance?.effectiveHub,
+        );
+      }
+    }
     return _MessageBubble(
       content: displayContent,
       isUser: role == 'user',
@@ -23164,10 +24607,14 @@ class _ChatScreenState extends State<ChatScreen>
       metadata: metadataMsg,
       linkCache: _linkCache,
       fetchLinkPreview: _fetchLinkPreview,
+      newsPreviewResolver: _newsPreviewResolver,
       firstUrl: _firstUrl,
       performanceProbe: widget.performanceProbe,
       onSpeak:
-          role == 'assistant' && !isStreaming && spokenAnswer.trim().isNotEmpty
+          !widget.connection.sshGateway &&
+              role == 'assistant' &&
+              !isStreaming &&
+              spokenAnswer.trim().isNotEmpty
           // Lee la respuesta final, nunca el razonamiento interno (`<think>`).
           ? () => _toggleReadAloud(msg, spokenAnswer)
           : null,
@@ -23241,16 +24688,19 @@ class _ChatScreenState extends State<ChatScreen>
   }
 
   Widget _buildLiveAssistantHost({required bool compact}) {
-    return _LiveAssistantHost(
-      key: ValueKey((
-        'live-assistant',
-        widget.session.logicalId,
-        _assistantEntranceSerial,
-      )),
-      frame: _liveAssistantFrame,
-      onBuild: () => widget.performanceProbe?.liveAssistantBuilds++,
-      builder: (context, frame) =>
-          _buildLiveAssistantMessage(frame, compact: compact),
+    return ValueListenableBuilder<int>(
+      valueListenable: _liveTurnProgressRevision,
+      builder: (context, _, _) => _LiveAssistantHost(
+        key: ValueKey((
+          'live-assistant',
+          widget.session.logicalId,
+          _assistantEntranceSerial,
+        )),
+        frame: _liveAssistantFrame,
+        onBuild: () => widget.performanceProbe?.liveAssistantBuilds++,
+        builder: (context, frame) =>
+            _buildLiveAssistantMessage(frame, compact: compact),
+      ),
     );
   }
 
@@ -23259,6 +24709,7 @@ class _ChatScreenState extends State<ChatScreen>
       key: chatLiveAssistantViewportKey,
       child: _LiveAssistantExtentReporter(
         onExtentDelta: _streamingViewportLock.record,
+        extent: _liveAssistantExtent,
         child: child,
       ),
     );
@@ -23381,6 +24832,7 @@ class _ChatScreenState extends State<ChatScreen>
         metadata: frame.metadata,
         linkCache: _linkCache,
         fetchLinkPreview: _fetchLinkPreview,
+        newsPreviewResolver: _newsPreviewResolver,
         firstUrl: _firstUrl,
         agentName: _assistantName,
         technicalDetails: projection.technicalDetails,
@@ -23396,6 +24848,7 @@ class _ChatScreenState extends State<ChatScreen>
       metadata: metadata,
       linkCache: _linkCache,
       fetchLinkPreview: _fetchLinkPreview,
+      newsPreviewResolver: _newsPreviewResolver,
       firstUrl: _firstUrl,
       readAloud: _voice?.readAloud,
       readAloudStopBehavior:
@@ -23408,6 +24861,7 @@ class _ChatScreenState extends State<ChatScreen>
       waitingForUser: frame.isStreaming && _turnWaitsForUser,
       connectionCard: _connectionCardFor(metadata),
       compact: compact,
+      toolOutputs: frame.isStreaming ? null : _webSearchToolOutputFor,
       performanceProbe: widget.performanceProbe,
     );
   }
@@ -23537,6 +24991,17 @@ class _ChatScreenState extends State<ChatScreen>
     return projection;
   }
 }
+
+/// Ronda 150 (the owner, build 14066): on its side with 3-button navigation the
+/// bar sits on a side edge and the window runs under it (edge-to-edge),
+/// reported as `MediaQuery.padding.left/right`; with gestures that padding is
+/// 0. The chat's header, its transcript with the composer and the agent's
+/// browser keep out of it, so nothing is cut or touched under the system's
+/// buttons; the wallpaper and the Scaffold's background still run to the edge,
+/// so the bar shows the chat's page. Top and bottom stay as they were (the
+/// header and the composer place those themselves).
+Widget _clearOfSideBars(Widget child) =>
+    SafeArea(top: false, bottom: false, child: child);
 
 /// Elemento hoja que observa `MediaQuery.viewInsets.bottom` y avisa a su
 /// dueño en cada cambio, sin propagar la dependencia hacia arriba.
@@ -23895,6 +25360,10 @@ class _ChatHeaderFace extends StatelessWidget {
           key: _key('chat-header-companion'),
           pet: pet,
           size: _size,
+          // barra-1463 ronda 2: the island's face moves (breathes, runs
+          // while the agent works); copies elsewhere stay still.
+          animate: keyPrefix.isEmpty,
+          state: companionStateOfHeader(hermes.state),
         );
       }
       if (pet != null) {
@@ -23930,7 +25399,21 @@ class _ChatHeaderFace extends StatelessWidget {
       // identity it has left.
       final engine = HeaderMascotScope.maybeOf(context);
       if (engine != null) {
-        final sprite = engine(context, hermes);
+        // barra-1463: only the island's face moves; a copy (the answers'
+        // small face) is the still drawing, as before.
+        final sprite = keyPrefix.isEmpty
+            ? engine(context, hermes)
+            : engine(
+                context,
+                HeaderMascotRequest(
+                  identity: hermes.identity,
+                  state: hermes.state,
+                  name: hermes.name,
+                  size: hermes.size,
+                  originalFace: hermes.originalFace,
+                  still: true,
+                ),
+              );
         // The engine names its sprite 'header-mascot'; a copy of the face
         // elsewhere wears a name of its own around it (REVIEW gint67 r1).
         return keyPrefix.isEmpty
@@ -24114,22 +25597,19 @@ class _SlashPalette extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).hermes;
+    final chrome = HermesChrome.of(colors);
     final firstSkill = commands.indexWhere((command) => command.isSkill);
     return Container(
       key: const ValueKey('chat-slash-palette'),
       margin: const EdgeInsets.fromLTRB(10, 0, 10, 9),
       constraints: const BoxConstraints(maxHeight: 224),
+      // Como la paleta de menciones: línea y sombra del chrome (ninguna en
+      // sólido, L3b).
       decoration: BoxDecoration(
         color: colors.surfaceVariant,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: colors.divider.withValues(alpha: 0.72)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.28),
-            blurRadius: 22,
-            offset: const Offset(0, 9),
-          ),
-        ],
+        border: Border.all(color: chrome.line),
+        boxShadow: chrome.shadow,
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(17),
@@ -24274,223 +25754,93 @@ class _SlashPalette extends StatelessWidget {
   }
 }
 
-/// Welcome state shown when the session has no messages yet.
-/// Terminal-style prompt with a blinking block cursor.
+/// Welcome state shown when the session has no messages yet: the empty
+/// chat v60-B (L2, the owner 04-dic), the Console mark and «¿En qué
+/// trabajamos?», with the folder and profile chips right above the input.
 class _EmptyChatState extends StatelessWidget {
-  final String model;
-  final String agentName;
   final String? workspace;
 
+  /// Chooses the folder and branch before the first send. A new chat only
+  /// chooses its folder (the owner, Fold 06-dic): it already starts in the
+  /// profile it was opened from, and no one else is picked here. The
+  /// profile's name stays in the input's placeholder.
+  final ChatFolderController? folderPicker;
+
+  /// What the header covers at the top and the input at the bottom.
+  final double topGap;
+  final double bottomGap;
+
   const _EmptyChatState({
-    required this.model,
-    this.agentName = 'hermes',
+    required this.topGap,
+    required this.bottomGap,
     this.workspace,
+    this.folderPicker,
   });
 
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).hermes;
-    return Center(
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        child: TweenAnimationBuilder<double>(
-          tween: Tween(begin: 0, end: 1),
-          duration: const Duration(milliseconds: 450),
-          curve: Curves.easeOut,
-          builder: (context, t, child) => Opacity(
-            opacity: t,
-            child: Transform.translate(
-              offset: Offset(0, 8 * (1 - t)),
-              child: child,
-            ),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // El chat forma parte de la presencia completa. En off,
-              // minimal o con Companion deshabilitado no se reserva espacio
-              // ni se introduce un fallback que contradiga la preferencia.
-              Builder(
-                builder: (ctx) {
-                  final companion = ctx
-                      .findAncestorStateOfType<HermesAppState>()
-                      ?.companion;
-                  if (companion == null) return const SizedBox.shrink();
-                  return AnimatedBuilder(
-                    animation: companion,
-                    builder: (context, _) {
-                      if (!companion.isInitialized ||
-                          !companion.enabled ||
-                          !companion.presenceLevel.showsStatusPresence) {
-                        return const SizedBox.shrink();
-                      }
-                      return Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const SizedBox.square(dimension: 120),
-                          const SizedBox(height: 18),
-                        ],
-                      );
-                    },
-                  );
-                },
-              ),
-              Text(
-                agentName,
-                style: TextStyle(
-                  fontSize: HermesType.displaySize,
-                  fontWeight: FontWeight.w500,
-                  color: colors.accent,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    Strings.of(context).chaEmptyPrompt,
-                    style: TextStyle(
-                      fontSize: HermesType.valueSize,
-                      color: colors.textSecondary,
-                      letterSpacing: 0.3,
-                    ),
-                  ),
-                  const SizedBox(width: 3),
-                  _BlinkingCursor(
-                    key: const ValueKey('empty-chat-blink-clock'),
-                    color: colors.accent,
-                  ),
-                ],
-              ),
-              if (workspace case final folder?) ...[
-                const SizedBox(height: 14),
-                ConstrainedBox(
-                  key: const ValueKey('pj1215-chat-workspace'),
-                  constraints: const BoxConstraints(maxWidth: 300),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        HIcons.folder_outlined,
-                        size: 14,
-                        color: colors.textSecondary,
-                      ),
-                      const SizedBox(width: 6),
-                      Flexible(
-                        child: Text(
-                          Strings.of(
-                            context,
-                          ).pj1215ChatWorkspace(shortServerPath(folder)),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: colors.textSecondary,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
+  /// The folder this chat works in, when nothing can change it.
+  Widget _workspaceChip(BuildContext context) {
+    final folder = workspace;
+    if (folder == null) return const SizedBox.shrink();
+    final strings = Strings.of(context);
+    return ChatDraftChip(
+      key: const ValueKey('pj1215-chat-workspace'),
+      leading: const Icon(HIcons.folder_outlined),
+      label: chatFolderChipLabel(strings, folder),
+      semanticsLabel: strings.pj1215ChatWorkspace(shortServerPath(folder)),
     );
   }
-}
-
-/// Cursor de terminal que parpadea (▍). Usado en el chat vacío para dar un
-/// toque animado al "Escríbeme para empezar".
-class _BlinkingCursor extends StatefulWidget {
-  final Color color;
-  const _BlinkingCursor({super.key, required this.color});
-
-  @override
-  State<_BlinkingCursor> createState() => _BlinkingCursorState();
-}
-
-class _BlinkingCursorState extends State<_BlinkingCursor>
-    with WidgetsBindingObserver {
-  static const Duration _blinkInterval = Duration(milliseconds: 550);
-
-  Timer? _clock;
-  bool _visible = true;
-  bool _reduceMotion = false;
-  bool _tickerModeEnabled = true;
-  bool _appActive = true;
-  int _debugBlinkCount = 0;
-
-  bool get debugClockActive => _clock?.isActive ?? false;
-  int get debugBlinkCount => _debugBlinkCount;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addObserver(this);
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final reduced = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    final tickerEnabled = TickerMode.valuesOf(context).enabled;
-    final changed =
-        _reduceMotion != reduced || _tickerModeEnabled != tickerEnabled;
-    _reduceMotion = reduced;
-    _tickerModeEnabled = tickerEnabled;
-    if (changed || _clock == null) _syncClock();
-  }
-
-  bool get _shouldBlink =>
-      mounted && _appActive && _tickerModeEnabled && !_reduceMotion;
-
-  void _syncClock({bool notify = false}) {
-    _clock?.cancel();
-    _clock = null;
-    final visibilityChanged = !_visible;
-    _visible = true;
-    if (_shouldBlink) {
-      _clock = Timer.periodic(_blinkInterval, (_) {
-        if (!_shouldBlink) {
-          _syncClock(notify: true);
-          return;
-        }
-        setState(() {
-          _visible = !_visible;
-          _debugBlinkCount++;
-        });
-      });
-    }
-    if (notify && visibilityChanged && mounted) setState(() {});
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    final active = state == AppLifecycleState.resumed;
-    if (_appActive == active) return;
-    _appActive = active;
-    _syncClock(notify: true);
-  }
-
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    _clock?.cancel();
-    _clock = null;
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {
-    return Opacity(
-      key: const ValueKey('empty-chat-cursor'),
-      opacity: _visible ? 1.0 : 0.0,
-      child: Text(
-        '▍',
-        style: TextStyle(fontSize: HermesType.valueSize, color: widget.color),
+    // The entrance of the empty state of before, kept: a new chat fades in.
+    // It also keeps a frame running while the chat opens, and the first
+    // message's paint in its admission frame relies on that (L2: without it
+    // the row lands one frame later; see INFORME-L2).
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 450),
+      curve: Curves.easeOut,
+      builder: (context, t, child) => Opacity(opacity: t, child: child),
+      child: _greeting(context),
+    );
+  }
+
+  Widget _greeting(BuildContext context) {
+    return ChatEmptyGreeting(
+      topGap: topGap,
+      bottomGap: bottomGap,
+      // El chat forma parte de la presencia completa. En off, minimal o con
+      // Companion deshabilitado no se reserva espacio ni se introduce un
+      // fallback que contradiga la preferencia.
+      above: Builder(
+        builder: (ctx) {
+          final companion = ctx
+              .findAncestorStateOfType<HermesAppState>()
+              ?.companion;
+          if (companion == null) return const SizedBox.shrink();
+          return AnimatedBuilder(
+            animation: companion,
+            builder: (context, _) {
+              if (!companion.isInitialized ||
+                  !companion.enabled ||
+                  !companion.presenceLevel.showsStatusPresence) {
+                return const SizedBox.shrink();
+              }
+              return const SizedBox(width: 120, height: 120 + HermesSpace.x4);
+            },
+          );
+        },
       ),
+      chips: [
+        if (folderPicker case final picker?)
+          ChatFolderDraftChips(
+            controller: picker,
+            folder: workspace,
+            fallback: _workspaceChip(context),
+          )
+        else
+          _workspaceChip(context),
+      ],
     );
   }
 }
@@ -25316,6 +26666,7 @@ class _AssistantMessageWithMark extends StatelessWidget {
   final Map<String, dynamic> metadata;
   final Map<String, _LinkPreviewData?> linkCache;
   final Future<void> Function(String url) fetchLinkPreview;
+  final ChatNewsPreviewResolver? newsPreviewResolver;
   final String? Function(String text) firstUrl;
   final String agentName;
   final _AssistantRenderSlice? slice;
@@ -25329,6 +26680,7 @@ class _AssistantMessageWithMark extends StatelessWidget {
     required this.linkCache,
     required this.fetchLinkPreview,
     required this.firstUrl,
+    this.newsPreviewResolver,
     this.verbose = false,
     this.metadata = const {},
     this.agentName = 'hermes',
@@ -25355,6 +26707,7 @@ class _AssistantMessageWithMark extends StatelessWidget {
           metadata: metadata,
           linkCache: linkCache,
           fetchLinkPreview: fetchLinkPreview,
+          newsPreviewResolver: newsPreviewResolver,
           firstUrl: firstUrl,
           agentName: agentName,
           slice: slice,
@@ -25571,6 +26924,7 @@ class _MessageBubble extends StatelessWidget {
   final Map<String, dynamic> metadata;
   final Map<String, _LinkPreviewData?> linkCache;
   final Future<void> Function(String url) fetchLinkPreview;
+  final ChatNewsPreviewResolver? newsPreviewResolver;
   final String? Function(String text) firstUrl;
 
   final VoidCallback? onSpeak;
@@ -25613,6 +26967,7 @@ class _MessageBubble extends StatelessWidget {
     required this.linkCache,
     required this.fetchLinkPreview,
     required this.firstUrl,
+    this.newsPreviewResolver,
     this.verbose = false,
     this.metadata = const {},
     this.onSpeak,
@@ -25671,6 +27026,7 @@ class _MessageBubble extends StatelessWidget {
             metadata: metadata,
             linkCache: linkCache,
             fetchLinkPreview: fetchLinkPreview,
+            newsPreviewResolver: newsPreviewResolver,
             firstUrl: firstUrl,
             onSpeak: onSpeak,
             readAloud: readAloud,
@@ -25777,11 +27133,14 @@ final RegExp _contextReference = RegExp(
 /// reference the block names that the text lacks is listed before it, so
 /// the attachment still shows.
 String _stripAttachedContext(String raw) {
-  final lifted = _liftImageRoutingHints(raw);
+  final prefixed = liftUserImagePrefixes(raw);
+  final lifted = _liftImageRoutingHints(prefixed.text);
   final text = _stripAttachedContextBlock(lifted.text);
-  return lifted.refs.isEmpty
-      ? text
-      : [if (text.isNotEmpty) text, ...lifted.refs].join('\n');
+  final refs = [
+    for (final ref in [...prefixed.refs, ...lifted.refs])
+      if (!text.contains(ref)) ref,
+  ];
+  return refs.isEmpty ? text : [if (text.isNotEmpty) text, ...refs].join('\n');
 }
 
 /// Hermes' native image turn as its store keeps it
@@ -26637,6 +27996,95 @@ final class _UserBubbleStatus {
   final bool sent;
 }
 
+/// Resolves a local image attachment path asynchronously with a bounded
+/// in-memory cache so scrolling bubbles never run `File.existsSync()` on the
+/// UI thread (PERF-06).
+class _LocalImageAttachmentCard extends StatefulWidget {
+  const _LocalImageAttachmentCard({
+    required this.name,
+    required this.sizeLabel,
+    required this.imagePath,
+  });
+
+  final String name;
+  final String sizeLabel;
+  final String? imagePath;
+
+  @override
+  State<_LocalImageAttachmentCard> createState() =>
+      _LocalImageAttachmentCardState();
+}
+
+class _LocalImageAttachmentCardState extends State<_LocalImageAttachmentCard> {
+  static const int _cacheLimit = 256;
+  static final LinkedHashMap<String, bool> _existsCache = _createCache();
+
+  static LinkedHashMap<String, bool> _createCache() {
+    final LinkedHashMap<String, bool> cache = LinkedHashMap<String, bool>();
+    PrivateRenderCaches.register(cache.clear);
+    return cache;
+  }
+
+  File? _imageFile;
+  int _generation = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _resolve();
+  }
+
+  @override
+  void didUpdateWidget(_LocalImageAttachmentCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.imagePath != widget.imagePath) _resolve();
+  }
+
+  void _resolve() {
+    final gen = ++_generation;
+    final path = widget.imagePath;
+    if (path == null || path.isEmpty) {
+      _imageFile = null;
+      return;
+    }
+    final cached = _existsCache.remove(path);
+    if (cached != null) {
+      _existsCache[path] = cached;
+      _imageFile = cached ? File(path) : null;
+      return;
+    }
+    _imageFile = null;
+    unawaited(() async {
+      final file = File(path);
+      var exists = false;
+      try {
+        exists = await file.exists();
+      } catch (_) {
+        exists = false;
+      }
+      _existsCache.remove(path);
+      _existsCache[path] = exists;
+      while (_existsCache.length > _cacheLimit) {
+        _existsCache.remove(_existsCache.keys.first);
+      }
+      if (!mounted || gen != _generation) return;
+      if (exists) setState(() => _imageFile = file);
+    }());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final imgFile = _imageFile;
+    return AttachmentCard(
+      name: widget.name,
+      mimeType: '',
+      sizeLabel: widget.sizeLabel,
+      thumbnailFile: imgFile,
+      onTap: imgFile != null ? () => showImageViewer(context, imgFile) : null,
+    );
+  }
+}
+
 class _UserMessage extends StatelessWidget {
   final String content;
   final bool verbose;
@@ -26652,6 +28100,9 @@ class _UserMessage extends StatelessWidget {
   final VoidCallback? onCancelEdit;
   final ValueChanged<String>? onSaveEdit;
   final bool compact;
+  final String? userServerMediaScope;
+  final Future<File> Function(GeneratedMediaReference)?
+  downloadUserServerAttachment;
 
   /// rp1215: small line under the bubble while its turn is open («✓
   /// Enviado», «En cola»); `null` once the answer streams.
@@ -26678,60 +28129,57 @@ class _UserMessage extends StatelessWidget {
     this.onCancelEdit,
     this.onSaveEdit,
     this.compact = false,
+    this.userServerMediaScope,
+    this.downloadUserServerAttachment,
   });
 
   Widget _buildAttachmentCards(
     BuildContext context,
     List<_ParsedAttachment> attachments,
   ) {
+    final needsFallbackState =
+        (userServerMediaScope == null || downloadUserServerAttachment == null) &&
+        attachments.any((a) => a.serverRef != null);
+    final fallbackState = needsFallbackState
+        ? context.findAncestorStateOfType<_ChatScreenState>()
+        : null;
+    final resolvedScope =
+        userServerMediaScope ?? fallbackState?.userServerMediaScope;
+    final resolvedLoader =
+        downloadUserServerAttachment ??
+        fallbackState?.downloadUserServerAttachment;
     return Wrap(
       spacing: 8,
       runSpacing: 8,
       children: [
         for (final attachment in attachments)
-          Builder(
-            builder: (context) {
-              final historyReference = attachment.historyReference;
-              final serverRef = attachment.serverRef;
-              final chatState = serverRef == null
-                  ? null
-                  : context.findAncestorStateOfType<_ChatScreenState>();
-              if (serverRef != null && chatState != null) {
-                return UserServerAttachmentCard(
-                  name: attachment.name,
-                  sizeLabel: attachment.sizeLabel,
-                  localReference: historyReference,
-                  serverRef: serverRef,
-                  cacheScope: chatState.userServerMediaScope,
-                  loader: chatState.downloadUserServerAttachment,
-                );
-              }
-              if (historyReference != null) {
-                return AttachmentHistoryCard(
-                  key: ValueKey(
-                    'history-attachment-${historyReference.index}-'
-                    '${historyReference.storageKey}',
-                  ),
-                  name: attachment.name,
-                  sizeLabel: attachment.sizeLabel,
-                  reference: historyReference,
-                );
-              }
-              final imgPath = attachment.imagePath;
-              final imgFile = (imgPath != null && File(imgPath).existsSync())
-                  ? File(imgPath)
-                  : null;
-              return AttachmentCard(
-                name: attachment.name,
-                mimeType: '',
-                sizeLabel: attachment.sizeLabel,
-                thumbnailFile: imgFile,
-                onTap: imgFile != null
-                    ? () => showImageViewer(context, imgFile)
-                    : null,
-              );
-            },
-          ),
+          if (attachment.serverRef != null &&
+              resolvedScope != null &&
+              resolvedLoader != null)
+            UserServerAttachmentCard(
+              name: attachment.name,
+              sizeLabel: attachment.sizeLabel,
+              localReference: attachment.historyReference,
+              serverRef: attachment.serverRef!,
+              cacheScope: resolvedScope,
+              loader: resolvedLoader,
+            )
+          else if (attachment.historyReference != null)
+            AttachmentHistoryCard(
+              key: ValueKey(
+                'history-attachment-${attachment.historyReference!.index}-'
+                '${attachment.historyReference!.storageKey}',
+              ),
+              name: attachment.name,
+              sizeLabel: attachment.sizeLabel,
+              reference: attachment.historyReference!,
+            )
+          else
+            _LocalImageAttachmentCard(
+              name: attachment.name,
+              sizeLabel: attachment.sizeLabel,
+              imagePath: attachment.imagePath,
+            ),
       ],
     );
   }
@@ -26774,159 +28222,164 @@ class _UserMessage extends StatelessWidget {
                 scaleFrom: 0.92,
                 alignment: Alignment.centerRight,
                 child: _BubbleSizeReporter(
-                holder: bubbleSize,
-                // Always present (painter or not), so marking the bubble
-                // never remounts it or an inline editor inside it.
-                child: CustomPaint(
-                  foregroundPainter: answering
-                      ? UserBubbleAccentEdgePainter(colors.accent)
-                      : null,
-                  child: Container(
-                    // Mientras se edita la burbuja se ensancha al ancho máximo de
-                    // una burbuja normal (alineada a la derecha) para que el texto
-                    // tenga sitio, en vez de quedarse con el ancho del original.
-                    width: editing ? double.infinity : null,
-                    padding: EdgeInsets.symmetric(
-                      horizontal: HermesSpace.x4,
-                      vertical: compact ? HermesSpace.x2 : 11,
-                    ),
-                    // Burbuja estilo Claude: panel suave uniforme, redondeado, SIN
-                    // borde. El mensaje del agente va en texto plano; el del usuario
-                    // en esta burbuja sutil.
-                    decoration: BoxDecoration(
-                      // The user.s own bubble is the same neutral a step stronger, so it
-                      // never reads as one of the agent.s and never takes a hue.
-                      color: Color.alphaBlend(
-                        colors.textPrimary.withValues(alpha: 0.07),
-                        HermesGlassLook.bubbleFill(
-                          context,
-                          colors.surfaceVariant,
-                        ),
+                  holder: bubbleSize,
+                  // Always present (painter or not), so marking the bubble
+                  // never remounts it or an inline editor inside it.
+                  child: CustomPaint(
+                    foregroundPainter: answering
+                        ? UserBubbleAccentEdgePainter(colors.accent)
+                        : null,
+                    child: Container(
+                      // Mientras se edita la burbuja se ensancha al ancho máximo de
+                      // una burbuja normal (alineada a la derecha) para que el texto
+                      // tenga sitio, en vez de quedarse con el ancho del original.
+                      width: editing ? double.infinity : null,
+                      padding: EdgeInsets.symmetric(
+                        horizontal: HermesSpace.x4,
+                        vertical: compact ? HermesSpace.x2 : 11,
                       ),
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: editing
-                        ? InlineMessageEditor(
-                            initialText: editingText ?? parsed.text.trim(),
-                            draftText: editingDraft,
-                            saving: editSaving,
-                            attachments: parsed.attachments.isEmpty
-                                ? null
-                                : _buildAttachmentCards(
-                                    context,
-                                    parsed.attachments,
-                                  ),
-                            onCancel: onCancelEdit!,
-                            onSave: onSaveEdit!,
-                          )
-                        : Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (metaLines.isNotEmpty)
-                                _MetaBlock(lines: metaLines, onDark: true),
-                              if (parsed.attachments.isNotEmpty)
-                                Padding(
-                                  padding: EdgeInsets.only(
-                                    bottom: parsed.text.isNotEmpty
-                                        ? HermesSpace.x2
-                                        : 0,
-                                  ),
-                                  child: _buildAttachmentCards(
-                                    context,
-                                    parsed.attachments,
-                                  ),
-                                ),
-                              if (parsed.text.isNotEmpty)
-                                // `@url:`/`@file:` references read as chips, not
-                                // as raw directives with a backtick fence.
-                                UserMessageText(
-                                  data: parsed.text,
-                                  onTapLink: (href) =>
-                                      openChatMarkdownLink(context, href),
-                                  styleSheet: _userSheet(theme, colors),
-                                ),
-                              if (supplements.isNotEmpty) ...[
-                                const SizedBox(height: 11),
-                                Divider(
-                                  height: 1,
-                                  color: colors.divider.withValues(alpha: 0.45),
-                                ),
-                                const SizedBox(height: 9),
-                                Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      HIcons.add_comment_outlined,
-                                      size: 14,
-                                      color: colors.accent,
+                      // Burbuja estilo Claude: panel suave uniforme, redondeado, SIN
+                      // borde. El mensaje del agente va en texto plano; el del usuario
+                      // en esta burbuja sutil.
+                      decoration: BoxDecoration(
+                        // The user.s own bubble is the same neutral a step stronger, so it
+                        // never reads as one of the agent.s and never takes a hue.
+                        color: Color.alphaBlend(
+                          colors.textPrimary.withValues(alpha: 0.07),
+                          HermesGlassLook.bubbleFill(
+                            context,
+                            colors.surfaceVariant,
+                          ),
+                        ),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: editing
+                          ? InlineMessageEditor(
+                              initialText: editingText ?? parsed.text.trim(),
+                              draftText: editingDraft,
+                              saving: editSaving,
+                              attachments: parsed.attachments.isEmpty
+                                  ? null
+                                  : _buildAttachmentCards(
+                                      context,
+                                      parsed.attachments,
                                     ),
-                                    const SizedBox(width: 6),
-                                    Flexible(
-                                      child: Text(
-                                        Strings.of(context).mpnSteerAdded(
-                                          AgentNameScope.of(context),
-                                        ),
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w700,
-                                          color: colors.textSecondary,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 7),
-                                for (
-                                  var index = 0;
-                                  index < supplements.length;
-                                  index++
-                                )
+                              onCancel: onCancelEdit!,
+                              onSave: onSaveEdit!,
+                            )
+                          : Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (metaLines.isNotEmpty)
+                                  _MetaBlock(lines: metaLines, onDark: true),
+                                if (parsed.attachments.isNotEmpty)
                                   Padding(
                                     padding: EdgeInsets.only(
-                                      bottom: index == supplements.length - 1
-                                          ? 0
-                                          : 7,
+                                      bottom: parsed.text.isNotEmpty
+                                          ? HermesSpace.x2
+                                          : 0,
                                     ),
-                                    child: Row(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Container(
-                                          width: 2,
-                                          height: 18,
-                                          margin: const EdgeInsets.only(
-                                            top: 2,
-                                            right: HermesSpace.x2,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: colors.accent.withValues(
-                                              alpha: 0.55,
-                                            ),
-                                            borderRadius: BorderRadius.circular(
-                                              2,
-                                            ),
-                                          ),
-                                        ),
-                                        Expanded(
-                                          child: Text(
-                                            supplements[index],
-                                            style: TextStyle(
-                                              fontSize: HermesType.valueSize,
-                                              height: 1.35,
-                                              color: colors.textPrimary,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
+                                    child: _buildAttachmentCards(
+                                      context,
+                                      parsed.attachments,
                                     ),
                                   ),
+                                if (parsed.text.isNotEmpty)
+                                  // `@url:`/`@file:` references read as chips, not
+                                  // as raw directives with a backtick fence.
+                                  UserMessageText(
+                                    data: parsed.text,
+                                    onTapLink: (href) =>
+                                        openChatMarkdownLink(context, href),
+                                    styleSheet: _userSheet(theme, colors),
+                                  ),
+                                if (supplements.isNotEmpty) ...[
+                                  const SizedBox(height: 11),
+                                  Divider(
+                                    height: 1,
+                                    color: colors.divider.withValues(
+                                      alpha: 0.45,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 9),
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        HIcons.add_comment_outlined,
+                                        size: 14,
+                                        color: colors.accent,
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Flexible(
+                                        child: Text(
+                                          Strings.of(context).mpnSteerAdded(
+                                            AgentNameScope.of(context),
+                                          ),
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w700,
+                                            color: colors.textSecondary,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 7),
+                                  for (
+                                    var index = 0;
+                                    index < supplements.length;
+                                    index++
+                                  )
+                                    Padding(
+                                      padding: EdgeInsets.only(
+                                        bottom: index == supplements.length - 1
+                                            ? 0
+                                            : 7,
+                                      ),
+                                      child: Row(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Container(
+                                            width: 2,
+                                            height: 18,
+                                            margin: const EdgeInsets.only(
+                                              top: 2,
+                                              right: HermesSpace.x2,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: colors.accent.withValues(
+                                                alpha: 0.55,
+                                              ),
+                                              // A capsule: the 2 dp bar's
+                                              // ends fully round.
+                                              borderRadius:
+                                                  BorderRadius.circular(
+                                                    HermesRadius.tag,
+                                                  ),
+                                            ),
+                                          ),
+                                          Expanded(
+                                            child: Text(
+                                              supplements[index],
+                                              style: TextStyle(
+                                                fontSize: HermesType.valueSize,
+                                                height: 1.35,
+                                                color: colors.textPrimary,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                ],
                               ],
-                            ],
-                          ),
+                            ),
+                    ),
                   ),
                 ),
-              ),
               ),
             ),
             if (editing && editingLaterTurns > 0)
@@ -27122,25 +28575,96 @@ List<ChatTraceEvent> _assistantActivityEvents(
 
 typedef ToolOutputLookup = ToolOutputRecord? Function(String toolId);
 
-/// Only a settled step of a tool that can leave a diff/terminal output asks
-/// the lookup, so ordinary traces never touch the durable index.
+/// Only a settled step of a tool that can leave a diff, terminal output or
+/// web search results asks the lookup, so ordinary traces never touch the
+/// durable index.
 ToolOutputRecord? _settledToolOutput(
   Map<String, dynamic> step,
   String label,
   ToolOutputLookup? lookup,
 ) {
   if (lookup == null || step['status'] == 'running') return null;
-  if (!isFileEditToolName(label) && !terminalOutputToolNames.contains(label)) {
+  if (!isFileEditToolName(label) &&
+      !terminalOutputToolNames.contains(label) &&
+      !isWebSearchToolName(label)) {
     return null;
   }
   final id = step['id'];
   return id is String && id.isNotEmpty ? lookup(id) : null;
 }
 
+/// Web search hits returned by this assistant turn's settled `web_search`
+/// steps (live ledger or durable transcript via `_toolOutputFor`), with a
+/// fallback to coalesced tool rows on [metadata] when present.
+List<WebSearchResult> _turnWebSearchResults(
+  List<ChatTraceEvent> activityEvents,
+  Map<String, dynamic> metadata,
+) {
+  final hits = <WebSearchResult>[];
+  final seenUrls = <String>{};
+  final coveredIds = <String>{};
+  void absorb(ToolOutputRecord? record) {
+    if (record == null || !record.hasSearchResults) return;
+    coveredIds.add(record.toolId);
+    for (final hit in record.searchResults) {
+      if (seenUrls.add(hit.url)) hits.add(hit);
+    }
+  }
+
+  for (final event in activityEvents) {
+    absorb(event.output);
+  }
+  final rawResults = metadata[assistantToolResultEvidenceKey];
+  if (rawResults is List) {
+    for (final raw in rawResults) {
+      if (raw is! Map) continue;
+      final row = Map<String, dynamic>.from(raw);
+      final id = row['tool_call_id']?.toString().trim();
+      if (id != null && coveredIds.contains(id)) continue;
+      final name = (row['tool_name'] ?? row['name'])?.toString().trim() ?? '';
+      if (!isWebSearchToolName(name)) continue;
+      absorb(ToolOutputRecord.fromToolRow(row));
+    }
+  }
+  return hits;
+}
+
 Duration? _assistantActivityDuration(Map<String, dynamic> metadata) {
   final raw = metadata['_activity_duration_seconds'];
   if (raw is! num || !raw.isFinite || raw <= 0 || raw >= 86400) return null;
   return Duration(milliseconds: (raw * 1000).round());
+}
+
+/// Says whether the chat's pane is on screen: a workspace panel taking the
+/// screen keeps the chat mounted out of sight with its tickers off
+/// (`ChatWorkspaceHost`, «Solo trabajo»). Told after the frame, once per
+/// change.
+class _ChatPaneShown extends StatefulWidget {
+  const _ChatPaneShown({required this.onChanged, required this.child});
+
+  final ValueChanged<bool> onChanged;
+  final Widget child;
+
+  @override
+  State<_ChatPaneShown> createState() => _ChatPaneShownState();
+}
+
+class _ChatPaneShownState extends State<_ChatPaneShown> {
+  bool? _told;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final shown = TickerMode.valuesOf(context).enabled;
+    if (shown == _told) return;
+    _told = shown;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _told == shown) widget.onChanged(shown);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 /// Bot Chat identity for descendants (assistant message headers): the bot
@@ -27374,6 +28898,7 @@ class _AssistantMessage extends StatelessWidget {
   final Map<String, dynamic> metadata;
   final Map<String, _LinkPreviewData?> linkCache;
   final Future<void> Function(String url) fetchLinkPreview;
+  final ChatNewsPreviewResolver? newsPreviewResolver;
   final String? Function(String text) firstUrl;
   final VoidCallback? onSpeak;
   final ValueListenable<ReadAloudSnapshot>? readAloud;
@@ -27411,6 +28936,7 @@ class _AssistantMessage extends StatelessWidget {
     required this.linkCache,
     required this.fetchLinkPreview,
     required this.firstUrl,
+    this.newsPreviewResolver,
     this.verbose = false,
     this.metadata = const {},
     this.onSpeak,
@@ -27516,6 +29042,10 @@ class _AssistantMessage extends StatelessWidget {
           ? split.answer
           : null,
     );
+    // The steps this chat shows (its tool calls may be hidden); the turn's
+    // state, its changed files and its memory note still read every step.
+    final display = ChatDisplayScope.of(context);
+    final traceEvents = visibleTraceEvents(activityEvents, display);
     final activityActive =
         activityEvents.isNotEmpty &&
         (isStreaming || metadata['_pipeline'] == true);
@@ -27545,7 +29075,7 @@ class _AssistantMessage extends StatelessWidget {
     final turnInFlight = turnLive && headerAnimated && !stopped;
     final showTrace =
         showHeader &&
-        (activityEvents.isNotEmpty ||
+        (traceEvents.isNotEmpty ||
             stopped ||
             turnInFlight ||
             _assistantActivityDuration(metadata) != null ||
@@ -27556,28 +29086,11 @@ class _AssistantMessage extends StatelessWidget {
         !turnInFlight &&
         !stopped &&
         metadata['_approval_choice'] == null &&
-        (activityEvents.isNotEmpty ||
+        (traceEvents.isNotEmpty ||
             _assistantActivityDuration(metadata) != null);
     final structuredImages = _structuredGeneratedImages(metadata);
     final structuredVideos = _structuredGeneratedVideos(metadata);
-    final textualGeneratedBasenames = <String, int>{};
     final textualGeneratedVideoSources = <String, int>{};
-    if (structuredImages.isNotEmpty) {
-      for (final segment in GeneratedImageService.segments(
-        split.answer,
-      ).whereType<ImageSegment>()) {
-        final key = segment.source;
-        textualGeneratedBasenames[key] =
-            (textualGeneratedBasenames[key] ?? 0) + 1;
-        if (structuredImages.any(
-          (ref) =>
-              !ref.source.contains('/') && ref.basename == segment.basename,
-        )) {
-          textualGeneratedBasenames[segment.basename] =
-              (textualGeneratedBasenames[segment.basename] ?? 0) + 1;
-        }
-      }
-    }
     if (structuredVideos.isNotEmpty) {
       for (final segment in GeneratedMediaService.parseSegments(
         split.answer,
@@ -27588,20 +29101,13 @@ class _AssistantMessage extends StatelessWidget {
       }
     }
     final structuredFooterImages = showFooter
-        ? structuredImages
-              .where((ref) {
-                final basename = ref.basename;
-                if (ref.kind != GeneratedImageSourceKind.serverCache ||
-                    basename == null) {
-                  return true;
-                }
-                final key = ref.source.contains('/') ? ref.source : basename;
-                final remaining = textualGeneratedBasenames[key] ?? 0;
-                if (remaining <= 0) return true;
-                textualGeneratedBasenames[key] = remaining - 1;
-                return false;
-              })
-              .toList(growable: false)
+        ? filterStructuredFooterImages<_StructuredGeneratedImage>(
+            structuredImages: structuredImages,
+            answer: split.answer,
+            kindOf: (ref) => ref.kind,
+            sourceOf: (ref) => ref.source,
+            basenameOf: (ref) => ref.basename,
+          )
         : const <_StructuredGeneratedImage>[];
     final structuredFooterVideos = showFooter
         ? structuredVideos
@@ -27622,6 +29128,9 @@ class _AssistantMessage extends StatelessWidget {
             ? projectAssistantSuggestions(split.answer)
             : AssistantSuggestionsProjection(body: split.answer));
     final answer = suggestionProjection.body;
+    final searchResults = !isStreaming
+        ? _turnWebSearchResults(activityEvents, metadata)
+        : const <WebSearchResult>[];
 
     // Un bloque de Markdown de la respuesta, con la presentación de siempre.
     // El [data] ya viene normalizado por [buildAssistantAnswerBlocks].
@@ -27633,6 +29142,8 @@ class _AssistantMessage extends StatelessWidget {
         // The numbers in the text point at the sources of the whole reply,
         // which are drawn as rows and not as Markdown of this block.
         sourcesFrom: answer,
+        searchResults: searchResults,
+        newsPreviewResolver: newsPreviewResolver,
       );
       return block(data);
     }
@@ -27760,6 +29271,7 @@ class _AssistantMessage extends StatelessWidget {
                   generatedMediaOrdinal++,
                 ),
                 reference: reference,
+                settling: isStreaming,
               );
             case _ProjectedAssistantGap():
               yield const SizedBox(height: 4);
@@ -27781,6 +29293,7 @@ class _AssistantMessage extends StatelessWidget {
             yield _GeneratedMediaSlot(
               key: _generatedMediaWidgetKey(reference, renderSlice.index),
               reference: reference,
+              settling: isStreaming,
             );
           case _AssistantImageRunChunk(:final items):
             var ordinal = 0;
@@ -27793,6 +29306,7 @@ class _AssistantMessage extends StatelessWidget {
                   yield _GeneratedMediaSlot(
                     key: _generatedMediaWidgetKey(reference, ordinal++),
                     reference: reference,
+                    settling: isStreaming,
                   );
                 default:
                   break;
@@ -27827,6 +29341,7 @@ class _AssistantMessage extends StatelessWidget {
               generatedMediaOrdinal++,
             ),
             reference: mediaSegment.reference,
+            settling: isStreaming,
           );
           continue;
         }
@@ -27915,13 +29430,15 @@ class _AssistantMessage extends StatelessWidget {
         bottom: showFooter ? (compact ? 1 : 3) : 0,
       ),
       time: showFooter ? timestamp : null,
+      reserveTime:
+          showFooter && timestamp == null && _awaitsStoredMessageTime(metadata),
       header: branchable(
         !showHeader
             ? null
             : showTrace && !settledTrace
             ? ThinkingTraceCard(
                 key: const ValueKey('assistant-activity-trace'),
-                events: activityEvents,
+                events: traceEvents,
                 active: turnInFlight,
                 liveInPill: false,
                 // The transcript owns ordinary work; the footer only
@@ -27942,40 +29459,40 @@ class _AssistantMessage extends StatelessWidget {
                     end: turnInFlight ? 12 : 0,
                   ),
                   child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _AssistantNameHeader(
-                      name: agentName,
-                      subtitle: summary,
-                      inline: !turnInFlight,
-                    ),
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _AssistantNameHeader(
+                        name: agentName,
+                        subtitle: summary,
+                        inline: !turnInFlight,
+                      ),
 
-                    if (!turnInFlight &&
-                        const {
-                          'once',
-                          'session',
-                          'always',
-                          'deny',
-                        }.contains(metadata['_approval_choice']))
-                      Padding(
-                        padding: const EdgeInsets.symmetric(
-                          vertical: HermesSpace.x1,
-                        ),
-                        child: Text(
-                          metadata['_approval_choice'] == 'deny'
-                              ? Strings.of(context).adkDenied
-                              : Strings.of(context).adkAllowed,
-                          key: const ValueKey('approval-settled-step'),
-                          style: HermesType.support.copyWith(
-                            color: Theme.of(context).hermes.textSecondary,
+                      if (!turnInFlight &&
+                          const {
+                            'once',
+                            'session',
+                            'always',
+                            'deny',
+                          }.contains(metadata['_approval_choice']))
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            vertical: HermesSpace.x1,
+                          ),
+                          child: Text(
+                            metadata['_approval_choice'] == 'deny'
+                                ? Strings.of(context).adkDenied
+                                : Strings.of(context).adkAllowed,
+                            key: const ValueKey('approval-settled-step'),
+                            style: HermesType.support.copyWith(
+                              color: Theme.of(context).hermes.textSecondary,
+                            ),
                           ),
                         ),
-                      ),
-                    // Only while it runs: a settled turn's steps keep the
-                    // reply's edge.
-                    turnInFlight ? _FaceIndent(child: details) : details,
-                  ],
-                ),
+                      // Only while it runs: a settled turn's steps keep the
+                      // reply's edge.
+                      turnInFlight ? _FaceIndent(child: details) : details,
+                    ],
+                  ),
                 ),
               )
             : _AssistantNameHeader(name: agentName),
@@ -28017,38 +29534,41 @@ class _AssistantMessage extends StatelessWidget {
             ],
           ),
         if (changedFiles.isNotEmpty) TurnChangesChip(files: changedFiles),
-        if (showFooter)
+        if (showFooter && display.showMemoryUpdates)
           TurnMemoryPill(events: activityEvents, active: turnInFlight),
         // Q9 (the owner): the answer's actions (listen, copy, regenerate) at its
         // foot once it is done, in the muted ink; none while it streams.
         // Once per answer: a long one is cut in slices, only the last has
         // the foot.
         if (!isStreaming && showFooter)
-          if (settledTrace && activityEvents.isNotEmpty)
+          if (settledTrace && traceEvents.isNotEmpty)
             ThinkingTraceCard(
-                key: const ValueKey('assistant-activity-trace-foot'),
-                events: activityEvents,
-                active: turnInFlight,
-                liveInPill: false,
-                // The transcript owns ordinary work; the footer only
-                // complements it with agents, background work or queued input.
-                stepCards: true,
-                headline: Strings.of(context).chatActivityThinking,
-                activeMood: headerMood,
-                waitingForUser: activityActive && waitingForUser,
-                stopped: stopped,
-                duration: _assistantActivityDuration(metadata),
-                delegatedCount:
-                    metadata[TurnActivityMemory.delegatedCountKey] as int? ?? 0,
-                rowAttachments: connectionCard == null
-                    ? const {}
-                    : {connectionCard!.toolCallId: connectionCard!.card},
-                headerBuilder: (context, summary, details) =>
-                    TurnActivityFooter(
-                      summary: summary,
-                      details: details,
-                      actions: headerActions(),
-                    ),
+              key: const ValueKey('assistant-activity-trace-foot'),
+              events: traceEvents,
+              active: turnInFlight,
+              liveInPill: false,
+              // The transcript owns ordinary work; the footer only
+              // complements it with agents, background work or queued input.
+              stepCards: true,
+              headline: Strings.of(context).chatActivityThinking,
+              activeMood: headerMood,
+              waitingForUser: activityActive && waitingForUser,
+              stopped: stopped,
+              duration: _assistantActivityDuration(metadata),
+              delegatedCount:
+                  metadata[TurnActivityMemory.delegatedCountKey] as int? ?? 0,
+              subagents: [
+                ...?(metadata[TurnActivityMemory.subagentsKey] as List?)
+                    ?.whereType<SubagentActivity>(),
+              ],
+              rowAttachments: connectionCard == null
+                  ? const {}
+                  : {connectionCard!.toolCallId: connectionCard!.card},
+              headerBuilder: (context, summary, details) => TurnActivityFooter(
+                summary: summary,
+                details: details,
+                actions: headerActions(),
+              ),
             )
           else
             Row(
@@ -28295,10 +29815,17 @@ class _GeneratedImageSlotState extends State<_GeneratedImageSlot> {
 
   @override
   Widget build(BuildContext context) {
+    final scope = context
+        .findAncestorStateOfType<_ChatScreenState>()
+        ?.generatedImageScope;
     return GeneratedImageCard(
       status: _status,
       file: _file,
       onRetry: _status == GeneratedImageStatus.error ? _start : null,
+      // E6: once seen, a remount keeps the picture's box while it fetches.
+      dimensionsKey: scope == null
+          ? null
+          : 'generated-image\u0000$scope\u0000${widget.reference.source}',
     );
   }
 }
@@ -28334,7 +29861,14 @@ String generatedMediaDownloadErrorLabel(Strings strings, Object error) {
 /// kept in app-private storage.
 class _GeneratedMediaSlot extends StatefulWidget {
   final GeneratedMediaReference reference;
-  const _GeneratedMediaSlot({super.key, required this.reference});
+  const _GeneratedMediaSlot({
+    super.key,
+    required this.reference,
+    this.settling = false,
+  });
+
+  /// The reply is still streaming ([GeneratedMediaAttachmentCard.settling]).
+  final bool settling;
 
   @override
   State<_GeneratedMediaSlot> createState() => _GeneratedMediaSlotState();
@@ -28430,11 +29964,21 @@ class _GeneratedMediaSlotState extends State<_GeneratedMediaSlot> {
   Widget build(BuildContext context) {
     final state = context.findAncestorStateOfType<_ChatScreenState>();
     if (state == null) return const SizedBox.shrink();
+    final session = state.widget.session.id;
+    final scope = state.generatedMediaCacheScope;
     return GeneratedMediaAttachmentCard(
+      key: ValueKey((scope, session)),
+      capturePreviewSubmit: () =>
+          state.mounted &&
+              state.widget.session.id == session &&
+              state.generatedMediaCacheScope == scope
+          ? state._capturePreviewSubmit()
+          : null,
       reference: widget.reference,
       // The lazy transcript disposes rows that scroll far away; this lets a
       // returning card (e.g. an HTML preview) come back ready, not reload.
       readyMemoKey: state.generatedMediaCacheScope,
+      settling: widget.settling,
       autoLoad:
           widget.reference.sourceKind == GeneratedMediaSourceKind.serverPath,
       load: (onProgress, isCancelled) => state.downloadGeneratedMedia(
@@ -28499,11 +30043,29 @@ String? _formatMessageTimestamp(Map<String, dynamic> metadata) =>
       metadata['created_at'] ?? metadata['timestamp'] ?? metadata['createdAt'],
     );
 
+/// A reply this chat produced itself (`_pipeline` set by the live pipeline,
+/// false once it holds text) has no stored time: the durable copy brings it
+/// with the next history read. Its footer height is reserved from its first
+/// text, while it streams, so neither the end of the turn nor that read
+/// grows the bubble under the reader (QA 14041: +19 dp per reply, -38 dp on
+/// the text read; reserving only once sealed moved 19 dp to the turn's end).
+/// Desktop likewise stamps a live reply with its local time. Rows from the
+/// server and stopped/cancelled ones reserve nothing.
+bool _awaitsStoredMessageTime(Map<String, dynamic> metadata) =>
+    metadata['_pipeline'] == false &&
+    metadata['_cancelled'] != true &&
+    metadata['_stopped'] != true;
+
 class _LinkPreviewData {
   final String title;
   final String domain;
+  final String? imageUrl;
 
-  _LinkPreviewData({required this.title, required this.domain});
+  _LinkPreviewData({
+    required this.title,
+    required this.domain,
+    this.imageUrl,
+  });
 }
 
 class _LinkPreviewCard extends StatelessWidget {
@@ -29003,11 +30565,11 @@ class _QueuedRow extends StatelessWidget {
 ///
 /// The floating activity pill (`ActivityPillHost`, the one pill for everything
 /// live) collapses to `SizedBox.shrink` when there is nothing to report, so a
-/// plain `Padding` would keep its breathing room reserved forever and leave the
-/// scroll-to-bottom arrow stranded [gap] pixels above its resting offset.
+/// plain `Padding` would keep its breathing room reserved forever and leave
+/// what rides above it stranded [gap] pixels above its resting offset.
 /// Resolving it during layout (instead of measuring in one frame and
-/// repositioning in the next) means the arrow never jumps and never spends a
-/// frame sitting under a pill.
+/// repositioning in the next) means nothing above it jumps or spends a frame
+/// sitting under a pill.
 class _BottomGapWhenVisible extends SingleChildRenderObjectWidget {
   const _BottomGapWhenVisible({
     required this.gap,
@@ -29085,7 +30647,8 @@ class _RenderBottomGapWhenVisible extends RenderShiftedBox {
     return result.addWithPaintOffset(
       offset: (child.parentData! as BoxParentData).offset,
       position: position,
-      hitTest: (result, transformed) => child.hitTest(result, position: transformed),
+      hitTest: (result, transformed) =>
+          child.hitTest(result, position: transformed),
     );
   }
 
@@ -29106,124 +30669,16 @@ class _RenderBottomGapWhenVisible extends RenderShiftedBox {
   }
 }
 
-class _ScrollToBottomButton extends StatelessWidget {
-  final VoidCallback onTap;
-  final ValueListenable<int> newMessages;
-  const _ScrollToBottomButton({
-    required this.onTap,
-    required this.newMessages,
-    super.key,
-  });
-
-  @override
-  Widget build(BuildContext context) => ValueListenableBuilder<int>(
-    valueListenable: newMessages,
-    builder: (context, count, _) {
-      final strings = Strings.of(context);
-      final newLabel = count > 0 ? strings.sc1215NewMessages(count) : null;
-      return _ChatScrollButton(
-        onTap: onTap,
-        label: newLabel == null
-            ? strings.chaScrollToBottom
-            : '${strings.chaScrollToBottom}, $newLabel',
-        icon: HIcons.keyboard_arrow_down,
-        iconSize: 20,
-        badge: newLabel,
-      );
-    },
-  );
-}
-
-class _ChatScrollButton extends StatelessWidget {
-  final VoidCallback? onTap;
-  final String label;
-  final IconData icon;
-  final double iconSize;
-
-  /// Short text shown next to the circle (e.g. "3 new"); the button keeps its
-  /// 48 dp height so the transcript padding never changes with it.
-  final String? badge;
-
-  const _ChatScrollButton({
-    required this.onTap,
-    required this.label,
-    required this.icon,
-    this.iconSize = 18,
-    this.badge,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).hermes;
-    // Nombre y rol para TalkBack + target táctil de 48dp; el círculo visual se
-    // mantiene discreto para no tapar la respuesta.
-    return Tooltip(
-      message: label,
-      child: Semantics(
-        button: true,
-        enabled: onTap != null,
-        label: label,
-        child: GestureDetector(
-          onTap: onTap,
-          behavior: HitTestBehavior.opaque,
-          child: SizedBox(
-            width: badge == null ? 48 : null,
-            height: 48,
-            child: Center(
-              widthFactor: 1,
-              child: Container(
-                width: badge == null ? 32 : null,
-                height: 32,
-                padding: badge == null
-                    ? null
-                    : const EdgeInsetsDirectional.only(
-                        start: HermesSpace.x3,
-                        end: HermesSpace.x2,
-                      ),
-                // QA 9493: the floating header buttons' surface, no dark
-                // halo over the text it floats on.
-                decoration: BoxDecoration(
-                  color: colors.surfaceVariant.withValues(alpha: 0.92),
-                  shape: badge == null ? BoxShape.circle : BoxShape.rectangle,
-                  borderRadius: badge == null
-                      ? null
-                      : BorderRadius.circular(HermesRadius.row),
-                  border: Border.all(
-                    color: colors.divider.withValues(alpha: 0.6),
-                  ),
-                ),
-                child: badge == null
-                    ? Icon(icon, size: iconSize, color: colors.accent)
-                    : ExcludeSemantics(
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              badge!,
-                              maxLines: 1,
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: colors.accent,
-                              ),
-                            ),
-                            const SizedBox(width: 2),
-                            Icon(icon, size: iconSize, color: colors.accent),
-                          ],
-                        ),
-                      ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 /// Ancla visual de un mensaje del asistente. Al ser un RenderObject ligero no
 /// mueve ni reutiliza el árbol Markdown cuando cambia el último turno.
 @visibleForTesting
+/// The longest step of a scrubber seek's approach, in screens. A step is
+/// taken when a frame ends and laid out in the next one, and two steps can
+/// fall between two frames: the rows laid out per frame stay within twice
+/// this (eight screens).
+@visibleForTesting
+const double kChatScrubJumpViewports = 4;
+
 class ChatAnswerAnchor extends SingleChildRenderObjectWidget {
   final ValueChanged<RenderBox> onLayout;
   final ValueChanged<RenderBox>? onDetach;
@@ -29247,6 +30702,11 @@ class ChatAnswerAnchor extends SingleChildRenderObjectWidget {
     renderObject
       ..onLayout = onLayout
       ..onDetach = onDetach;
+    // A new transcript snapshot hands a row already laid out new message
+    // maps, and the cache drops the old ones: report the anchor again, or
+    // the turn at the top (the scrubber's current tick) stays unknown until
+    // the row happens to relayout.
+    if (renderObject.attached && renderObject.hasSize) onLayout(renderObject);
   }
 }
 
@@ -29465,9 +30925,14 @@ class _ChatTranscriptScrollPosition extends ScrollPositionWithSingleContext {
 
   @override
   bool applyContentDimensions(double minScrollExtent, double maxScrollExtent) {
+    // Room above the top edge for a held anchor (a turn's end read from the
+    // very top of the chat), in the same layout as the change it absorbs.
+    final topSlack = hasPixels
+        ? lock.topSlackFor(pixels: pixels, maxScrollExtent: maxScrollExtent)
+        : 0.0;
     final settled = super.applyContentDimensions(
       minScrollExtent,
-      maxScrollExtent,
+      maxScrollExtent + topSlack,
     );
     if (!settled || !hasViewportDimension || outOfRange) return settled;
     // An anchored reader whose correction the physics hook did not get to
@@ -29498,8 +30963,14 @@ class _ChatStreamingViewportLock {
   bool _reportedStructuralChangePending = false;
   double? _anchorVisualOffset;
   bool _anchorBottomEdge = false;
+  bool _anchorBodyEdge = false;
+  bool _anchorTopSlack = false;
   RenderBox? Function()? _anchorVisualLookup;
   bool enabled = false;
+
+  /// Room added above the transcript's top so a held anchor can stay where
+  /// it was when the list is already at its top edge (see [topSlackFor]).
+  double _topSlack = 0;
 
   // Landing hold: the row to keep and where it must stay (from the
   // viewport top).
@@ -29564,30 +31035,115 @@ class _ChatStreamingViewportLock {
   /// its foot (not its head) in place. A bubble's height changes at its head
   /// (the turn's line, the name), and the text being read sits below that:
   /// holding the head moved the reader's text by the change's height.
+  ///
+  /// [bodyEdge]: keep the top of its body (right under its header) in
+  /// place. At a turn's end the header folds above the text being read and
+  /// the actions appear below it, so neither the head nor the foot holds the
+  /// reader's text (QA 14042).
+  ///
+  /// [topSlack]: when holding the anchor would scroll past the top edge (the
+  /// rows above it shrank and nothing is left above to scroll to), the
+  /// transcript gets that much room above its top instead of clamping the
+  /// correction (see [topSlackFor]).
   bool expectAnchorVisualChange(
     RenderBox anchor,
     RenderBox? Function() lookup, {
     bool bottomEdge = false,
+    bool bodyEdge = false,
+    bool topSlack = false,
   }) {
     if (!enabled) return false;
-    final offset = _anchorEdge(anchor, bottomEdge: bottomEdge);
+    final offset = _anchorEdge(
+      anchor,
+      bottomEdge: bottomEdge,
+      bodyEdge: bodyEdge,
+    );
     if (offset == null) return false;
     _structuralChangePending = false;
     _reportedStructuralChangePending = false;
     _anchorVisualOffset = offset;
     _anchorBottomEdge = bottomEdge;
+    _anchorBodyEdge = bodyEdge;
+    _anchorTopSlack = topSlack;
     _anchorVisualLookup = lookup;
     clear();
     return true;
   }
 
-  static double? _anchorEdge(RenderBox? anchor, {required bool bottomEdge}) {
+  /// The room above the top edge the next layout needs, for a transcript
+  /// whose real maximum is now [maxScrollExtent] and that stands at
+  /// [pixels].
+  ///
+  /// A turn's end folds its activity card above the text being read. With
+  /// the list at its top edge (a new chat read from its very top) the hold
+  /// of the reply's body has no room left above to scroll to: clamped, the
+  /// text went up by the fold (-101 px on the Pixel). The hold gets that
+  /// room above the first row instead: a blank band at the very top while
+  /// the reader stays there.
+  ///
+  /// It goes once the band is off screen ([pixels] within the real
+  /// extent): dropping room the view does not show moves nothing on screen.
+  double topSlackFor({
+    required double pixels,
+    required double maxScrollExtent,
+  }) {
+    if (_topSlack > 0 && pixels <= maxScrollExtent + 0.5) _topSlack = 0;
+    if (enabled && _anchorTopSlack) {
+      final correction = _anchorVisualCorrection();
+      if (correction != null) {
+        final over = pixels + correction - maxScrollExtent;
+        if (over > 0.5 && over.isFinite) _topSlack = over;
+      }
+    }
+    return _topSlack;
+  }
+
+  static double? _anchorEdge(
+    RenderBox? anchor, {
+    required bool bottomEdge,
+    bool bodyEdge = false,
+  }) {
     final top = _visualOffsetInViewport(anchor);
+    if (top != null && bodyEdge) {
+      final body = _bodyOffsetWithin(anchor!);
+      return body == null ? null : top + body;
+    }
     if (top == null || !bottomEdge) return top;
     final height = anchor is ChatAnswerAnchorRenderBox
         ? anchor.laidOutHeight
         : null;
     return height == null ? null : top + height;
+  }
+
+  /// Distance from [anchor]'s top to the foot of its first message header
+  /// (0 without one). Offsets and the header's own laid-out height only:
+  /// no `size` read from inside the viewport's layout.
+  static double? _bodyOffsetWithin(RenderBox anchor) {
+    ChatMessageHeaderSlotRenderBox? slot;
+    void visit(RenderObject child) {
+      if (slot != null) return;
+      if (child is ChatMessageHeaderSlotRenderBox) {
+        slot = child;
+        return;
+      }
+      child.visitChildren(visit);
+    }
+
+    anchor.visitChildren(visit);
+    final header = slot;
+    if (header == null) return 0;
+    final height = header.laidOutHeight;
+    if (height == null) return null;
+    var offset = height;
+    RenderObject current = header;
+    while (!identical(current, anchor)) {
+      final parentData = current.parentData;
+      if (parentData is BoxParentData) offset += parentData.offset.dy;
+      final parent = current.parent;
+      if (parent == null) return null;
+      current = parent;
+    }
+    return offset;
   }
 
   bool consumeStructuralChange(double metricsDelta) {
@@ -29613,12 +31169,23 @@ class _ChatStreamingViewportLock {
   }
 
   double? consumeAnchorVisualCorrection() {
+    final correction = _anchorVisualCorrection();
+    if (correction == null) return null;
+    _clearAnchorVisualChange();
+    return correction;
+  }
+
+  /// The correction that puts the held anchor back, without consuming it.
+  double? _anchorVisualCorrection() {
     final previous = _anchorVisualOffset;
     final lookup = _anchorVisualLookup;
     if (previous == null || lookup == null) return null;
-    final next = _anchorEdge(lookup(), bottomEdge: _anchorBottomEdge);
+    final next = _anchorEdge(
+      lookup(),
+      bottomEdge: _anchorBottomEdge,
+      bodyEdge: _anchorBodyEdge,
+    );
     if (next == null) return null;
-    _clearAnchorVisualChange();
     final correction = previous - next;
     return correction.isFinite && correction.abs() >= 0.01 ? correction : 0;
   }
@@ -29679,6 +31246,8 @@ class _ChatStreamingViewportLock {
   void _clearAnchorVisualChange() {
     _anchorVisualOffset = null;
     _anchorBottomEdge = false;
+    _anchorBodyEdge = false;
+    _anchorTopSlack = false;
     _anchorVisualLookup = null;
   }
 
@@ -29709,17 +31278,31 @@ class _ChatStreamingViewportLock {
   void clear() => _pendingExtentDelta = 0;
 }
 
+/// The last laid-out height of one materialized live host, shared by every
+/// render box that draws it.
+///
+/// The host's row is rebuilt under other wrappers when its reply is sealed
+/// (the durable row id adds the row's key and its reactions), so a new box
+/// lays the same host out again. Kept in the box, that height was reported
+/// as the host growing from nothing (QA 14046: reported:410 with h=410 at
+/// the queued turn's end) and the text read above moved down by all of it.
+class _LiveAssistantExtent {
+  double? height;
+}
+
 class _LiveAssistantExtentReporter extends SingleChildRenderObjectWidget {
   final ValueChanged<double> onExtentDelta;
+  final _LiveAssistantExtent extent;
 
   const _LiveAssistantExtentReporter({
     required this.onExtentDelta,
+    required this.extent,
     required super.child,
   });
 
   @override
   RenderObject createRenderObject(BuildContext context) {
-    return _LiveAssistantExtentRenderBox(onExtentDelta);
+    return _LiveAssistantExtentRenderBox(onExtentDelta, extent);
   }
 
   @override
@@ -29727,27 +31310,31 @@ class _LiveAssistantExtentReporter extends SingleChildRenderObjectWidget {
     BuildContext context,
     _LiveAssistantExtentRenderBox renderObject,
   ) {
-    renderObject.onExtentDelta = onExtentDelta;
+    renderObject
+      ..onExtentDelta = onExtentDelta
+      ..extent = extent;
   }
 }
 
 class _LiveAssistantExtentRenderBox extends RenderProxyBox {
   ValueChanged<double> onExtentDelta;
-  double? _previousExtent;
+  _LiveAssistantExtent extent;
 
-  _LiveAssistantExtentRenderBox(this.onExtentDelta);
+  _LiveAssistantExtentRenderBox(this.onExtentDelta, this.extent);
 
   @override
   void performLayout() {
     super.performLayout();
-    final previous = _previousExtent;
+    final previous = extent.height;
     final next = size.height;
-    _previousExtent = next;
-    // La primera altura TAMBIÉN es un delta: un turno que materializa su host
-    // vivo con el lector arriba (seguimiento congelado o turno en segundo
-    // plano) crece el extent desde cero y sin ese reporte el texto leído
-    // derivaría. Con el lock inactivo el delta se descarta en el propio
-    // ajuste del viewport, así que el seguimiento normal no nota el cambio.
+    extent.height = next;
+    // La primera altura del host TAMBIÉN es un delta: un turno que materializa
+    // su host vivo con el lector arriba (seguimiento congelado o turno en
+    // segundo plano) crece el extent desde cero y sin ese reporte el texto
+    // leído derivaría. Es la primera del host, no la de cada caja: una caja
+    // nueva para el mismo host solo informa lo que cambió. Con el lock
+    // inactivo el delta se descarta en el propio ajuste del viewport, así
+    // que el seguimiento normal no nota el cambio.
     onExtentDelta(next - (previous ?? 0));
   }
 }
@@ -29781,11 +31368,7 @@ class _SurfaceTurnInitialExtentReporter extends SingleChildRenderObjectWidget {
 /// fh1215: reports its child's height after every layout, without
 /// rebuilding anything.
 class _ExtentReporter extends SingleChildRenderObjectWidget {
-  const _ExtentReporter({
-    required this.onExtent,
-    required super.child,
-    super.key,
-  });
+  const _ExtentReporter({required this.onExtent, required super.child});
 
   final ValueChanged<double> onExtent;
 
@@ -30110,10 +31693,9 @@ class ChatRefreshStatusOverlay extends StatelessWidget {
                 label: errorMessage,
                 // Misma superficie neutra que el resto de avisos: el error
                 // lo lleva el glifo, no un relleno rojo con texto blanco.
+                // Sin sombra de elevación (L3b): la recorta su borde.
                 child: Material(
                   color: colors.surface,
-                  elevation: 10,
-                  shadowColor: Colors.black.withValues(alpha: 0.45),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(14),
                     side: BorderSide(
@@ -30192,5 +31774,50 @@ class _ChatAgentPresence implements AgentChatPresence {
     // T2-B (mock 138 v2): «Ver <host>» under the header; one tap opens the
     // window over the chat. Never a screen that covers it.
     if (_state.mounted) _state._browserPip.offer(url, label);
+  }
+}
+
+/// Asks for the text of a new subgoal; owns its field's controller.
+class _SubgoalDialog extends StatefulWidget {
+  const _SubgoalDialog();
+
+  @override
+  State<_SubgoalDialog> createState() => _SubgoalDialogState();
+}
+
+class _SubgoalDialogState extends State<_SubgoalDialog> {
+  final TextEditingController _field = TextEditingController();
+
+  @override
+  void dispose() {
+    _field.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Strings.of(context);
+    return AlertDialog(
+      title: Text(s.chaGoalSubgoalAdd),
+      content: TextField(
+        key: const ValueKey('goal-subgoal-field'),
+        controller: _field,
+        autofocus: true,
+        maxLength: 500,
+        decoration: InputDecoration(hintText: s.chaGoalSubgoalHint),
+        onSubmitted: (value) => Navigator.of(context).pop(value),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(MaterialLocalizations.of(context).cancelButtonLabel),
+        ),
+        TextButton(
+          key: const ValueKey('goal-subgoal-add-confirm'),
+          onPressed: () => Navigator.of(context).pop(_field.text),
+          child: Text(s.chaGoalSubgoalAdd),
+        ),
+      ],
+    );
   }
 }

@@ -1,0 +1,29 @@
+{
+  "method": "session.resume",
+  "request": {
+    "jsonrpc": "2.0",
+    "id": 97,
+    "method": "session.resume",
+    "params": {
+      "session": "cas_C0deAAAAAAAAAAAAAAAAAA",
+      "after_seq": 40
+    }
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 97,
+    "result": {
+      "session": {
+        "id": "cas_C0deAAAAAAAAAAAAAAAAAA",
+        "agent": "claude",
+        "state": "running"
+      },
+      "events": [],
+      "more": false,
+      "open_approvals": [],
+      "running": true,
+      "subscription": "sub_k2P9xQ0aB7vT1mZ4"
+    }
+  },
+  "notes": "§3 + §10.19 (feature `subscriptions`): `subscription` names this follow of the session on this socket (session.create has it too). Send it back in session.detach. `session` abbreviated here (the full Session of §3)."
+}

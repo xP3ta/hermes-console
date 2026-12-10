@@ -3,12 +3,12 @@ import 'package:flutter/rendering.dart' show BackdropFilterLayer;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/design/glass_strip.dart';
 import 'package:hermes_android/core/design/liquid_glass.dart';
-import 'package:hermes_android/core/design/tokens.dart';
 import 'package:hermes_android/core/models/dock_config.dart';
 import 'package:hermes_android/core/services/dock_preferences_store.dart';
 import 'package:hermes_android/core/shell/gesture_dock.dart';
 import 'package:hermes_android/core/shell/gesture_dock_state.dart';
 import 'package:hermes_android/core/theme/app_theme.dart';
+import 'package:hermes_android/core/theme/theme_contrast.dart';
 import 'package:hermes_android/core/widgets/dock_style.dart';
 import 'package:hermes_android/core/widgets/frosted_backdrop.dart';
 import 'package:hermes_android/l10n/app_localizations.dart';
@@ -56,11 +56,12 @@ void main() {
     FrostedBackdropPolicy.blurAllowed.value = true;
     FrostedBackdropPolicy.effectCeiling.value = HermesGlassTier.liquid;
   });
+  // solido-1459: the dock no longer wears the smoked tone over a filter. It
+  // is solid on every phone: its tint laid on the page, opaque, with its
+  // border; the policy veto changes nothing, and the controls never move.
   for (final theme in ['classic-dark', 'console-light']) {
-    testWidgets('$theme: tone shares one filter, respects the chosen floor and '
-        'drops it immediately on policy veto without moving controls', (
-      tester,
-    ) async {
+    testWidgets('$theme: solid dock, no tone and no filter, the same before '
+        'and after a policy veto, without moving controls', (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(390, 844);
       addTearDown(tester.view.reset);
@@ -70,29 +71,32 @@ void main() {
       final fill = find.byKey(const ValueKey('gesture-dock-glass'));
       final rect = tester.getRect(fill);
       HermesGlass? glass() => HermesGlassStrip.of(tester.element(fill));
-      expect(glass()?.tone, isNotNull);
-      expect(tester.layers.whereType<BackdropFilterLayer>().length, 1);
+      Color color() =>
+          (tester.widget<DecoratedBox>(fill).decoration as BoxDecoration)
+              .color!;
+      expect(glass(), isNull);
+      expect(tester.layers.whereType<BackdropFilterLayer>(), isEmpty);
       final colors = AppTheme.fromId(theme).hermes;
+      final visual = resolveDockVisual(colors, const DockStyle());
+      final solid = Color.alphaBlend(visual.background, colors.background);
+      expect(color(), solid);
+      expect(color().a, 1);
       expect(
-        glass()!.tone!.worstRatio(colors.textPrimary, HermesChrome.of(colors)),
+        ThemeContrast.ratio(colors.textPrimary, solid),
         greaterThanOrEqualTo(4.5),
       );
-      final visual = resolveDockVisual(colors, const DockStyle());
-      expect(glass()!.veil.a, greaterThanOrEqualTo(visual.background.a));
       FrostedBackdropPolicy.blurAllowed.value = false;
       await tester.pump();
       expect(tester.layers.whereType<BackdropFilterLayer>(), isEmpty);
       expect(tester.getRect(fill), rect);
-      expect(
-        (tester.widget<DecoratedBox>(fill).decoration as BoxDecoration)
-            .color!
-            .a,
-        1,
-      );
+      expect(glass(), isNull);
+      expect(color(), solid);
       FrostedBackdropPolicy.blurAllowed.value = true;
       await tester.pumpAndSettle();
-      expect(glass()?.tone, isNotNull);
+      expect(glass(), isNull);
+      expect(tester.layers.whereType<BackdropFilterLayer>(), isEmpty);
       expect(tester.getRect(fill), rect);
+      expect(color(), solid);
       await DockPreferencesController.instance.updateGeneral(
         (p) => p.copyWith(style: p.style.copyWith(transparency: 0)),
         persist: false,
@@ -100,12 +104,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.layers.whereType<BackdropFilterLayer>(), isEmpty);
       expect(tester.getRect(fill), rect);
-      expect(
-        (tester.widget<DecoratedBox>(fill).decoration as BoxDecoration)
-            .color!
-            .a,
-        1,
+      final clear = resolveDockVisual(
+        colors,
+        const DockStyle().copyWith(transparency: 0),
       );
+      expect(color().a, 1);
+      expect(color(), Color.alphaBlend(clear.background, colors.background));
       expect(HermesLiquidShader.loadAttempts, shaderLoads);
       expect(tester.takeException(), isNull);
     });

@@ -596,20 +596,24 @@ void main() {
     semantics.dispose();
   });
 
-  testWidgets('rule 2: the status pill is the one blur at the foot; the step '
-      'keeps the veil', (tester) async {
+  // solido-1459 (the owner: solid surfaces like the official app): no blur at
+  // the foot at all; both pills are solid FrostedBackdrops.
+  testWidgets('rule 2 (solido-1459): no blur at the foot; the status and the '
+      'step pills are solid', (tester) async {
     await tester.pumpWidget(_host(_tool()));
     await tester.pump();
     await tester.pump();
-    expect(tester.layers.whereType<BackdropFilterLayer>(), hasLength(1));
-    BackdropFilter filterOf(String key) => tester.widget<BackdropFilter>(
-      find.descendant(
-        of: find.byKey(ValueKey(key)),
-        matching: find.byType(BackdropFilter),
-      ),
-    );
-    expect(filterOf('live-turn-status-pill').enabled, isTrue);
-    expect(filterOf('live-turn-step-pill').enabled, isFalse);
+    expect(tester.layers.whereType<BackdropFilterLayer>(), isEmpty);
+    for (final key in const ['live-turn-status-pill', 'live-turn-step-pill']) {
+      expect(find.byKey(ValueKey(key)), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(ValueKey(key)),
+          matching: find.byType(BackdropFilter),
+        ),
+        findsNothing,
+      );
+    }
   });
 
   testWidgets('reduced motion: no blur; and the mark is still at any '

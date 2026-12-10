@@ -1,0 +1,46 @@
+{
+  "tool": "work_stop",
+  "toolset": "console-work",
+  "schema": {
+    "name": "work_stop",
+    "description": "Call this to stop the agents of a work thread you created. It does not undo anything.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "work"
+      ],
+      "properties": {
+        "work": {
+          "type": "string",
+          "pattern": "^wrk_[A-Za-z0-9_-]{22}$"
+        }
+      }
+    }
+  },
+  "call": {
+    "work": "wrk_Lg1nF1xAAAAAAAAAAAAAAA"
+  },
+  "result": {
+    "ok": true,
+    "state": "stopped"
+  },
+  "refused": [
+    {
+      "call": {
+        "work": "wrk_N0tM1neAAAAAAAAAAAAAAA"
+      },
+      "result": {
+        "ok": false,
+        "error": "not found",
+        "reason": "not_found"
+      }
+    }
+  ],
+  "fallback": {
+    "ok": false,
+    "error": "Console Agents is not reachable from here",
+    "reason": "unavailable"
+  },
+  "notes": "fallback = answer when the tool cannot reach the plugin (§10.12). A refused 'once' in work_send shows the text is only text for the agent; the approval stays open."
+}

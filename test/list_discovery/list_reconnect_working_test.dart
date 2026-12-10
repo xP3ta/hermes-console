@@ -135,6 +135,7 @@ void main() {
         supportedLocales: Strings.supportedLocales,
         navigatorObservers: [hermesRouteObserver],
         home: SessionListScreen(
+          clockOverride: _listNow,
           connection: _connection(),
           connManager: manager,
           clientOverride: gateway,
@@ -187,3 +188,7 @@ void main() {
     await tester.pump(const Duration(seconds: 61));
   });
 }
+
+/// L11: the list's clock at its fixtures' time. Closed chats older than a
+/// week on that clock fold into «Terminados»; these rows are recent there.
+DateTime _listNow() => DateTime.fromMillisecondsSinceEpoch(1784500600 * 1000);

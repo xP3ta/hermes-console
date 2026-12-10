@@ -11,50 +11,47 @@ import 'package:hermes_android/core/widgets/dock_style.dart';
 import 'package:hermes_android/l10n/app_localizations.dart';
 import 'package:hermes_android/core/design/hicons.dart';
 
-Widget _bar(
-  String themeId,
-  Axis axis, {
-  DockStyle style = const DockStyle(),
-}) => MaterialApp(
-  locale: const Locale('en'),
-  localizationsDelegates: Strings.localizationsDelegates,
-  supportedLocales: Strings.supportedLocales,
-  theme: AppTheme.fromId(themeId),
-  home: Scaffold(
-    body: Align(
-      alignment: Alignment.bottomCenter,
-      child: SizedBox(
-        width: axis == Axis.horizontal ? 360 : null,
-        child: DockBar(
-          key: const ValueKey('q9-dock'),
-          axis: axis,
-          style: style,
-          selectedIndex: 1,
-          children: [
-            for (final icon in const [
-              HIcons.home_outlined,
-              HIcons.add,
-              HIcons.smart_toy_outlined,
-              HIcons.settings_outlined,
-            ])
-              DockItemTile(
-                icon: icon,
-                label: 'x',
-                compact: true,
-                selected: icon == HIcons.add,
-                selectionBackground: false,
-                innerRadius: resolveDockVisual(
-                  AppTheme.fromId(themeId).hermes,
-                  style,
-                ).innerRadius,
-                onTap: () {},
-              ),
-          ],
+Widget _bar(String themeId, Axis axis, {DockStyle style = const DockStyle()}) =>
+    MaterialApp(
+      locale: const Locale('en'),
+      localizationsDelegates: Strings.localizationsDelegates,
+      supportedLocales: Strings.supportedLocales,
+      theme: AppTheme.fromId(themeId),
+      home: Scaffold(
+        body: Align(
+          alignment: Alignment.bottomCenter,
+          child: SizedBox(
+            width: axis == Axis.horizontal ? 360 : null,
+            child: DockBar(
+              key: const ValueKey('q9-dock'),
+              axis: axis,
+              style: style,
+              selectedIndex: 1,
+              children: [
+                for (final icon in const [
+                  HIcons.home_outlined,
+                  HIcons.add,
+                  HIcons.smart_toy_outlined,
+                  HIcons.settings_outlined,
+                ])
+                  DockItemTile(
+                    icon: icon,
+                    label: 'x',
+                    compact: true,
+                    selected: icon == HIcons.add,
+                    selectionBackground: false,
+                    innerRadius: resolveDockVisual(
+                      AppTheme.fromId(themeId).hermes,
+                      style,
+                    ).innerRadius,
+                    onTap: () {},
+                  ),
+              ],
+            ),
+          ),
         ),
       ),
-    ),
-  ),
-);
+    );
 
 /// The capsule: the first box of the bar that draws its border.
 Finder _capsule() => find
@@ -138,13 +135,8 @@ void main() {
       expect(tester.getSize(_capsule()).height, DockBar.barHeight);
       _expectPill(tester, _indicator(), 'indicator');
 
-      // The top light stays inside the rounded ends.
-      final hairline = tester.getRect(
-        find.byKey(const ValueKey('dock-top-hairline')),
-      );
-      final bar = tester.getRect(_capsule());
-      expect(hairline.left - bar.left, DockBar.barHeight / 4);
-      expect(bar.right - hairline.right, DockBar.barHeight / 4);
+      // L3 (solid): no top light over the bar, only its border.
+      expect(find.byKey(const ValueKey('dock-top-hairline')), findsNothing);
 
       for (final element in find.byType(InkWell).evaluate()) {
         final size = (element.renderObject! as RenderBox).size;

@@ -22,7 +22,9 @@ import '../design/hermes_design.dart'
         showHermesModelPicker;
 import '../feedback/feedback_policy.dart';
 import '../models/model_provider.dart';
-import '../services/connection_manager.dart' show DashboardClient;
+import '../services/connection_manager.dart'
+    show DashboardClient, SavedConnection, Session;
+import '../services/screen_snapshots.dart';
 import '../theme/app_theme.dart';
 import '../theme/hermes_tokens.dart';
 import '../utils/api_error.dart';
@@ -183,9 +185,16 @@ class DashboardVoiceModelSource implements VoiceModelSource {
 /// [source] null: still waiting for the server (nothing to change yet).
 /// [readOnly]: it is read, with a lock, and nothing opens. [liveEngine]:
 /// GPT-Live answers with its own model, so the block is dimmed and says so.
+///
+/// With [connection], the last model read for it and [profile] is kept on
+/// the phone ([ScreenSnapshots]) and painted on the next opening, after a
+/// relaunch too, while the read refreshes it behind (the owner, 8 dic: «abrir
+/// todo al toque»). Until a read confirms it nothing can be changed from it.
 class VoiceModelBlock extends StatefulWidget {
   const VoiceModelBlock({
     required this.source,
+    this.connection,
+    this.profile,
     this.readOnly = false,
     this.liveEngine = false,
     this.onOpenModels,
@@ -193,6 +202,11 @@ class VoiceModelBlock extends StatefulWidget {
   });
 
   final VoiceModelSource? source;
+
+  /// Whose voice model this is: the connection and the profile (null or
+  /// empty is the main one) [source] reads. Null keeps nothing.
+  final SavedConnection? connection;
+  final String? profile;
   final bool readOnly;
   final bool liveEngine;
 
@@ -208,7 +222,14 @@ class VoiceModelBlock extends StatefulWidget {
 
 class _VoiceModelBlockState extends State<VoiceModelBlock> {
   VoiceModelChoice? _choice;
+
+  /// [_choice] came from the phone and no read of this block has confirmed
+  /// it yet: it is shown, but nothing is written from it.
+  bool _fromKept = false;
   bool _failed = false;
+
+  /// A read after a confirmed one failed: [_choice] stays, with a notice.
+  bool _refreshFailed = false;
   bool _busy = false;
   int _load = 0;
 
@@ -216,12 +237,78 @@ class _VoiceModelBlockState extends State<VoiceModelBlock> {
   void initState() {
     super.initState();
     _reload();
+    _showKept();
   }
 
   @override
   void didUpdateWidget(VoiceModelBlock oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (_keptKey(oldWidget) != _keptKey(widget)) {
+      // Another connection, server or profile: never its predecessor's model.
+      _choice = null;
+      _fromKept = false;
+      _failed = false;
+      _refreshFailed = false;
+      _reload();
+      _showKept();
+      return;
+    }
     if (!identical(oldWidget.source, widget.source)) _reload();
+  }
+
+  static String? _keptKey(VoiceModelBlock block) {
+    final connection = block.connection;
+    if (connection == null) return null;
+    return '${connection.id}|${ScreenSnapshots.endpointOf(connection)}|'
+        '${Session.profileOwner(block.profile)}';
+  }
+
+  /// The model last read for this connection and profile, at once when this
+  /// process already holds it, else as soon as the phone gives it while
+  /// nothing else is shown.
+  void _showKept() {
+    final connection = widget.connection;
+    if (connection == null || _choice != null) return;
+    final profile = widget.profile ?? '';
+    final kept = ScreenSnapshots.peek(_keptChoice, connection, profile);
+    if (kept != null) {
+      _choice = kept;
+      _fromKept = true;
+      return;
+    }
+    final load = _load;
+    unawaited(
+      ScreenSnapshots.load(_keptChoice, connection, profile).then((kept) {
+        if (kept == null ||
+            !mounted ||
+            load != _load ||
+            _choice != null ||
+            _failed) {
+          return;
+        }
+        setState(() {
+          _choice = kept;
+          _fromKept = true;
+        });
+      }),
+    );
+  }
+
+  /// What a read gave: shown, and kept for the next opening.
+  void _landed(VoiceModelChoice choice) {
+    _choice = choice;
+    _fromKept = false;
+    _failed = false;
+    _refreshFailed = false;
+    final connection = widget.connection;
+    if (connection != null) {
+      ScreenSnapshots.save(
+        _keptChoice,
+        connection,
+        widget.profile ?? '',
+        choice,
+      );
+    }
   }
 
   void _reload() {
@@ -234,11 +321,22 @@ class _VoiceModelBlockState extends State<VoiceModelBlock> {
       source.load().then(
         (choice) {
           if (!mounted || load != _load) return;
-          setState(() => _choice = choice);
+          setState(() => _landed(choice));
         },
         onError: (Object _) {
           if (!mounted || load != _load) return;
-          setState(() => _failed = true);
+          setState(() {
+            if (_choice != null && !_fromKept) {
+              // A model this block read stays, saying it was not refreshed.
+              _refreshFailed = true;
+              return;
+            }
+            // A kept model is no proof the server answers: a failed first
+            // read shows its failure as before.
+            _choice = null;
+            _fromKept = false;
+            _failed = true;
+          });
         },
       ),
     );
@@ -253,7 +351,7 @@ class _VoiceModelBlockState extends State<VoiceModelBlock> {
     try {
       await write(source);
       final choice = await source.load();
-      if (mounted) setState(() => _choice = choice);
+      if (mounted) setState(() => _landed(choice));
     } catch (error) {
       feedback.error(
         error is VoiceModelRejected
@@ -365,7 +463,7 @@ class _VoiceModelBlockState extends State<VoiceModelBlock> {
         ? s.mdlAutomatic
         : choice.model;
     final changeable =
-        !widget.readOnly && !_busy && (choice != null || _failed);
+        !widget.readOnly && !_busy && !_fromKept && (choice != null || _failed);
     final VoidCallback? onChange = !changeable
         ? null
         : _failed
@@ -380,6 +478,8 @@ class _VoiceModelBlockState extends State<VoiceModelBlock> {
           ? s.voiceModelReadOnly
           : _failed
           ? s.voiceModelLoadError
+          : _refreshFailed
+          ? s.projectsCenterStaleView(s.voiceModelLoadError)
           : null,
       onTap: onChange,
       excludeSemantics: true,
@@ -423,6 +523,12 @@ class _VoiceModelBlockState extends State<VoiceModelBlock> {
                     Text(
                       s.voiceModelLoadError,
                       style: HermesType.support.copyWith(color: colors.error),
+                    ),
+                  if (_refreshFailed)
+                    Text(
+                      s.projectsCenterStaleView(s.voiceModelLoadError),
+                      key: const ValueKey('voice-model-stale'),
+                      style: HermesType.support.copyWith(color: colors.warning),
                     ),
                 ],
               ),
@@ -490,7 +596,7 @@ class _VoiceModelBlockState extends State<VoiceModelBlock> {
             key: const ValueKey('voice-model-reasoning'),
             title: s.chaSessionReasoningLabel,
             value: _effortLabel(s, choice.reasoning),
-            onTap: widget.readOnly || _busy ? null : _reasoning,
+            onTap: widget.readOnly || _busy || _fromKept ? null : _reasoning,
             showChevron: !widget.readOnly,
           );
     return Column(
@@ -568,4 +674,39 @@ class _PillButton extends StatelessWidget {
       ),
     );
   }
+}
+
+/// How the block keeps its last read on the phone ([ScreenSnapshots]): the
+/// voice's model and reasoning, never the catalog (it is read again before
+/// anything can be picked).
+const _keptChoice = ScreenSnapshotKind<VoiceModelChoice>(
+  'voice_model',
+  encode: _encodeChoice,
+  decode: _decodeChoice,
+  maxBytes: 4 * 1024,
+);
+
+Object? _encodeChoice(VoiceModelChoice choice) => {
+  'provider': choice.provider,
+  'model': choice.model,
+  'reasoning': choice.reasoning,
+  'main': ?choice.mainModel,
+};
+
+VoiceModelChoice? _decodeChoice(Object? json) {
+  if (json is! Map) return null;
+  final provider = json['provider'];
+  final model = json['model'];
+  final reasoning = json['reasoning'];
+  final main = json['main'];
+  if (provider is! String || model is! String || reasoning is! String) {
+    return null;
+  }
+  return VoiceModelChoice(
+    provider: provider,
+    model: model,
+    reasoning: reasoning,
+    groups: const [],
+    mainModel: main is String ? main : null,
+  );
 }

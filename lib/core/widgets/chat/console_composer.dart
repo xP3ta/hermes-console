@@ -12,6 +12,7 @@ import 'package:flutter/services.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../design/gel_surface.dart' show HermesGlowRoom;
 import '../../design/liquid_glass.dart';
+import '../../design/tokens.dart' show HermesSpace;
 import '../../models/agent_profile.dart' show kMainProfileFallbackName;
 import '../../models/attachment_draft.dart';
 import '../../utils/large_paste.dart';
@@ -22,6 +23,7 @@ import '../attachment_card.dart';
 import '../attachment_source_sheet.dart';
 import '../hermes_premium_ui.dart';
 import 'composer_clipboard_menu.dart';
+import 'composer_expansion.dart';
 import 'composer_pasted_image.dart';
 import '../../feedback/haptics.dart';
 
@@ -121,7 +123,7 @@ class ConsoleComposer extends StatelessWidget {
     this.sendEnabled = true,
     this.stopEnabled = true,
     this.busy = false,
-    this.onQueue,
+    this.sendAction,
     this.sendLabel,
     this.voiceModeAction,
     this.voiceControls,
@@ -132,6 +134,7 @@ class ConsoleComposer extends StatelessWidget {
     this.showBotModeToggle = true,
     this.footer,
     this.footerInside = false,
+    this.modelIcon,
     this.palette,
     this.hintText,
     this.fieldEnabled = true,
@@ -183,8 +186,10 @@ class ConsoleComposer extends StatelessWidget {
   /// Muestra la lanzadera de subida/envío en lugar de la flecha.
   final bool busy;
 
-  /// Pulsación larga en enviar: poner en cola.
-  final VoidCallback? onQueue;
+  /// What send does while an agent works: «Steer» or «Queue», named in the
+  /// send circle's tooltip and semantics only (1462, T3: no capsule, the
+  /// queue is chosen in Settings); null is a plain send (also interrupt).
+  final ConsoleSendAction? sendAction;
   final String? sendLabel;
 
   /// Acción primaria alternativa (p. ej. modo voz del chat principal) que
@@ -227,6 +232,18 @@ class ConsoleComposer extends StatelessWidget {
   /// The footer opens inside the composer surface while the field has focus,
   /// instead of sitting under it.
   final bool footerInside;
+
+  /// The model as an icon in the thin row (1462, T3's
+  /// `iconOnly={!compactEditor.isExpanded}`), shown at rest. With it and
+  /// [footerInside], focus alone no longer stacks the box: it stacks as
+  /// T3's compact editor ([consoleComposerExpands]), when the draft needs a
+  /// second line or is wider than its slot. With focus [footer] (the status
+  /// pill) is reachable under the one row, as without it, and the icon
+  /// steps aside. Null keeps the box stacking on focus.
+  final Widget? modelIcon;
+
+  /// Width [modelIcon] takes in the thin row.
+  static const double modelIconExtent = HermesSpace.tap;
 
   /// Paleta flotante anclada sobre el composer (slash, @menciones).
   final Widget? palette;
@@ -427,10 +444,13 @@ class ConsoleComposer extends StatelessWidget {
       // send and stop gel's glow inside it, at rest and mid-swap.
       transitionBuilder: (child, animation) => AnimatedBuilder(
         animation: animation,
-        child: HermesGlowRoom(
-          wrap: (room) => FadeTransition(opacity: animation, child: room),
-          child: child,
-        ),
+        // Only the voice gel glows (send is flat, v30): its glow room.
+        child: voice != null
+            ? HermesGlowRoom(
+                wrap: (room) => FadeTransition(opacity: animation, child: room),
+                child: child,
+              )
+            : FadeTransition(opacity: animation, child: child),
         builder: (context, child) => Transform.scale(
           scale: animation.value,
           transformHitTests: false,
@@ -449,7 +469,7 @@ class ConsoleComposer extends StatelessWidget {
                 mode: showStop ? ConsoleSendMode.stop : ConsoleSendMode.send,
                 enabled: !locked && (showStop ? stopEnabled : sendEnabled),
                 onSend: _send,
-                onQueue: locked ? null : onQueue,
+                action: showStop ? null : sendAction,
                 sendLabel: sendLabel,
                 onStop: onStop ?? () {},
               ),
@@ -502,15 +522,10 @@ class ConsoleComposer extends StatelessWidget {
           voiceOwnRow = voiceMaxWidth < voiceControls.minWidth;
           if (voiceOwnRow) voiceMaxWidth = voiceComfortWidth = rowWidth;
         }
-        // A field narrower than its hint broke it over several lines and grew
-        // the empty composer («Pregunta / a / Hermes / …»). Beside the
-        // workspace (an open Fold) any wrap keeps it on one line, with the
-        // short hint. A phone at ordinary sizes keeps its composer as it was.
-        // With large text (an effective scale above 1.5: Android 200 % with
-        // Hermes at 120 % is 2.64) a hint needing more than two lines took
-        // ~4.5 lines, a third of a 360×690 screen, and covered the last
-        // message: then it stays on one line ending in «…». What is typed
-        // still grows the field; the full hint stays in semantics.
+        // The resting box is one thin line (v29, T3): the hint never wraps
+        // and ends in «…» past the field's width; the full hint stays in
+        // semantics and what is typed still grows the field. Beside the
+        // workspace (an open Fold) the field gets the short hint.
         final hintLines = voiceControls == null
             ? _hintLinesNeeded(
                 imeContext,
@@ -520,18 +535,49 @@ class ConsoleComposer extends StatelessWidget {
               )
             : 0.0;
         final narrowField = hintLines > 1 && _besideWorkspace(imeContext);
-        final hintTooTall =
-            hintLines > 2 &&
-            MediaQuery.textScalerOf(imeContext).scale(14) / 14 > 1.5;
         // Writing: the text keeps its own line and every control sits in one
         // row under it. At rest the single line is as it was.
         final stackable =
             footer != null && footerInside && voiceControls == null;
-        bool stackedNow() => stackable && focusNode.hasFocus && !recording;
+        // 1462 (T3): with the model as an icon in the row, the draft opens
+        // the box, not the focus; the text is measured at the compact
+        // slot's width, so opening never closes it again. With focus the
+        // footer (Console's status pill) still comes under the one row, as
+        // in the 14061, and the icon steps aside: the model is drawn once.
+        final modelIcon = stackable ? this.modelIcon : null;
+        final restWidth = modelIcon == null
+            ? 0.0
+            : _compactFieldWidth(
+                imeContext,
+                compactIme: compactIme,
+                withModelIcon: true,
+              );
+        final focusedWidth = modelIcon == null
+            ? 0.0
+            : _compactFieldWidth(
+                imeContext,
+                compactIme: compactIme,
+                withModelIcon: false,
+              );
+        bool stackedNow() =>
+            stackable &&
+            !recording &&
+            (modelIcon == null
+                ? focusNode.hasFocus
+                : consoleComposerTextExpands(
+                    controller.text,
+                    style: _fieldTextStyle(imeContext),
+                    textScaler: MediaQuery.textScalerOf(imeContext),
+                    textDirection: Directionality.of(imeContext),
+                    compactWidth: focusNode.hasFocus ? focusedWidth : restWidth,
+                  ));
+        final Listenable stackedListenable = modelIcon == null
+            ? focusNode
+            : Listenable.merge([focusNode, controller]);
         Widget restOnly(Widget piece, {double gap = 0}) => !stackable
             ? piece
             : ListenableBuilder(
-                listenable: focusNode,
+                listenable: stackedListenable,
                 builder: (context, _) =>
                     stackedNow() ? SizedBox(width: gap) : piece,
               );
@@ -666,10 +712,6 @@ class ConsoleComposer extends StatelessWidget {
                                                 colors,
                                                 compactIme: compactIme,
                                                 recording: recording,
-                                                singleLineHint:
-                                                    voiceControls != null ||
-                                                    narrowField ||
-                                                    hintTooTall,
                                                 shortHint: narrowField,
                                               ),
                                             ),
@@ -693,6 +735,14 @@ class ConsoleComposer extends StatelessWidget {
                                       ),
                                     ),
                                   ),
+                                  if (modelIcon != null && !recording)
+                                    ListenableBuilder(
+                                      listenable: stackedListenable,
+                                      builder: (context, _) =>
+                                          focusNode.hasFocus || stackedNow()
+                                          ? const SizedBox.shrink()
+                                          : modelIcon,
+                                    ),
                                   if (dictation != null &&
                                       (voiceControls == null || recording))
                                     restOnly(
@@ -715,10 +765,18 @@ class ConsoleComposer extends StatelessWidget {
                                       Row(
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
-                                          const SizedBox(width: 2),
-                                          SizedBox.square(
-                                            dimension: 48,
+                                          // L2 (el propietario, 04-dic): right beside
+                                          // the microphone, their 48 dp
+                                          // targets side by side.
+                                          ConstrainedBox(
+                                            constraints: const BoxConstraints(
+                                              minWidth: 48,
+                                              maxWidth: 48,
+                                              minHeight: 48,
+                                              maxHeight: 48,
+                                            ),
                                             child: Center(
+                                              widthFactor: 1,
                                               child: _primaryAction(),
                                             ),
                                           ),
@@ -728,75 +786,92 @@ class ConsoleComposer extends StatelessWidget {
                                     ),
                                 ],
                               ),
+                              // Part of the field: on Android a mouse or
+                              // stylus press outside it drops the focus,
+                              // and the row went before «+», the chip, the
+                              // microphone or send got the click.
                               if (footer != null && footerInside)
-                                ListenableBuilder(
-                                  listenable: focusNode,
-                                  builder: (context, _) => AnimatedSize(
-                                    duration: reduceMotion
-                                        ? HermesMotion.instant
-                                        : HermesMotion.base,
-                                    curve: Curves.easeOutCubic,
-                                    alignment: Alignment.topCenter,
-                                    child: stackedNow()
-                                        ? Row(
-                                            key: const ValueKey(
-                                              'composer-control-row',
-                                            ),
-                                            children: [
-                                              if (onAttach != null)
-                                                addButton(),
-                                              Expanded(
-                                                child: IgnorePointer(
-                                                  ignoring: locked,
-                                                  child: ExcludeSemantics(
-                                                    excluding: locked,
-                                                    child: footer,
+                                TextFieldTapRegion(
+                                  child: ListenableBuilder(
+                                    listenable: stackedListenable,
+                                    builder: (context, _) => AnimatedSize(
+                                      duration: reduceMotion
+                                          ? HermesMotion.instant
+                                          : HermesMotion.base,
+                                      curve: Curves.easeOutCubic,
+                                      alignment: Alignment.topCenter,
+                                      child: stackedNow()
+                                          ? Row(
+                                              key: const ValueKey(
+                                                'composer-control-row',
+                                              ),
+                                              children: [
+                                                if (onAttach != null)
+                                                  addButton(),
+                                                Expanded(
+                                                  child: IgnorePointer(
+                                                    ignoring: locked,
+                                                    child: ExcludeSemantics(
+                                                      excluding: locked,
+                                                      child: footer,
+                                                    ),
+                                                  ),
+                                                ),
+                                                if (dictation != null)
+                                                  _dictationAction(
+                                                    context,
+                                                    colors,
+                                                    dictation,
+                                                  ),
+                                                if (!voiceTakesPrimarySlot)
+                                                  ConstrainedBox(
+                                                    constraints:
+                                                        const BoxConstraints(
+                                                          minWidth: 48,
+                                                          maxWidth: 48,
+                                                          minHeight: 48,
+                                                          maxHeight: 48,
+                                                        ),
+                                                    child: Center(
+                                                      widthFactor: 1,
+                                                      child: _primaryAction(),
+                                                    ),
+                                                  ),
+                                              ],
+                                            )
+                                          // With focus the footer is
+                                          // reachable under the one row,
+                                          // also with the model icon (1462:
+                                          // nothing Console does is lost).
+                                          : focusNode.hasFocus && !recording
+                                          ? Container(
+                                              margin: const EdgeInsets.fromLTRB(
+                                                14,
+                                                2,
+                                                8,
+                                                4,
+                                              ),
+                                              decoration: BoxDecoration(
+                                                border: Border(
+                                                  top: BorderSide(
+                                                    color: colors.divider
+                                                        .withValues(alpha: 0.5),
+                                                    width: 0.6,
                                                   ),
                                                 ),
                                               ),
-                                              if (dictation != null)
-                                                _dictationAction(
-                                                  context,
-                                                  colors,
-                                                  dictation,
-                                                ),
-                                              if (!voiceTakesPrimarySlot)
-                                                SizedBox.square(
-                                                  dimension: 48,
-                                                  child: Center(
-                                                    child: _primaryAction(),
-                                                  ),
-                                                ),
-                                            ],
-                                          )
-                                        : focusNode.hasFocus && !recording
-                                        ? Container(
-                                            margin: const EdgeInsets.fromLTRB(
-                                              14,
-                                              2,
-                                              8,
-                                              4,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              border: Border(
-                                                top: BorderSide(
-                                                  color: colors.divider
-                                                      .withValues(alpha: 0.5),
-                                                  width: 0.6,
+                                              child: IgnorePointer(
+                                                ignoring: locked,
+                                                child: ExcludeSemantics(
+                                                  excluding: locked,
+                                                  child: footer,
                                                 ),
                                               ),
+                                            )
+                                          : const SizedBox(
+                                              width: double.infinity,
                                             ),
-                                            child: IgnorePointer(
-                                              ignoring: locked,
-                                              child: ExcludeSemantics(
-                                                excluding: locked,
-                                                child: footer,
-                                              ),
-                                            ),
-                                          )
-                                        : const SizedBox(
-                                            width: double.infinity,
-                                          ),
+                                    ),
                                   ),
                                 ),
                             ],
@@ -931,6 +1006,39 @@ class ConsoleComposer extends StatelessWidget {
     return width.ceilToDouble() + _fieldStartPadding + 4 + 2;
   }
 
+  /// The field's text style as [TextPainter] measures it.
+  static TextStyle _fieldTextStyle(BuildContext context) {
+    final theme = Theme.of(context);
+    final base = theme.useMaterial3
+        ? theme.textTheme.bodyLarge
+        : theme.textTheme.titleMedium;
+    return (base ?? const TextStyle()).copyWith(
+      fontSize: HermesType.text.fontSize,
+    );
+  }
+
+  /// Width the text has in the thin row, between «+», [modelIcon], the
+  /// microphone and send, inside the field's own padding: T3's compact
+  /// slot, against which the draft decides to open the box.
+  double _compactFieldWidth(
+    BuildContext context, {
+    required bool compactIme,
+    required bool withModelIcon,
+  }) {
+    var taken = 0.0;
+    if (onAttach != null) taken += _leadingExtent;
+    if (withModelIcon) taken += modelIconExtent;
+    if (dictation != null) taken += 48;
+    taken += 2 + 48;
+    return math.max(
+      0,
+      _inputRowWidth(context, compactIme: compactIme) -
+          taken -
+          _fieldStartPadding -
+          4,
+    );
+  }
+
   /// Width of the input row on the resting (unfocused) surface, inside its
   /// 1 dp border, so focusing the field never reshapes the voice controls.
   double _inputRowWidth(BuildContext context, {required bool compactIme}) =>
@@ -1008,7 +1116,6 @@ class ConsoleComposer extends StatelessWidget {
     HermesThemeColors colors, {
     required bool compactIme,
     required bool recording,
-    bool singleLineHint = false,
     bool shortHint = false,
   }) {
     final onContentInserted = this.onContentInserted;
@@ -1036,15 +1143,18 @@ class ConsoleComposer extends StatelessWidget {
           color: recording ? Colors.transparent : colors.textSecondary,
           fontSize: HermesType.text.fontSize,
         ),
-        // A narrow field (beside the voice controls, or in a chat pane
-        // beside the workspace) keeps its hint on one line instead of
-        // growing the composer; past the field's width it ends in "…".
-        hintMaxLines: singleLineHint ? 1 : null,
+        // The hint keeps one line and never grows the resting box; past
+        // the field's width it ends in "…".
+        hintMaxLines: 1,
         filled: false,
         border: InputBorder.none,
         enabledBorder: InputBorder.none,
         focusedBorder: InputBorder.none,
         disabledBorder: InputBorder.none,
+        // The field is its own tap target: 48 dp even on the thin line.
+        constraints: compactIme
+            ? null
+            : const BoxConstraints(minHeight: HermesSpace.tap),
         contentPadding: EdgeInsets.fromLTRB(
           _fieldStartPadding,
           compactIme ? 10 : 12,
@@ -1485,17 +1595,25 @@ class ConsoleAttachmentPreviewStrip extends StatelessWidget {
 /// Modo del botón primario del composer.
 enum ConsoleSendMode { send, stop }
 
-/// Botón primario del composer: enviar (pulsación larga = poner en cola) o
-/// detener el turno en curso.
+/// What send does while an agent works: steers the running turn or queues
+/// the message for after it (v30, T3's «Steer» / «Queue»).
+enum ConsoleSendAction { steer, queue }
+
+/// Botón primario del composer (v30, T3): una cara plana de 28 dp (sin
+/// brillo, sombra ni degradado) dentro de una zona táctil de 44 dp. Clara
+/// con texto, apagada vacía; el mismo círculo con un cuadrado para parar.
+/// Con [action] sigue siendo el círculo: «Steer» / «Cola» solo en su
+/// tooltip y semántica (1462, el propietario: sin botón «Cola» en el input). Sin
+/// pulsación larga.
 class ConsoleSendButton extends StatefulWidget {
   final ConsoleSendMode mode;
 
   /// A-017 (spec 028): con el campo vacío la flecha se pinta atenuada y no
-  /// responde — antes lucía activa (ámbar + glow) pero el tap no hacía nada.
+  /// responde.
   final bool enabled;
   final bool busy;
   final VoidCallback onSend;
-  final VoidCallback? onQueue;
+  final ConsoleSendAction? action;
   final String? sendLabel;
   final VoidCallback onStop;
 
@@ -1504,7 +1622,7 @@ class ConsoleSendButton extends StatefulWidget {
     required this.mode,
     required this.onSend,
     required this.onStop,
-    this.onQueue,
+    this.action,
     this.sendLabel,
     this.enabled = true,
     this.busy = false,
@@ -1535,35 +1653,23 @@ class _ConsoleSendButtonState extends State<ConsoleSendButton> {
     final tooltip = widget.busy
         ? s.chaUploadingAttachment
         : switch (widget.mode) {
-            ConsoleSendMode.send => widget.sendLabel ?? s.chaSendTooltip,
+            ConsoleSendMode.send =>
+              widget.sendLabel ??
+                  switch (widget.action) {
+                    ConsoleSendAction.steer => s.hilCmpSteer,
+                    ConsoleSendAction.queue => s.hilCmpQueue,
+                    null => s.chaSendTooltip,
+                  },
             ConsoleSendMode.stop => s.chaStopTooltip,
           };
-    final icon = switch (widget.mode) {
-      ConsoleSendMode.send => HIcons.arrow_upward_rounded,
-      ConsoleSendMode.stop => HIcons.stop_rounded,
-    };
-    // Q9-CHAT5 v2 (the owner, decision 5): stop is red, the theme's error tone,
-    // with the ink that reads on it.
-    final bg = !widget.enabled
-        ? colors.surfaceVariant
-        : isStop
-        ? colors.error
-        : colors.accent;
-    final fg = !widget.enabled
-        ? colors.textDisabled
-        : isStop
-        ? (ThemeData.estimateBrightnessForColor(colors.error) == Brightness.dark
-              ? Colors.white
-              : Colors.black)
-        : colors.onAccent;
     if (widget.busy) {
       return Semantics(
         label: tooltip,
         liveRegion: true,
         child: SizedBox.square(
-          dimension: 42,
+          dimension: HermesSpace.tap,
           child: Padding(
-            padding: const EdgeInsets.all(11),
+            padding: const EdgeInsets.all(HermesSpace.x3),
             child: CircularProgressIndicator(
               strokeWidth: 2,
               color: colors.textSecondary,
@@ -1572,27 +1678,109 @@ class _ConsoleSendButtonState extends State<ConsoleSendButton> {
         ),
       );
     }
+    return ConsoleSendFace(
+      icon: isStop ? HIcons.stop_rounded : HIcons.arrow_upward_rounded,
+      tooltip: tooltip,
+      enabled: widget.enabled,
+      onPressed: _handleTap,
+      // v34 (T3 ComposerToolbar.tsx:314-320, real-08): send in the accent,
+      // Stop red inside the box.
+      tone: isStop ? ConsoleSendTone.danger : ConsoleSendTone.accent,
+    );
+  }
+}
 
-    final onQueue = widget.onQueue;
+/// The ink of a lit [ConsoleSendFace].
+enum ConsoleSendTone {
+  /// The theme's text colour (Home's prompt).
+  plain,
+
+  /// The accent, as T3's bg-primary (a chat's send).
+  accent,
+
+  /// The error colour on its 18 % tint, as T3's danger (a chat's Stop).
+  danger,
+}
+
+/// The flat face of a chat's send button (v30, T3), shared by every chat
+/// box: a [size] circle with [icon] inside a tap zone of 48 dp. In [tone]
+/// when [enabled]; the surface variant and disabled ink when not.
+class ConsoleSendFace extends StatelessWidget {
+  const ConsoleSendFace({
+    super.key,
+    required this.icon,
+    required this.tooltip,
+    required this.onPressed,
+    this.enabled = true,
+    this.quiet = false,
+    this.tone = ConsoleSendTone.plain,
+  });
+
+  /// The face's size: T3's small send, a little larger (L2, the owner 04-dic:
+  /// «el de enviar algo más grande»), still well inside its 48 dp target.
+  static const double size = 34;
+
+  /// The icon on the face.
+  static const double iconSize = 18;
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onPressed;
+  final bool enabled;
+
+  /// Drawn dim though it answers (Home's voice action, nothing written).
+  final bool quiet;
+
+  /// Its ink when lit.
+  final ConsoleSendTone tone;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).hermes;
+    final lit = enabled && !quiet;
+    final bg = !lit
+        ? colors.surfaceVariant
+        : switch (tone) {
+            ConsoleSendTone.plain => colors.textPrimary,
+            ConsoleSendTone.accent => colors.accent,
+            ConsoleSendTone.danger => colors.error.withValues(alpha: 0.18),
+          };
+    final fg = !lit
+        ? enabled
+              ? colors.textSecondary
+              : colors.textDisabled
+        : switch (tone) {
+            ConsoleSendTone.plain => colors.background,
+            ConsoleSendTone.accent => colors.onAccent,
+            ConsoleSendTone.danger => colors.error,
+          };
+    final face = Container(
+      key: const ValueKey('composer-send-face'),
+      width: size,
+      height: size,
+      decoration: BoxDecoration(color: bg, shape: BoxShape.circle),
+      child: Icon(icon, size: iconSize, color: fg),
+    );
     return Semantics(
-      onLongPressHint: !isStop && widget.enabled && onQueue != null
-          ? s.biQueueThisMessageHint
-          : null,
-      child: HermesTactileAction(
-        icon: icon,
-        iconSize: isStop ? 21 : 19,
-        semanticLabel: tooltip,
-        onPressed: widget.enabled ? _handleTap : null,
-        onLongPress: isStop || !widget.enabled || onQueue == null
-            ? null
-            : () {
-                HermesHaptics.tap();
-                onQueue();
-              },
-        backgroundColor: bg,
-        foregroundColor: fg,
-        enabled: widget.enabled,
-        size: 42,
+      button: true,
+      enabled: enabled,
+      label: tooltip,
+      excludeSemantics: true,
+      child: Tooltip(
+        message: tooltip,
+        child: InkResponse(
+          // As the gel of before: only an enabled button takes focus.
+          canRequestFocus: enabled,
+          onTap: enabled ? onPressed : null,
+          radius: HermesSpace.tap / 2,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              minWidth: HermesSpace.tap,
+              minHeight: HermesSpace.tap,
+            ),
+            child: Center(widthFactor: 1, heightFactor: 1, child: face),
+          ),
+        ),
       ),
     );
   }

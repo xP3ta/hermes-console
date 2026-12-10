@@ -10,6 +10,7 @@ import '../theme/app_theme.dart';
 import '../widgets/dock_style.dart';
 import '../widgets/hermes_app_bar.dart';
 import '../widgets/hermes_ui.dart';
+import '../design/tokens.dart' show HermesChrome;
 import '../design/hermes_design.dart'
     show HermesDialogAction, HermesDialogActionStyle, showHermesDialog;
 
@@ -449,7 +450,9 @@ class _DockItemList extends StatelessWidget {
   }
 }
 
-/// Sombra reducida y de escala fija para las miniaturas de `_StyleSwatch`:
+/// Sombra reducida y de escala fija para las miniaturas de `_StyleSwatch`
+/// (en sólido, ninguna: el dock real no lleva sombra ni resplandor, L3, y la
+/// miniatura tiene que parecerse a lo que se elige, L3b):
 /// las sombras reales de [resolveDockVisual] están calibradas para la barra
 /// completa (48dp de alto, a ras del borde de la pantalla) y a esa escala
 /// se ven bien, pero pintadas literalmente sobre una miniatura de ~24dp
@@ -458,6 +461,7 @@ class _DockItemList extends StatelessWidget {
 /// resplandor de cristal si hay transparencia), proporciones para el
 /// tamaño pequeño.
 List<BoxShadow> _swatchShadows(DockStyle style) {
+  if (HermesChrome.solid) return const [];
   final transparency = style.transparency.clamp(0.0, 1.0);
   final base = switch (style.depth) {
     DockDepth.flat => const <BoxShadow>[],

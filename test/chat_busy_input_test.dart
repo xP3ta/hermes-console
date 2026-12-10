@@ -217,8 +217,7 @@ void main() {
     // deliberately rewrites any submitting record to ambiguous.
     // The outbox is a sealed file.
     final raw =
-        SealedValues(secureStore)[TurnOutboxStore.storageKeyForTesting] ??
-        '{}';
+        SealedValues(secureStore)[TurnOutboxStore.storageKeyForTesting] ?? '{}';
     return (jsonDecode(raw) as Map<String, dynamic>).values
         .map(
           (value) =>
@@ -432,7 +431,7 @@ void main() {
     }
   }
 
-  Future<void> submit(WidgetTester tester, {bool queue = false}) async {
+  Future<void> submit(WidgetTester tester) async {
     await tester.enterText(composerField(), 'follow up');
     await tester.pump();
     final widget = tester.widget<ConsoleComposer>(find.byType(ConsoleComposer));
@@ -448,11 +447,7 @@ void main() {
     if (widget.sendLabel != null) {
       expect(widget.sendLabel, isNot(endsWith('…')));
     }
-    if (queue) {
-      widget.onQueue!();
-    } else {
-      widget.onSend('follow up', const []);
-    }
+    widget.onSend('follow up', const []);
     await settle(tester);
   }
 
@@ -557,6 +552,9 @@ void main() {
       // the animation finish.
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
+      // The stacking settles one frame later since v30's flat send: same
+      // final height (176 dp), so give it that frame before the tap.
+      await tester.pump(const Duration(milliseconds: 300));
       expect(
         tester.widget<ConsoleComposer>(find.byType(ConsoleComposer)).hintText,
         labels['interrupt'],
@@ -573,9 +571,13 @@ void main() {
       expect(chat.queuedEntries, isEmpty);
       expect(find.byKey(const ValueKey('chat-queue-toggle')), findsNothing);
       expect(persistedTurns(), isEmpty);
+      final before = chat.lastStartedTurn;
       gateway.completeTurn();
       await settle(tester);
       expect(gateway.calls, ['redirect:$text']);
+      // The server's queued turn started: it is the last started turn.
+      expect(chat.lastStartedTurn, greaterThan(before));
+      expect(chat.lastStartedTurn, chat.turnRevision);
     },
   );
 
@@ -703,7 +705,12 @@ void main() {
       };
       await submit(tester);
       expect(gateway.calls, ['redirect:follow up']);
-      expect(find.byWidgetPredicate((widget) => widget is Text && widget.data == 'follow up'), findsOneWidget);
+      expect(
+        find.byWidgetPredicate(
+          (widget) => widget is Text && widget.data == 'follow up',
+        ),
+        findsOneWidget,
+      );
       expect(gateway.redirectAck!.isCompleted, isFalse);
       gateway.redirectAck!.complete();
       await settle(tester);
@@ -935,7 +942,7 @@ void main() {
     expect(chat.busyInputMode, BusyInputMode.queue);
   });
 
-  testChatWidgets('existing long press queues only this message', (
+  testChatWidgets('no long press on send (v30): it queues nothing', (
     tester,
   ) async {
     final chat = await pumpChat(tester, mode: 'interrupt', busy: true);
@@ -945,16 +952,54 @@ void main() {
     // the animation finish.
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
-    final button = find.descendant(
-      of: find.byType(ConsoleSendButton),
-      matching: find.byType(GestureDetector),
-    );
-    await tester.longPress(button.first);
+    await tester.longPress(find.byType(ConsoleSendButton));
     await settle(tester);
     expect(gateway.calls, isEmpty);
-    expect(chat.queuedEntries.single.text, 'follow up');
+    expect(chat.queuedEntries, isEmpty);
     expect(chat.busyInputMode, BusyInputMode.interrupt);
   });
+
+  // L2 (the owner, 04-dic): the circle is [ConsoleSendFace.size] (34 dp, was 28).
+  // 1462 (the owner, T3): working with text, send is the plain 28 dp circle in
+  // every mode; the server's mode is only named in its tooltip.
+  for (final (mode, word) in [
+    ('steer', 'Steer'),
+    ('queue', 'Cola'),
+    ('interrupt', null),
+  ]) {
+    testChatWidgets('working + text in $mode mode: plain circle', (
+      tester,
+    ) async {
+      await pumpChat(tester, mode: mode, busy: true);
+      // Nothing written: the same flat circle is Stop (T3
+      // ThreadComposer.tsx showStopAction: no content and a stoppable turn).
+      expect(
+        tester.getSize(
+          find.descendant(
+            of: find.byKey(const ValueKey('stop')),
+            matching: find.byKey(const ValueKey('composer-send-face')),
+          ),
+        ),
+        const Size.square(ConsoleSendFace.size),
+      );
+      await tester.enterText(composerField(), 'follow up');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byKey(const ValueKey('composer-send-action')), findsNothing);
+      expect(
+        tester.getSize(find.byKey(const ValueKey('composer-send-face'))),
+        const Size.square(ConsoleSendFace.size),
+      );
+      if (word != null) {
+        expect(
+          tester
+              .widget<ConsoleSendButton>(find.byType(ConsoleSendButton))
+              .action,
+          isNotNull,
+        );
+      }
+    });
+  }
 
   for (final mode in ['interrupt', 'steer']) {
     testChatWidgets(

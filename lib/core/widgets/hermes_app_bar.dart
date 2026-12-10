@@ -7,26 +7,27 @@ import 'package:flutter/services.dart';
 import '../../l10n/app_localizations.dart';
 import '../design/floating.dart';
 import '../design/gel_surface.dart';
-import '../design/glass_strip.dart';
-import '../design/liquid_glass.dart';
 import '../design/modal.dart'
     show HermesAction, HermesMenuButton, showHermesMenu;
 import '../design/tokens.dart';
 import '../feedback/screen_help.dart' show ScreenHelpButton, showScreenHelp;
 import '../theme/app_theme.dart';
-import '../theme/glass_look.dart';
 import '../theme/theme_contrast.dart';
-import '../utils/responsive.dart';
-import 'dock.dart' show dockRailFootprint;
+import 'floating_chat_header.dart'
+    show ChatHeaderBandPainter, FloatingChatHeader;
 
-/// Header of every screen that is not a chat: floating pieces, no band.
+/// Header of every screen that is not a chat: floating pieces over the
+/// chat's frame (L2).
 ///
 /// Same API as Material's [AppBar] for the parameters the app uses, and it
 /// still builds one, so the status bar inset, the toolbar layout and the
 /// header semantics are the framework's. What changes is what is painted:
 ///
-///  * no background: the page shows through, and a list that passes
-///    [hermesUnderHeader] as its `clipBehavior` keeps scrolling under it;
+///  * behind it, the chat's frame (L2, the owner: «marco redondo en TODAS las
+///    pantallas»): the band of the theme's surface and, below it, the
+///    content card's rounded top in the theme's colour. A list that passes
+///    [hermesUnderHeader] as its `clipBehavior` scrolls under it and is cut
+///    by the card's edge;
 ///  * the leading control (given, or the implied back, close or menu
 ///    button) is a round floating button;
 ///  * the title sits in a floating pill, centred. A composite title (a
@@ -35,11 +36,7 @@ import 'dock.dart' show dockRailFootprint;
 ///    buttons that say what they do (a tooltip) move into a "more" menu.
 ///    A text or filled button, or any widget this bar does not know, is
 ///    left as it is, outside the pill;
-///  * the pieces are one [HermesGlassStrip] (Q9-CRISTAL): the composer's
-///    glass, one blur for all of them, over a soft fade of the page colour
-///    that keeps the status bar readable over rows passing underneath.
-///    Without blur (the device, reduced motion, high contrast) they are the
-///    chrome's lifted fill over the denser gradient of before. Nothing
+///  * the pieces wear the chrome's solid fill (carril M: no glass). Nothing
 ///    listens to the scroll.
 ///
 /// In the terminal themes ([HermesThemeColors.uppercaseTitles]) the title is
@@ -65,6 +62,7 @@ class HermesAppBar extends StatelessWidget implements PreferredSizeWidget {
     this.systemOverlayStyle,
     this.automaticallyImplyLeading = true,
     this.toolbarHeight,
+    this.leadingWidth,
     this.maxPillActions = 3,
     this.titleBadge,
     this.titleInPill = false,
@@ -87,14 +85,18 @@ class HermesAppBar extends StatelessWidget implements PreferredSizeWidget {
   final List<Widget>? actions;
   final PreferredSizeWidget? bottom;
 
-  /// Colour of the page behind the header. It tints the scrim and decides
-  /// the status bar icons; the header itself has no fill.
+  /// Colour of the page behind the header. The frame's band is the theme's
+  /// surface over it, and it decides the status bar icons.
   final Color? backgroundColor;
   final Color? foregroundColor;
   final IconThemeData? iconTheme;
   final TextStyle? titleTextStyle;
   final SystemUiOverlayStyle? systemOverlayStyle;
   final bool automaticallyImplyLeading;
+
+  /// Room for a wider leading control (a «Cancelar» text button, L2);
+  /// defaults to [kToolbarHeight].
+  final double? leadingWidth;
 
   /// Taller toolbar for composite titles; defaults to [kToolbarHeight].
   final double? toolbarHeight;
@@ -115,8 +117,8 @@ class HermesAppBar extends StatelessWidget implements PreferredSizeWidget {
   /// False leaves the leading control a plain icon.
   final bool floatingLeading;
 
-  /// False paints no scrim: a page that never scrolls under its header has
-  /// nothing to keep away from it.
+  /// Accepted so call sites keep compiling: since L2 every header draws
+  /// the chat's frame ([_HeaderFrame]), with or without it.
   final bool scrim;
 
   /// False keeps the pieces in the chrome of before, without blur: a page
@@ -138,7 +140,10 @@ class HermesAppBar extends StatelessWidget implements PreferredSizeWidget {
   static const double pieceSize = 44;
 
   /// How far below the header its scrim runs.
-  static const double scrimTail = HermesGlassStrip.fadeTail;
+  static const double scrimTail = HermesChrome.headerFade;
+
+  /// Floor alpha used by [bandAlpha] when computing readable header tint.
+  static const double _bandFloor = 0.42;
 
   /// How far below the header its veil fades out. It never reaches past the
   /// gap a page leaves under its header ([HermesSpace.pageTop]) nor the one
@@ -185,11 +190,7 @@ class HermesAppBar extends StatelessWidget implements PreferredSizeWidget {
     final extreme = chrome.dark ? Colors.white : Colors.black;
     // A little over the minimum: the painted alpha is quantised to 8 bits.
     const margin = 0.1;
-    for (
-      var alpha = HermesGlassStrip.fadeEdge;
-      alpha < 1;
-      alpha += bandAlphaStep
-    ) {
+    for (var alpha = _bandFloor; alpha < 1; alpha += bandAlphaStep) {
       final under = bandUnder(colors, alpha);
       if (ThemeContrast.ratio(chrome.ink, under) >= bandContrast + margin &&
           ThemeContrast.ratio(
@@ -246,25 +247,15 @@ class HermesAppBar extends StatelessWidget implements PreferredSizeWidget {
           fontWeight: titleInPill ? FontWeight.w700 : FontWeight.w600,
         );
     final shown = actions ?? const <Widget>[];
-    // The glass level asked for: off is the solid veil of before (the band
-    // only exists where the strip frosts it).
-    final band =
-        scrim && glass && GlassLookScope.levelOf(context) != GlassLevel.off;
-    // One layer for the whole header: rows scrolling under it repaint their
-    // own layer only. Its pieces are one strip of glass where rows pass
-    // under it (the scrim says so).
+    // Carril M (barrido de cristal líquido): sin HermesGlassStrip ni shader
+    // líquido. L2: detrás, el marco del chat ([_HeaderFrame]).
     return RepaintBoundary(
-      child: HermesGlassStrip(
-        enabled: scrim && glass,
-        liquid: HermesLiquid.header,
-        backdropFade: HermesGlassStrip.fadeEdge,
-        band: band,
-        child: AppBar(
+      child: AppBar(
           automaticallyImplyLeading: false,
           leading: lead == null || !floatingLeading
               ? lead
               : _FloatingLeading(child: lead),
-          leadingWidth: kToolbarHeight,
+          leadingWidth: leadingWidth ?? kToolbarHeight,
           title: !_hasTitle(resolvedTitle)
               ? null
               : titleInPill
@@ -298,9 +289,8 @@ class HermesAppBar extends StatelessWidget implements PreferredSizeWidget {
                 statusBarBrightness: dark ? Brightness.dark : Brightness.light,
               ),
           toolbarHeight: toolbarHeight,
-          flexibleSpace: scrim ? _HeaderScrim(color: page, band: band) : null,
+          flexibleSpace: _HeaderFrame(color: page),
         ),
-      ),
     );
   }
 
@@ -375,150 +365,134 @@ class HermesAppBar extends StatelessWidget implements PreferredSizeWidget {
 /// field or a view switch above it would paint its rows over them.
 const Clip hermesUnderHeader = Clip.none;
 
-/// What is behind the floating pieces.
-///
-/// With glass (the strip frosts, or only lost the zone to another strip) the
-/// header is a BAND of glass, as the dock is: the strip's one blur fills the
-/// measured rectangle of the header (status bar and bottom included) and a
-/// tint of the page colour, [HermesAppBar.bandAlpha] over the toolbar and a
-/// little more over the status bar, keeps the title at AA over any content
-/// that passes behind; it melts into the page in [HermesAppBar.veilTail]. No
-/// blur of its own and no listener to the scroll.
-///
-/// Without glass (high contrast, reduced motion, the policy: the strip is the
-/// chrome of before) it is the scrim ([HermesGlassStrip.fade]'s denser
-/// gradient) with the page colour SOLID from the top of the screen to the
-/// foot of the header and the same short fade below it: a row scrolled under
-/// the title never reads through it.
-///
-/// Both ignore pointers. Where a side rail is on screen the fade leaves its
-/// column alone: the rail sits in the body right under the header and a fade
-/// over its first control would dim it.
-class _HeaderScrim extends StatelessWidget {
-  const _HeaderScrim({required this.color, required this.band});
+/// What is behind the floating pieces (L2, the owner 04-dic: «marco redondo en
+/// TODAS las pantallas»): the chat's own frame ([ChatHeaderBandPainter]).
+/// The band of the theme's surface over [color] down to the header's foot
+/// and, below it, the content card's rounded top outlined in the
+/// separators' neutral tone ([FloatingChatHeader.edgeColor]). It replaces the flat veil with
+/// its fading scrim and tail: a row scrolled under the header is cut by
+/// the card's edge, as in the chat. Where a dock shell lays its rail beside
+/// the body ([HermesRailBeside]) the card starts at the rail's column; with
+/// no rail there, at the edge, whatever the window's size.
+class _HeaderFrame extends StatelessWidget {
+  const _HeaderFrame({required this.color});
 
   final Color color;
 
-  /// Whether the header is a band of glass (see [HermesAppBar.build]).
-  final bool band;
-
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).hermes;
-    final statusBar = MediaQuery.paddingOf(context).top;
-    final glass = band && HermesGlassStrip.of(context) != null;
-    final railColumn = Responsive.usesRail(context)
-        ? dockRailFootprint(context)
-        : 0.0;
-    final alpha = HermesAppBar.bandAlpha(colors);
+    final scaffold = Scaffold.maybeOf(context);
     return IgnorePointer(
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final extent = constraints.maxHeight + HermesAppBar.scrimTail;
-          final statusStop = extent.isFinite && extent > 0
-              ? (statusBar / extent).clamp(0.0, 0.6)
-              : 0.0;
-          final foot = glass ? alpha : 1.0;
-          final Widget body;
-          if (glass && constraints.maxHeight.isFinite) {
-            final bandStop = constraints.maxHeight > 0
-                ? (statusBar / constraints.maxHeight).clamp(0.0, 1.0)
-                : 0.0;
-            body = HermesGlassPiece.band(
-              child: DecoratedBox(
-                key: const ValueKey('hermes-app-bar-glass'),
-                position: DecorationPosition.background,
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      color.withValues(
-                        alpha: (alpha + HermesAppBar.statusLift).clamp(
-                          0.0,
-                          1.0,
-                        ),
-                      ),
-                      color.withValues(alpha: alpha),
-                      color.withValues(alpha: alpha),
-                    ],
-                    stops: [0, bandStop, 1],
-                  ),
-                ),
-                child: Align(
-                  alignment: Alignment.bottomCenter,
-                  child: SizedBox(
-                    height: 1,
-                    width: double.infinity,
-                    child: DecoratedBox(
-                      key: const ValueKey('hermes-app-bar-glass-edge'),
-                      decoration: BoxDecoration(
-                        color: HermesGlassRim.edgeOf(HermesChrome.of(colors)),
-                      ),
-                    ),
-                  ),
-                ),
+      child: scaffold == null
+          ? _paint(context, 0)
+          : ValueListenableBuilder<double>(
+              valueListenable: HermesRailBeside.of(scaffold),
+              builder: (context, start, _) => _paint(context, start),
+            ),
+    );
+  }
+
+  Widget _paint(BuildContext context, double start) {
+    final colors = Theme.of(context).hermes;
+    return LayoutBuilder(
+      builder: (context, constraints) => Stack(
+        clipBehavior: Clip.none,
+        fit: StackFit.expand,
+        children: [
+          Positioned(
+            left: 0,
+            right: 0,
+            top: 0,
+            bottom: -FloatingChatHeader.panelRadius,
+            child: CustomPaint(
+              key: const ValueKey('hermes-app-bar-frame'),
+              painter: ChatHeaderBandPainter(
+                color: ThemeContrast.composite(colors.surface, color),
+                extent: constraints.maxHeight,
+                inset: 0,
+                depth: 0,
+                edge: FloatingChatHeader.edgeColor(colors),
+                start: start,
               ),
-            );
-          } else {
-            body = ColoredBox(
-              key: const ValueKey('hermes-app-bar-veil'),
-              color: color,
-            );
-          }
-          return Stack(
-            clipBehavior: Clip.none,
-            fit: StackFit.expand,
-            children: [
-              if (!glass)
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  top: 0,
-                  bottom: -HermesAppBar.scrimTail,
-                  child: DecoratedBox(
-                    key: const ValueKey('hermes-app-bar-scrim'),
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          color.withValues(alpha: 0.97),
-                          color.withValues(alpha: 0.9),
-                          color.withValues(alpha: 0.62),
-                          color.withValues(alpha: 0),
-                        ],
-                        stops: [0, statusStop, 0.68, 1],
-                      ),
-                    ),
-                  ),
-                ),
-              Positioned.fill(child: body),
-              Positioned(
-                left: railColumn,
-                right: 0,
-                bottom: -HermesAppBar.veilTail,
-                height: HermesAppBar.veilTail,
-                child: DecoratedBox(
-                  key: const ValueKey('hermes-app-bar-veil-tail'),
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        color.withValues(alpha: foot),
-                        color.withValues(alpha: 0),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          );
-        },
+            ),
+          ),
+        ],
       ),
     );
   }
+}
+
+/// L2: the side rail a dock shell lays beside a [Scaffold]'s body, as its
+/// header sees it. The header ([HermesAppBar]) is not inside the body, so
+/// the shell tells it through the Scaffold: [of] is how far from the left
+/// the body's card starts, 0 with no rail beside it.
+abstract final class HermesRailBeside {
+  static final Expando<ValueNotifier<double>> _beside =
+      Expando<ValueNotifier<double>>('HermesRailBeside');
+
+  /// The rail's column beside [scaffold]'s body; 0 without a rail.
+  static ValueNotifier<double> of(ScaffoldState scaffold) =>
+      _beside[scaffold] ??= ValueNotifier<double>(0);
+}
+
+/// Wraps a body laid beside a side rail: while it is mounted, the
+/// enclosing [Scaffold]'s header starts its card [footprint] from the left
+/// ([HermesRailBeside]). It is told after the frame, never while building.
+class HermesRailBesideMark extends StatefulWidget {
+  const HermesRailBesideMark({
+    required this.footprint,
+    required this.child,
+    super.key,
+  });
+
+  final double footprint;
+  final Widget child;
+
+  @override
+  State<HermesRailBesideMark> createState() => _HermesRailBesideMarkState();
+}
+
+class _HermesRailBesideMarkState extends State<HermesRailBesideMark> {
+  ValueNotifier<double>? _told;
+
+  void _tell(double value) {
+    final scaffold = Scaffold.maybeOf(context);
+    final beside = scaffold == null ? null : HermesRailBeside.of(scaffold);
+    if (!identical(beside, _told)) _reset();
+    _told = beside;
+    if (beside == null || beside.value == value) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && identical(_told, beside)) beside.value = value;
+    });
+  }
+
+  void _reset() {
+    final told = _told;
+    if (told == null) return;
+    _told = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) => told.value = 0);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _tell(widget.footprint);
+  }
+
+  @override
+  void didUpdateWidget(HermesRailBesideMark oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.footprint != widget.footprint) _tell(widget.footprint);
+  }
+
+  @override
+  void dispose() {
+    _reset();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 class _FloatingLeading extends StatelessWidget {
@@ -538,10 +512,7 @@ class _FloatingLeading extends StatelessWidget {
             IconButtonTheme(
               key: const ValueKey('hermes-app-bar-leading'),
               data: IconButtonThemeData(
-                style: HermesAppBar.roundButtonStyle(
-                  chrome,
-                  fill: HermesGlassStrip.of(context)?.veil,
-                ),
+                style: HermesAppBar.roundButtonStyle(chrome),
               ),
               child: child,
             ),
@@ -711,10 +682,15 @@ class HermesTitleBadge extends StatelessWidget {
     final chrome = HermesChrome.of(colors);
     final tint = chrome.ink.withValues(alpha: tintOpacity);
     Color on(Color under) => ThemeContrast.composite(tint, under);
+    final veil = chrome.opaque.withValues(alpha: HermesChrome.veilOpacity);
+    final faded = ThemeContrast.composite(
+      colors.background.withValues(alpha: HermesAppBar._bandFloor),
+      chrome.dark ? Colors.white : Colors.black,
+    );
     final under = [
       on(chrome.opaque),
-      on(HermesGlassStrip.worstUnder(colors)),
-      on(HermesGlassStrip.ownUnder(colors)),
+      on(ThemeContrast.composite(veil, faded)),
+      on(ThemeContrast.composite(veil, colors.background)),
     ];
     return ThemeContrast.adjustForContrast(
       chrome.mutedInk,

@@ -25,7 +25,23 @@ enum GroupMethod {
   /// `groups.attachment.upload` / `groups.attachment.download`, both handled
   /// by `gateway/session_hosted_attachments.py`).
   attachmentUpload('groups.attachment.upload'),
-  attachmentDownload('groups.attachment.download');
+  attachmentDownload('groups.attachment.download'),
+
+  /// Team settings: purpose, shared notes, routing and lead
+  /// (`tui_gateway/contracts/groups_bot_relay.py` `GroupsContextParams`,
+  /// stored by `gateway/hosted_room_context.py::set_room_context`).
+  context('groups.context'),
+
+  /// One more budget for a discussion paused at its cap
+  /// (`GroupsContinueParams`, `hosted_room_service.py::continue_room`).
+  /// `continue` is a Dart keyword, hence the longer name.
+  continueDiscussion('groups.continue'),
+
+  /// Drop one indeterminate task, fenced on its exact attempt
+  /// (`tui_gateway/contracts/canonical.py` `GroupsDiscardParams`: member,
+  /// task and execution generation). Only a gateway that owns the room
+  /// lists it (`methods_groups.py`: the local handler always refuses).
+  discard('groups.discard');
 
   final String wire;
   const GroupMethod(this.wire);
@@ -55,6 +71,11 @@ final class GroupsCapabilities {
   final int maxLogLimit;
   final Set<GroupMethod> methods;
 
+  /// `seatable_profiles`: the bots a new room may seat. Null when the
+  /// gateway names none (older gateways, or no limit): every bot may sit,
+  /// as ccode `seatableBots` (`src/hermes/rooms.ts`) reads it.
+  final List<String>? seatableProfiles;
+
   const GroupsCapabilities._({
     required this.connectionId,
     required this.generation,
@@ -62,6 +83,7 @@ final class GroupsCapabilities {
     required this.driverReady,
     required this.maxLogLimit,
     required this.methods,
+    this.seatableProfiles,
   });
 
   static GroupsCapabilities? tryParse(
@@ -93,6 +115,18 @@ final class GroupsCapabilities {
       if (method != null) parsed.add(method);
     }
     if (!parsed.contains(GroupMethod.capabilities)) return null;
+    // An optional hint: a malformed list is read as absent (every bot may
+    // sit; Hermes still refuses a roster it cannot seat), never as a reason
+    // to drop the whole capability evidence.
+    final seatable = raw['seatable_profiles'];
+    List<String>? seatableProfiles;
+    if (seatable is List && seatable.every((entry) => entry is String)) {
+      seatableProfiles = List.unmodifiable(
+        seatable.cast<String>().map((name) => name.trim()).toSet().where(
+          (name) => name.isNotEmpty,
+        ),
+      );
+    }
     return GroupsCapabilities._(
       connectionId: connectionId,
       generation: generation,
@@ -100,8 +134,13 @@ final class GroupsCapabilities {
       driverReady: driver,
       maxLogLimit: limit,
       methods: Set.unmodifiable(parsed),
+      seatableProfiles: seatableProfiles,
     );
   }
+
+  /// Whether [profile] may sit in a new room: listed, or nothing is listed.
+  bool canSeat(String profile) =>
+      seatableProfiles?.contains(profile.trim()) ?? true;
 
   bool supports(GroupMethod method) =>
       method != GroupMethod.promote &&
@@ -116,6 +155,10 @@ final class GroupsCapabilities {
           // driver check), and Desktop offers it on the method list alone
           // (`canonical-group-capabilities.ts::offersGroupMethod`).
           method == GroupMethod.attachmentDownload ||
+          // Every write, `context`, `continue` and `discard` included, waits
+          // for the driver as rename does: `continue`/`discard` are execution
+          // methods on the server (`gateway/session_group_controls.py`), and
+          // a settings change only matters to a room that can run.
           driverReady);
 
   bool get hasSharedRoomSurface =>
@@ -677,6 +720,21 @@ final class HostedGroupActor {
 
   /// The only actor identity permitted to cross the presentation boundary.
   String get publicLabel => displayName ?? kind;
+
+  /// A post a cron job delivered to the room (issue #238). Hermes writes it
+  /// as `message.user` with a `user` actor whose id is `cron:<job_id>` (or
+  /// `cron-notice:<job_id>` for the job's notices) and the job name as
+  /// `display_name`: someone else, never the owner.
+  bool get isScheduled =>
+      kind == 'user' &&
+      (id.startsWith('cron:') || id.startsWith('cron-notice:'));
+
+  /// A cron job's notice (`cron-notice:<job_id>`), shown as a notice.
+  bool get isScheduledNotice => kind == 'user' && id.startsWith('cron-notice:');
+
+  /// The room owner, from any of their devices: a `user` actor that is not
+  /// a scheduled sender.
+  bool get isOwner => kind == 'user' && !isScheduled;
 }
 
 final class HostedGroupAuthority {

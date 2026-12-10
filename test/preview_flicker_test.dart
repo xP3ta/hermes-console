@@ -18,6 +18,9 @@ import 'package:hermes_android/core/services/media_prefetcher.dart';
 import 'package:hermes_android/core/theme/app_theme.dart';
 import 'package:hermes_android/core/widgets/artifact_viewer/web_preview.dart';
 import 'package:hermes_android/core/widgets/attachment_card.dart';
+import 'package:hermes_android/core/widgets/chat/embeds/embed_consent_store.dart';
+import 'package:hermes_android/core/widgets/chat/embeds/html_preview_frame.dart'
+    show debugResetHtmlPreviewFrames;
 import 'package:hermes_android/l10n/app_localizations.dart';
 import 'package:webview_flutter_platform_interface/webview_flutter_platform_interface.dart';
 
@@ -129,16 +132,21 @@ void main() {
 
   group('an HTML page downloaded for the first time', () {
     late Directory temp;
+    late FakeWebViewPlatform web;
 
     setUp(() {
       temp = Directory.systemTemp.createTempSync('preview-first-');
+      debugResetHtmlPreviewFrames();
+      EmbedConsentStore.debugUse(null);
       GeneratedMediaAttachmentCard.clearReadyMemoForTesting();
       MediaPrefetcher.instance.resetForTesting();
       GeneratedMediaService.cacheRootForTesting = temp;
-      WebViewPlatform.instance = FakeWebViewPlatform();
+      WebViewPlatform.instance = web = FakeWebViewPlatform();
     });
 
     tearDown(() {
+      EmbedConsentStore.debugUse(null);
+      debugResetHtmlPreviewFrames();
       GeneratedMediaService.cacheRootForTesting = null;
       if (temp.existsSync()) temp.deleteSync(recursive: true);
     });
@@ -194,8 +202,9 @@ void main() {
       }
       expect(loading, findsOneWidget);
       expect(find.byType(GeneratedFileCard), findsNothing);
+      // The live preview's own box.
       expect(
-        find.byKey(const ValueKey('inline-web-preview-placeholder')),
+        find.byKey(const ValueKey('html-preview-placeholder')),
         findsOneWidget,
       );
       expect(find.byType(LinearProgressIndicator), findsOneWidget);
@@ -213,12 +222,76 @@ void main() {
       }
       expect(ready, findsOneWidget);
       expect(loading, findsNothing);
-      for (var i = 0; i < 30; i++) {
+      final webview = find.byKey(const ValueKey('fake-platform-webview'));
+      for (var i = 0; i < 40; i++) {
+        if (webview.evaluate().isEmpty) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)),
+          );
+        }
         await tester.pump(const Duration(milliseconds: 16));
         expect(height(tester), reserved, reason: 'frame $i after the file');
       }
-      expect(find.byKey(const ValueKey('inline-web-preview')), findsOneWidget);
+      // Ready with autoShowCards on (default), it runs live without tapping.
+      expect(webview, findsOneWidget);
+      expect(find.byKey(const ValueKey('html-preview-run')), findsNothing);
+      expect(find.byKey(const ValueKey('inline-web-preview')), findsNothing);
+      expect(web.controllers, hasLength(1));
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
     });
+
+    testWidgets(
+      'with autoShowCards off, holds the place without jumping and waits for Run preview',
+      (tester) async {
+        final store = EmbedConsentStore.forTesting(null);
+        await store.setAutoShowCards(false);
+        EmbedConsentStore.debugUse(store);
+
+        final file = File('${temp.path}/report.html')
+          ..writeAsStringSync('<!doctype html><p>report</p>');
+        final arrived = Completer<File>();
+        await tester.pumpWidget(
+          _host(
+            GeneratedMediaAttachmentCard(
+              reference: page('report.html'),
+              autoLoad: true,
+              readyMemoKey: _scope,
+              load: (onProgress, _) {
+                onProgress(10, 40);
+                return arrived.future;
+              },
+            ),
+          ),
+        );
+        final progress = find.byType(LinearProgressIndicator);
+        for (var i = 0; i < 40 && progress.evaluate().isEmpty; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+          expect(find.byType(GeneratedFileCard), findsNothing);
+        }
+        await tester.pump(const Duration(milliseconds: 400));
+        final reserved = height(tester);
+        expect(reserved, greaterThan(200));
+
+        arrived.complete(file);
+        for (var i = 0; i < 80 && ready.evaluate().isEmpty; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)),
+          );
+          await tester.pump(const Duration(milliseconds: 16));
+          expect(height(tester), reserved, reason: 'frame $i');
+        }
+        expect(ready, findsOneWidget);
+        expect(loading, findsNothing);
+        for (var i = 0; i < 30; i++) {
+          await tester.pump(const Duration(milliseconds: 16));
+          expect(height(tester), reserved, reason: 'frame $i after the file');
+        }
+        expect(find.byKey(const ValueKey('html-preview-run')), findsOneWidget);
+        expect(find.byKey(const ValueKey('inline-web-preview')), findsNothing);
+        expect(web.controllers, isEmpty);
+      },
+    );
 
     testWidgets('Cancel is in the box and goes back to the compact card '
         'with its Download button', (tester) async {

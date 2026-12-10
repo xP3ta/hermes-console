@@ -1,0 +1,141 @@
+{
+  "method": "repos.clone",
+  "request": {
+    "jsonrpc": "2.0",
+    "id": 80,
+    "method": "repos.clone",
+    "params": {
+      "host": "ssh_CasaAAAAAAAAAAAAAAAAAA",
+      "url": "https://github.com/me/tienda.git",
+      "parent": "/home/me/src"
+    }
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 80,
+    "result": {
+      "op": "clo_Cl0neAAAAAAAAAAAAAAAAA",
+      "state": "running",
+      "name": "tienda"
+    }
+  },
+  "examples": [
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 81,
+        "method": "repos.clone",
+        "params": {
+          "host": "local",
+          "url": "https://gitlab.com/me/notas",
+          "parent": "/home/me/proyectos",
+          "name": "notas-2"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 81,
+        "result": {
+          "op": "clo_Cl0neBAAAAAAAAAAAAAAAA",
+          "state": "running",
+          "name": "notas-2"
+        }
+      }
+    }
+  ],
+  "errors": [
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 82,
+        "method": "repos.clone",
+        "params": {
+          "host": "local",
+          "url": "https://token@github.com/me/x.git",
+          "parent": "/home/me/src"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 82,
+        "error": {
+          "code": -32000,
+          "message": "only an https:// address without a user, password, query or fragment",
+          "data": {
+            "reason": "refused"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 83,
+        "method": "repos.clone",
+        "params": {
+          "host": "local",
+          "url": "git@github.com:me/x.git",
+          "parent": "/home/me/src"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 83,
+        "error": {
+          "code": -32000,
+          "message": "only an https:// address of a repository can be cloned",
+          "data": {
+            "reason": "refused"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 84,
+        "method": "repos.clone",
+        "params": {
+          "host": "local",
+          "url": "https://github.com/me/x",
+          "parent": "/etc"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 84,
+        "error": {
+          "code": -32000,
+          "message": "the folder is not inside an allowed root",
+          "data": {
+            "reason": "forbidden_cwd"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 85,
+        "method": "repos.clone",
+        "params": {
+          "host": "ssh_NewAAAAAAAAAAAAAAAAAAA",
+          "url": "https://github.com/me/x",
+          "parent": "/srv"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 85,
+        "error": {
+          "code": -32000,
+          "message": "confirm this host's key first",
+          "data": {
+            "reason": "host_untrusted"
+          }
+        }
+      }
+    }
+  ],
+  "notes": "§10.19 [owner only, feature `clone`]. Only https:// with a host, no user/password/query/fragment; the new folder = `name` or the URL's last part (.git off): letters, digits, ._- , not starting with . or -; it must not exist. Local: `parent` inside roots.list; private repos with the server's own sign-in (anonymous first, then GITHUB_TOKEN/gh/git credential as a one-shot header; never in the URL, argv or .git/config). SSH host: `parent` absolute there; that host's own git and credentials only. Poll repos.clone.status."
+}

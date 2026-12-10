@@ -46,10 +46,16 @@ class AdminIntegrationsScreen extends StatefulWidget {
   /// [gateway]'s own (the server's profile) when null.
   final HermesMcpProvisioningGateway? mcpGateway;
 
+  /// Edits a webhook keeping its secret (the Console Agents plugin's
+  /// `webhooks.update`); without it, or when the server does not offer it,
+  /// «Edit» re-creates the webhook after the owner confirms the new secret.
+  final HermesWebhookEditor? webhookEditor;
+
   const AdminIntegrationsScreen({
     required this.gateway,
     this.webhookGateway,
     this.mcpGateway,
+    this.webhookEditor,
     this.readOnly = false,
     this.initialSection = AdminIntegrationsSection.mcp,
     this.title,
@@ -336,6 +342,92 @@ class _AdminIntegrationsScreenState extends State<AdminIntegrationsScreen> {
     } finally {
       if (mounted) setState(() => _busyWebhooks.remove(actionId));
     }
+  }
+
+  /// «Edit»: in place with [AdminIntegrationsScreen.webhookEditor] when the
+  /// server keeps the secret; otherwise Hermes' create over the same name,
+  /// which mints a new secret (`ops.py` create_webhook): said first, shown
+  /// once after.
+  Future<void> _editWebhook(WebhookRoute route) async {
+    final gateway = _webhookGateway;
+    final actionId = 'edit:${route.name}';
+    if (gateway == null ||
+        widget.readOnly ||
+        _busyWebhooks.contains(actionId)) {
+      return;
+    }
+    final copy = AdminIntegrationsCopy.of(context);
+    setState(() => _busyWebhooks.add(actionId));
+    var keeps = false;
+    try {
+      keeps = await widget.webhookEditor?.keepsSecret() ?? false;
+    } on Object {
+      keeps = false;
+    }
+    if (!mounted) return;
+    setState(() => _busyWebhooks.remove(actionId));
+    if (!keeps) {
+      final approved = await _confirm(
+        title: copy.editRecreateTitle,
+        body: copy.editRecreateBody,
+        action: copy.editRecreateAction,
+        destructive: true,
+      );
+      if (!approved || !mounted) return;
+    }
+    final draft = await pushHermesFormPage<WebhookDraft>(
+      context,
+      name: 'webhook-edit',
+      builder: (_) => WebhookDraftSurface(initial: route, keepsSecret: keeps),
+    );
+    if (draft == null || !mounted) return;
+    final changes = webhookEditChanges(route, draft);
+    if (changes.isEmpty) {
+      _showNotice(copy.editNothing, FeedbackKind.routine);
+      return;
+    }
+    if (!await _verifyLock(copy.editWebhook) || !mounted) return;
+    setState(() => _busyWebhooks.add(actionId));
+    WebhookCreateReceipt? receipt;
+    try {
+      if (keeps) {
+        await widget.webhookEditor!.updateWebhook(route.name, changes);
+        if (mounted) _showNotice(copy.webhookUpdated, FeedbackKind.routine);
+      } else {
+        receipt = await gateway.createWebhook(draft.withScript(route.script));
+        // Hermes' create turns it on; it stays as the owner had it.
+        if (!route.enabled) {
+          await gateway.setWebhookEnabled(route.name, false);
+        }
+      }
+    } on WebhookEditConflict {
+      if (mounted) _showNotice(copy.editConflict);
+    } on WebhookEditRefused catch (error) {
+      if (mounted) {
+        _showNotice(
+          error.gone
+              ? copy.editGone
+              : error.message.trim().isEmpty
+              ? copy.editFailed
+              : copy.editRefused(error.message.trim()),
+        );
+      }
+    } catch (error) {
+      if (mounted) _showFailure(error);
+    } finally {
+      if (mounted) setState(() => _busyWebhooks.remove(actionId));
+    }
+    if (!mounted) return;
+    if (receipt case final oneShot?) {
+      await showHermesFloatingSurface<void>(
+        context: context,
+        surfaceKey: const ValueKey('webhook-receipt-surface'),
+        maxWidth: 560,
+        barrierDismissible: false,
+        builder: (_) => WebhookReceiptSurface(receipt: oneShot),
+      );
+    }
+    await _loadWebhooks(force: true);
   }
 
   Future<void> _deleteWebhook(WebhookRoute route) async {
@@ -648,6 +740,7 @@ class _AdminIntegrationsScreenState extends State<AdminIntegrationsScreen> {
                         (action) => action.endsWith(':${route.name}'),
                       ),
                       onChanged: (enabled) => _toggleWebhook(route, enabled),
+                      onEdit: () => _editWebhook(route),
                       onDelete: () => _deleteWebhook(route),
                     ),
                 ],
@@ -763,6 +856,7 @@ class _WebhookRow extends StatelessWidget {
   final bool readOnly;
   final bool busy;
   final ValueChanged<bool> onChanged;
+  final VoidCallback onEdit;
   final VoidCallback onDelete;
 
   const _WebhookRow({
@@ -771,6 +865,7 @@ class _WebhookRow extends StatelessWidget {
     required this.readOnly,
     required this.busy,
     required this.onChanged,
+    required this.onEdit,
     required this.onDelete,
   });
 
@@ -795,11 +890,20 @@ class _WebhookRow extends StatelessWidget {
               if (!readOnly)
                 HermesMenuButton<String>(
                   tooltip: copy.moreOptions,
+                  key: ValueKey('webhook-menu-${route.name}'),
                   onSelected: (action) {
+                    if (action == 'edit') onEdit();
                     if (action == 'delete') onDelete();
                   },
                   actions: (_) => [
                     HermesAction(
+                      key: ValueKey('webhook-edit-${route.name}'),
+                      value: 'edit',
+                      label: copy.editWebhook,
+                      icon: HIcons.edit_outlined,
+                    ),
+                    HermesAction(
+                      key: ValueKey('webhook-delete-${route.name}'),
                       value: 'delete',
                       label: copy.delete,
                       destructive: true,

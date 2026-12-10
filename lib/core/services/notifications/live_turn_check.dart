@@ -21,15 +21,16 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../utils/assistant_content.dart'
-    show hasPrivateTranscriptClassifier, finalizedPublicAssistantText;
+    show hasPrivateTranscriptClassifier;
 import '../../utils/chat_turn.dart' show isRealUserTurn;
 import '../../utils/session_timestamp.dart';
 import '../connection_manager.dart';
 import 'live_turn_notifications.dart';
 import 'notification_action_drain.dart' show loadConnectionsForActions;
-import 'notification_preview.dart';
+import 'notification_service.dart' show NotificationService;
 import 'rich_notifications.dart' show PlatformRichNotifications;
 import 'session_attention.dart';
+import 'followed_reply.dart';
 
 /// How long and how often the background check runs. Dart owns it; the
 /// worker only follows `nextDelayMs`.
@@ -104,18 +105,26 @@ enum LiveTurnRemoteState {
 }
 
 class LiveTurnRemoteOutcome {
-  const LiveTurnRemoteOutcome(this.state, {this.preview = '', this.endedAtMs});
+  const LiveTurnRemoteOutcome(
+    this.state, {
+    this.preview = '',
+    this.endedAtMs,
+    this.submissionId,
+  });
 
   static const unknown = LiveTurnRemoteOutcome(LiveTurnRemoteState.unknown);
   static const running = LiveTurnRemoteOutcome(LiveTurnRemoteState.running);
 
   final LiveTurnRemoteState state;
 
-  /// First words of the final answer, already redacted ([notificationPreview]).
+  /// The final answer, line by line, without code or credentials and
+  /// bounded ([NotificationService.replyPreviewSource]); the notice shapes
+  /// it.
   final String preview;
 
   /// Server time of the final row.
   final int? endedAtMs;
+  final String? submissionId;
 
   bool get over =>
       state == LiveTurnRemoteState.finished ||
@@ -193,6 +202,7 @@ LiveTurnRemoteOutcome liveTurnOutcomeOf(
     failed ? LiveTurnRemoteState.failed : LiveTurnRemoteState.finished,
     preview: failed ? '' : _publicPreview(last),
     endedAtMs: (endedAt * 1000).round(),
+    submissionId: replySubmissionId(rows[user]['display_metadata']),
   );
 }
 
@@ -215,14 +225,18 @@ String _publicPreview(Map<String, dynamic> row) {
             .whereType<String>()
             .join('\n')
       : '';
-  return notificationPreview(finalizedPublicAssistantText(text));
+  // The answer as the chat's own reply notice gets it (#233): lines kept, so
+  // the silence rules and the expanded card see the reply as written, with
+  // credentials and code out before it is bounded
+  // ([NotificationService.replyPreviewSource]); the notice shapes the rest.
+  return NotificationService.replyPreviewSource(text);
 }
 
 /// What one run of the check did.
 class LiveTurnCheckPass {
   const LiveTurnCheckPass({
     required this.pending,
-    this.ended = const [],
+    this.endedTurns = const [],
     this.reached = const {},
     this.unreachable = const {},
   });
@@ -239,7 +253,8 @@ class LiveTurnCheckPass {
   final Set<String> unreachable;
 
   /// Sessions whose turn this run found over (and announced).
-  final List<String> ended;
+  final List<LiveTurnSnapshot> endedTurns;
+  List<String> get ended => endedTurns.map((turn) => turn.sessionId).toList();
 }
 
 /// One run of the check over the turns whose rows are in the tray.
@@ -279,7 +294,7 @@ class LiveTurnBackgroundCheck {
       return const LiveTurnCheckPass(pending: 0);
     }
     var pending = 0;
-    final ended = <String>[];
+    final ended = <LiveTurnSnapshot>[];
     final reached = <String>{};
     final unreachable = <String>{};
     final clock = Stopwatch()..start();
@@ -308,7 +323,17 @@ class LiveTurnBackgroundCheck {
         pending++;
         continue;
       }
-      final owner = turn.profile.trim().toLowerCase();
+      final identity = turn.turn;
+      if (identity?.submissionId != null &&
+          outcome.submissionId != null &&
+          identity!.submissionId != outcome.submissionId) {
+        pending++;
+        continue;
+      }
+      identity?.submissionId ??= outcome.submissionId;
+      final owner = identity == null
+          ? turn.profile.trim().toLowerCase()
+          : turn.profile.trim();
       await deliver(
         SessionAttentionSignal(
           kind: outcome.state == LiveTurnRemoteState.failed
@@ -321,13 +346,16 @@ class LiveTurnBackgroundCheck {
           preview: outcome.preview,
           endedAtMs: outcome.endedAtMs,
           backgroundCheck: true,
+          turn: identity,
+          notifyOnFinish: turn.notifyOnFinish,
+          surface: turn.surface,
         ),
       );
-      ended.add(turn.sessionId);
+      ended.add(turn);
     }
     return LiveTurnCheckPass(
       pending: pending,
-      ended: ended,
+      endedTurns: ended,
       reached: reached,
       unreachable: unreachable,
     );

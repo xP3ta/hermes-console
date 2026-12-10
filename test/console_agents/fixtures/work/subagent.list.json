@@ -1,0 +1,96 @@
+{
+  "method": "subagent.list",
+  "request": {
+    "jsonrpc": "2.0",
+    "id": 70,
+    "method": "subagent.list",
+    "params": {
+      "session_id": "cas_C0deAAAAAAAAAAAAAAAAAA"
+    }
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 70,
+    "result": {
+      "subagents": [
+        {
+          "subagent_id": "toolu_01BuscarSesion00000001",
+          "parent_id": null,
+          "depth": 0,
+          "goal": "Buscar dónde se usa la sesión",
+          "delegation_id": "claude-msg_01",
+          "model": null,
+          "started_at": 1795800030.0,
+          "status": "completed",
+          "tool_count": 3,
+          "last_tool": "search_files",
+          "accepting_steer": false,
+          "child_session_id": null,
+          "root_session": "cas_C0deAAAAAAAAAAAAAAAAAA",
+          "origin": "native",
+          "agent": "claude",
+          "name": "general-purpose",
+          "can_stop": false,
+          "duration_seconds": 22.0,
+          "summary": "Se usa en sesion.js y ajustes.js.",
+          "input_tokens": null,
+          "output_tokens": null,
+          "total_tokens": 34059,
+          "cost_usd": null
+        },
+        {
+          "subagent_id": "toolu_01EscribirPruebas0002",
+          "parent_id": null,
+          "depth": 0,
+          "goal": "Escribir las pruebas",
+          "delegation_id": "claude-msg_01",
+          "model": null,
+          "started_at": 1795800092.0,
+          "status": "running",
+          "tool_count": 2,
+          "last_tool": "patch",
+          "accepting_steer": false,
+          "child_session_id": null,
+          "root_session": "cas_C0deAAAAAAAAAAAAAAAAAA",
+          "origin": "native",
+          "agent": "claude",
+          "name": "general-purpose",
+          "can_stop": false,
+          "duration_seconds": null,
+          "summary": null,
+          "input_tokens": null,
+          "output_tokens": null,
+          "total_tokens": 31024,
+          "cost_usd": null
+        },
+        {
+          "subagent_id": "sa-0-1a2b3c4d",
+          "parent_id": null,
+          "depth": 0,
+          "goal": "Comprobar el cierre de sesión",
+          "delegation_id": "dlg-9f8e7d6c",
+          "model": null,
+          "started_at": 1795800111.0,
+          "status": "running",
+          "tool_count": 1,
+          "last_tool": "terminal",
+          "accepting_steer": true,
+          "child_session_id": "cas_He1perAAAAAAAAAAAAAAAA",
+          "root_session": "cas_C0deAAAAAAAAAAAAAAAAAA",
+          "origin": "requested",
+          "agent": "codex",
+          "name": "Codex",
+          "can_stop": true,
+          "duration_seconds": null,
+          "summary": null,
+          "input_tokens": null,
+          "output_tokens": null,
+          "total_tokens": null,
+          "cost_usd": null
+        }
+      ],
+      "delegations": []
+    }
+  },
+  "notes": "§10.17. Hermes' shape; session_id is a team agent of the thread."
+}

@@ -9,7 +9,7 @@ import 'package:hermes_android/core/models/activity_snapshot.dart';
 import 'package:hermes_android/core/models/subagent_activity.dart';
 import 'package:hermes_android/core/theme/app_theme.dart';
 import 'package:hermes_android/core/widgets/chat/chat_live_icon.dart';
-import 'package:hermes_android/core/widgets/chat/chat_queue_chip.dart';
+import 'package:hermes_android/core/widgets/chat/console_work_pill.dart';
 import 'package:hermes_android/core/widgets/chat/turn_activity_pill.dart';
 import 'package:hermes_android/core/widgets/subagent_activity_card.dart';
 import 'package:hermes_android/l10n/app_localizations.dart';
@@ -384,10 +384,10 @@ void main() {
           onTap: () {},
         );
 
-    // The live look (9 nov 2026): the live card carries a turning ring (the
-    // action in hand is a row of the window under it), and the settled line
-    // a green ring with its check inside, or the error sign if it failed.
-    testWidgets('the live row shows the turning ring, whatever the glyph', (
+    // v34 (the owner, 2 dic; T3 real-08, threadExecution.ts:845-871): the live
+    // row has no turning ring, whatever the glyph: «Trabajando N s» in one
+    // line and the action under it. The settled line keeps its outcome.
+    testWidgets('the live row shows no turning ring, whatever the glyph', (
       tester,
     ) async {
       for (final glyph in [
@@ -405,7 +405,7 @@ void main() {
             of: find.byType(TurnInlineActivity),
             matching: find.byKey(const ValueKey('live-ring-spinner')),
           ),
-          findsOneWidget,
+          findsNothing,
           reason: '${glyph?.id}',
         );
       }
@@ -492,10 +492,11 @@ void main() {
       );
       expect(tester.takeException(), isNull);
       final card = tester.getRect(find.byKey(const ValueKey('live-turn-card')));
-      for (final key in ['chat-inline-activity-clock', 'chat-inline-activity-count']) {
-        final rect = tester.getRect(find.byKey(ValueKey(key)));
-        expect(rect.right, lessThanOrEqualTo(card.right), reason: key);
-      }
+      // v34 (T3): no tool count in the live line, only the clock.
+      final clock = tester.getRect(
+        find.byKey(const ValueKey('chat-inline-activity-clock')),
+      );
+      expect(clock.right, lessThanOrEqualTo(card.right));
       final label = tester.getRect(
         find.byKey(const ValueKey('chat-inline-activity-text')),
       );
@@ -503,20 +504,30 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
 
-    testWidgets('the queue chip shows the queued icon', (tester) async {
+    // Owner's v30: the queue chip became the one pill's «N en cola»
+    // segment, marked by the queue icon (no live glyph in the flat pill).
+    testWidgets('the pill\'s queue segment shows the queue icon', (
+      tester,
+    ) async {
       await tester.pumpWidget(
         _host(
-          ChatQueueChip(
-            text: 'Y después resúmelo',
-            onOpen: () {},
-            onRemove: () {},
-          ),
+          ConsoleWorkPill(queued: 1, onTap: () {}, onQueueTap: () {}),
           reduced: true,
         ),
       );
+      final queue = find.byKey(const ValueKey('work-pill-queue'));
+      final icon = find.descendant(of: queue, matching: find.byType(Icon));
       expect(
-        _glyphOf(tester, find.byType(ChatQueueChip)),
-        ChatLiveGlyph.queued,
+        tester.widget<Icon>(icon).icon,
+        HIcons.format_list_bulleted_rounded,
+      );
+      expect(
+        find.descendant(of: queue, matching: find.text('1 en cola')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: queue, matching: find.byType(ChatLiveIcon)),
+        findsNothing,
       );
       await tester.pumpWidget(const SizedBox());
     });

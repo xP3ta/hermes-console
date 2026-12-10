@@ -26,15 +26,10 @@ void main() {
         final chrome = HermesChrome.of(colors);
 
         expect(chrome.dark, preset.isDark);
-        expect(
-          chrome.fill.a,
-          closeTo(
-            preset.isDark
-                ? HermesChrome.darkOpacity
-                : HermesChrome.lightOpacity,
-            0.005,
-          ),
-        );
+        // solido-1459: the fill of what floats is solid, the opaque chrome
+        // (before, a veil at 86 % dark / 88 % light).
+        expect(chrome.fill, chrome.opaque);
+        expect(chrome.fill.a, 1.0);
         expect(chrome.opaque.a, 1.0);
         expect(chrome.ink, colors.textPrimary);
 
@@ -52,7 +47,10 @@ void main() {
 
         // The step away from the page. Dark: about twice what the old
         // `surfaceVariant` at 92 % gave (7.5 L*). Light: white is close to
-        // the page, so the hairline and the shadow carry the edge.
+        // the page, so the hairline carries the edge (solido-1459: the
+        // pieces over a chat float without a shadow; L3: with
+        // HermesChrome.solid, menus and sheets lose theirs too, and the
+        // hairline, raised to HermesLines.edgeRatio, cuts them out).
         final step = _lightness(chrome.opaque) - _lightness(colors.background);
         if (preset.isDark) {
           expect(step, greaterThanOrEqualTo(12.0), reason: 'lift');
@@ -69,7 +67,18 @@ void main() {
           greaterThanOrEqualTo(preset.isDark ? 1.5 : 1.05),
           reason: 'hairline against the page',
         );
-        expect(chrome.shadow, isNotEmpty);
+        expect(chrome.shadow, isEmpty);
+        expect(HermesChrome.floatingShadow, isEmpty);
+        // With no shadow left (L3), the hairline alone cuts a sheet or a
+        // menu out of the page: at the edge ratio, over the opaque page.
+        expect(
+          ThemeContrast.ratio(
+            ThemeContrast.composite(chrome.line, chrome.opaque),
+            ThemeContrast.composite(colors.background, Colors.black),
+          ),
+          greaterThanOrEqualTo(HermesLines.edgeRatio),
+          reason: 'the hairline cuts the piece out without a shadow',
+        );
       });
     }
 
@@ -128,7 +137,9 @@ void main() {
       );
       final chrome = HermesChrome.of(colors);
       expect(chrome.opaque.a, 1.0);
-      expect(chrome.fill.a, closeTo(HermesChrome.darkOpacity, 0.005));
+      // solido-1459: the fill is the opaque chrome, never see-through.
+      expect(chrome.fill, chrome.opaque);
+      expect(chrome.fill.a, 1.0);
       expect(
         _lightness(chrome.opaque),
         greaterThan(_lightness(colors.background)),
@@ -144,7 +155,17 @@ void main() {
       );
       final chrome = HermesChrome.of(colors);
       expect(chrome.dark, isFalse);
-      expect(chrome.fill.withValues(alpha: 1), const Color(0xFFFFFFFF));
+      // solido-1459: white at the light veil's density, read over the page:
+      // the opaque chrome, which is now the fill.
+      expect(
+        chrome.fill,
+        ThemeContrast.composite(
+          const Color(0xFFFFFFFF).withValues(alpha: HermesChrome.lightOpacity),
+          colors.background,
+        ),
+      );
+      expect(chrome.fill, chrome.opaque);
+      expect(chrome.fill.a, 1.0);
       // The hairline is the main ink, from its floor up to where the edge
       // of a piece reads against the page at the contour ratio.
       expect(chrome.line.withValues(alpha: 1), colors.textPrimary);
@@ -184,9 +205,8 @@ void main() {
     );
 
     for (final id in const ['classic-dark', 'classic', 'console']) {
-      testWidgets('$id: paints the chrome of the theme, never a blur', (
-        tester,
-      ) async {
+      testWidgets('$id: paints the solid chrome of the theme, never a blur '
+          'nor a shadow', (tester) async {
         await pump(
           tester,
           id,
@@ -210,7 +230,14 @@ void main() {
               )
               .first,
         );
-        expect((shadow.decoration as ShapeDecoration).shadows, chrome.shadow);
+        // solido-1459: a piece over a chat floats without a shadow.
+        expect(
+          (shadow.decoration as ShapeDecoration).shadows,
+          HermesChrome.floatingShadow,
+        );
+        expect((shadow.decoration as ShapeDecoration).shadows, isEmpty);
+        expect(material.color, chrome.opaque);
+        expect(material.color!.a, 1.0);
         expect(find.byType(BackdropFilter), findsNothing);
         final text = tester.widget<RichText>(
           find.descendant(

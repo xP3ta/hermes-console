@@ -72,9 +72,8 @@ void main() {
     }
   });
 
-  testWidgets('the glass gradient of a filled button stays inside its pill', (
-    tester,
-  ) async {
+  testWidgets('a filled button keeps its pill and wears no glass gradient '
+      '(L3, solid)', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
         theme: hermesAmbientTheme(
@@ -100,13 +99,12 @@ void main() {
       ),
     );
     expect(material.shape, isA<StadiumBorder>());
-    final ink = tester.widget<Ink>(
+    expect(
       find.descendant(
         of: find.byKey(const ValueKey('b')),
         matching: find.byType(Ink),
       ),
+      findsNothing,
     );
-    final decoration = ink.decoration! as ShapeDecoration;
-    expect(decoration.shape, isA<StadiumBorder>());
   });
 }

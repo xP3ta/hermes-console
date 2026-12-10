@@ -223,6 +223,38 @@ class Session implements SessionSortKey {
   /// Chat que todavía existe únicamente como borrador cifrado en el móvil.
   bool get isDraftOnly => source == 'mobile-draft';
 
+  /// Id provisional de una conversación que el servidor todavía no conoce
+  /// (`generateSessionId`: `mob-<ts>-<uuid>`; también `mob-home-new`,
+  /// `mob-bot-*`, `mob-room-*`). El servidor asigna su propio id al crearla y
+  /// el chat mueve ahí su borrador, así que un id `mob-*` nunca corresponde a
+  /// una fila que el servidor liste.
+  bool get hasProvisionalId => id.startsWith('mob-');
+
+  /// The row this local draft (synthesized from the composer's store) paints
+  /// when the server's [listed] rows do not carry its id (PR #241), or null
+  /// when it paints none. A provisional `mob-*` chat, which the server has
+  /// never seen, stands on its draft. So does an earlier id of a conversation
+  /// the server lists by a later one (compression rotated it while the
+  /// composer kept the draft under the old id, and that composer is the only
+  /// one that loads it), unless the server marks that conversation archived
+  /// or hidden. Otherwise none: an archived or hidden conversation is not
+  /// listed, and its draft must not bring it back. Same owner only. The row
+  /// keeps its own identity: answering to the conversation's logical id
+  /// would collide with the listed row's keys (Home keys tiles by it).
+  Session? draftRowAgainst(Iterable<Session> listed) {
+    if (hasProvisionalId) return this;
+    final owner = profileOwner(profile);
+    for (final row in listed) {
+      if (row.id == id ||
+          profileOwner(row.profile) != owner ||
+          !row.identityIds.contains(id)) {
+        continue;
+      }
+      return row.archived || row.hidden == true ? null : this;
+    }
+    return null;
+  }
+
   /// Sesión creada por la UI que aún no puede existir en `state.db`.
   ///
   /// Las rutas históricas etiquetaban estos chats como `mobile-draft`, pero

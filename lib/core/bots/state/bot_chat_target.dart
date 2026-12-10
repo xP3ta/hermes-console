@@ -58,7 +58,10 @@ final class BotChatTarget {
     AgentProfileSessionSummary? titleLookup,
     DateTime? now,
   }) {
-    final summary = profile.canonicalSession ?? titleLookup;
+    // The registry row wins (Desktop `canonical-chat.ts`
+    // findExistingCanonicalChat: the exact title lookup IS the identity);
+    // the roster's pointer serves when no lookup was made.
+    final summary = titleLookup ?? profile.canonicalSession;
     final sessionId = summary == null ? null : _sessionIdOf(summary);
     final worker = profile.workerSession;
     final freshWorker =
@@ -83,6 +86,23 @@ final class BotChatTarget {
           ? worker.title.trim()
           : null,
     );
+  }
+
+  /// No Bot Chat is confirmed: open a draft that creates it.
+  static BotChatTarget create() =>
+      const BotChatTarget._(source: BotChatTargetSource.create);
+
+  /// A chat confirmed by other means than the registry (the local pin of a
+  /// gateway that cannot title a session, probed live).
+  static BotChatTarget pinned(String sessionId) => BotChatTarget._(
+    source: BotChatTargetSource.canonical,
+    sessionId: sessionId,
+  );
+
+  /// The usable id of the roster's pointer, if any.
+  static String? pointerOf(AgentProfile profile) {
+    final summary = profile.canonicalSession;
+    return summary == null ? null : _sessionIdOf(summary);
   }
 
   static String? _sessionIdOf(AgentProfileSessionSummary summary) {

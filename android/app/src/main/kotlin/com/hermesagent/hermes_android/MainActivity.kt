@@ -13,6 +13,8 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.os.StatFs
 import android.provider.OpenableColumns
@@ -27,6 +29,7 @@ import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.Executors
 
 // FlutterFragmentActivity (no FlutterActivity): BiometricPrompt de local_auth
 // solo funciona con hosts FragmentActivity.
@@ -64,6 +67,7 @@ class MainActivity : FlutterFragmentActivity() {
     private var fullDuplexCaptureHandler: HermesFullDuplexCaptureHandler? = null
     private var documentPreviewHandler: HermesDocumentPreviewHandler? = null
     private var saveToDeviceHandler: HermesSaveToDeviceHandler? = null
+    private var liveAudioEvents: HermesLiveAudioEvents? = null
 
     // Registered with the activity (before it starts, as the API requires):
     // every «Guardar» of the app asks Android where to write the file.
@@ -73,6 +77,13 @@ class MainActivity : FlutterFragmentActivity() {
         }
     private var clipboardImageHandler: HermesClipboardImageHandler? = null
     private var pendingShare: Map<String, Any?>? = null
+
+    // Share Sheet copies (up to 24 MB from a ContentResolver, maybe a remote
+    // provider) run off the main thread. Main thread only: copies not yet
+    // back, and takePendingShare calls waiting for them.
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var shareCopiesInFlight = 0
+    private val shareWaiters = mutableListOf<MethodChannel.Result>()
     private var pendingNewSessionLaunch: Map<String, Any?>? = null
     private var pendingExternalDataSyncStop = false
     private var externalDataSyncStopReceiverRegistered = false
@@ -139,7 +150,9 @@ class MainActivity : FlutterFragmentActivity() {
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
         externalDataSyncStopReceiverRegistered = true
-        pendingShare = parseShareIntent(intent)
+        copyShareInBackground(intent) { payload ->
+            if (payload != null && !isDestroyed) pendingShare = payload
+        }
         pendingNewSessionLaunch = launchPayload
         pendingExternalDataSyncStop = externalDataSyncStop
     }
@@ -151,11 +164,13 @@ class MainActivity : FlutterFragmentActivity() {
         NewSessionLaunchContract.neutralize(intent)
         super.onNewIntent(intent)
         setIntent(intent)
-        parseShareIntent(intent)?.let { payload ->
-            // Conservarlo hasta que Flutter lo consuma. La bandeja Dart deduplica
-            // por id, así una recreación de Activity nunca abre dos borradores.
-            pendingShare = payload
-            shareChannel?.invokeMethod("shareReceived", payload)
+        copyShareInBackground(intent) { parsed ->
+            parsed?.takeUnless { isDestroyed }?.let { payload ->
+                // Conservarlo hasta que Flutter lo consuma. La bandeja Dart deduplica
+                // por id, así una recreación de Activity nunca abre dos borradores.
+                pendingShare = payload
+                shareChannel?.invokeMethod("shareReceived", payload)
+            }
         }
         launchPayload?.let { payload ->
             deliverNewSessionLaunch(payload)
@@ -256,7 +271,9 @@ class MainActivity : FlutterFragmentActivity() {
                 }
             },
         )
+        liveAudioEvents?.dispose()
         val liveAudioEvents = HermesLiveAudioEvents(applicationContext)
+        this.liveAudioEvents = liveAudioEvents
         liveAudioEvents.installFocusListener()
         EventChannel(
             flutterEngine.dartExecutor.binaryMessenger,
@@ -472,11 +489,7 @@ class MainActivity : FlutterFragmentActivity() {
         ).also { channel ->
             channel.setMethodCallHandler { call, result ->
                 when (call.method) {
-                    "takePendingShare" -> {
-                        val payload = pendingShare ?: parseShareIntent(intent)
-                        pendingShare = null
-                        result.success(payload)
-                    }
+                    "takePendingShare" -> takePendingShare(result)
                     else -> result.notImplemented()
                 }
             }
@@ -622,6 +635,8 @@ class MainActivity : FlutterFragmentActivity() {
         fullDuplexCaptureHandler = null
         pcmStreamHandler?.close()
         pcmStreamHandler = null
+        liveAudioEvents?.dispose()
+        liveAudioEvents = null
         super.onDestroy()
     }
 
@@ -714,6 +729,68 @@ class MainActivity : FlutterFragmentActivity() {
                 override fun notImplemented() = Unit
             },
         )
+    }
+
+    /**
+     * As before `pendingShare ?: parseShareIntent(intent)`, answered once the
+     * copies already started are back (the reply waits, the main thread
+     * does not).
+     */
+    private fun takePendingShare(result: MethodChannel.Result) {
+        if (shareCopiesInFlight > 0) {
+            shareWaiters.add(result)
+            return
+        }
+        val payload = pendingShare
+        if (payload != null) {
+            pendingShare = null
+            result.success(payload)
+            return
+        }
+        copyShareInBackground(intent) { parsed -> result.success(parsed) }
+    }
+
+    private fun flushShareWaiters() {
+        // Each waiter is answered now or becomes its own copy (which answers
+        // it); the rest wait for that copy.
+        while (shareCopiesInFlight == 0 && shareWaiters.isNotEmpty()) {
+            takePendingShare(shareWaiters.removeAt(0))
+        }
+    }
+
+    /**
+     * [parseShareIntent] on a background thread; [onParsed] always runs once
+     * on the main thread (at once when [source] is no share).
+     */
+    private fun copyShareInBackground(
+        source: Intent?,
+        onParsed: (Map<String, Any?>?) -> Unit,
+    ) {
+        if (source == null ||
+            (source.action != Intent.ACTION_SEND &&
+                source.action != Intent.ACTION_SEND_MULTIPLE)
+        ) {
+            onParsed(null)
+            return
+        }
+        val snapshot = Intent(source)
+        shareCopiesInFlight += 1
+        shareCopyExecutor.execute {
+            var payload: Map<String, Any?>? = null
+            try {
+                payload = parseShareIntent(snapshot)
+            } catch (_: Exception) {
+            } finally {
+                mainHandler.post {
+                    shareCopiesInFlight -= 1
+                    try {
+                        onParsed(payload)
+                    } finally {
+                        flushShareWaiters()
+                    }
+                }
+            }
+        }
     }
 
     private fun parseShareIntent(source: Intent?): Map<String, Any?>? {
@@ -920,6 +997,11 @@ class MainActivity : FlutterFragmentActivity() {
     companion object {
         private const val MAX_SHARE_ITEM_BYTES = 8L * 1024L * 1024L
         private const val MAX_SHARE_BATCH_BYTES = 24L * 1024L * 1024L
+
+        /** One process-wide worker, never shut down; shares stay in order. */
+        private val shareCopyExecutor = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "hermes-share-copy").apply { isDaemon = true }
+        }
 
         /** Un único enlace http(s) sin espacios ni saltos de línea. */
         private val SHARED_LINK_ONLY = Regex("^https?://\\S+$", RegexOption.IGNORE_CASE)

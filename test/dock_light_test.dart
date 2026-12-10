@@ -477,9 +477,9 @@ void main() {
         ),
         findsNothing,
       );
-      // The pill frosts what is behind it (QA 9709): one filter, around
-      // the pill, outside the light's own layer.
-      expect(tester.layers.whereType<BackdropFilterLayer>(), hasLength(1));
+      // The pill no longer frosts what is behind it (solido-1459: the
+      // chrome is solid, QA 9709's filter is gone): no filter anywhere.
+      expect(tester.layers.whereType<BackdropFilterLayer>(), isEmpty);
 
       await _c.setOpaque(true);
       await tester.pump();

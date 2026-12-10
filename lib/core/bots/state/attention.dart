@@ -72,7 +72,8 @@ final class RoomAttention {
   ///
   /// * `pending_actions` approvals and retries come straight from the driver.
   /// * `@user` mentions in `message.member` events stay open until a later
-  ///   `message.user` in the same thread answers them.
+  ///   `message.user` of the owner in the same thread answers them (a cron
+  ///   job's post, issue #238, does not).
   /// * `turn.failed` stays open until a later event from the same member in
   ///   the same thread (a retry start, a message) or a user reply supersedes it.
   /// * [acks]: mentions and failures the user already saw in the room, and
@@ -86,6 +87,7 @@ final class RoomAttention {
     if (room.disbanded) return RoomAttention(room.roomId, const []);
     final items = <AttentionItem>[];
     final retries = <RoomRetryAction>[];
+    final discards = <RoomDiscardAction>[];
     for (final action in driverStatus?.pendingActions ?? const []) {
       switch (action) {
         case RoomApprovalAction():
@@ -100,9 +102,26 @@ final class RoomAttention {
           );
         case RoomRetryAction():
           retries.add(action);
+        case RoomDiscardAction():
+          // A turn Hermes lost track of waits on the user like a retry
+          // (ccode `attentionOf`: every non-approval pending action). Like
+          // an approval it is never acknowledged away: only Discard, or the
+          // server, clears it.
+          discards.add(action);
+          items.add(
+            AttentionItem(
+              kind: AttentionKind.retry,
+              roomId: room.roomId,
+              taskId: action.taskId,
+              memberId: action.memberId,
+            ),
+          );
       }
     }
-    final retryTasks = {for (final action in retries) action.taskId};
+    final retryTasks = {
+      for (final action in retries) action.taskId,
+      for (final action in discards) action.taskId,
+    };
     final events = log?.events ?? const <HostedGroupEvent>[];
     final mentions = <String, HostedGroupEvent>{};
     final failures = <String, HostedGroupEvent>{};
@@ -114,8 +133,12 @@ final class RoomAttention {
       if (event.roomId != room.roomId) continue;
       final thread = threadOf(event);
       if (event.kind == 'message.user') {
-        mentions.removeWhere((_, m) => threadOf(m) == thread);
-        failures.removeWhere((_, f) => threadOf(f) == thread);
+        // Only the owner answers: a cron job's post in the thread (issue
+        // #238) leaves what still needs them standing.
+        if (event.actor.isOwner) {
+          mentions.removeWhere((_, m) => threadOf(m) == thread);
+          failures.removeWhere((_, f) => threadOf(f) == thread);
+        }
         continue;
       }
       final member = memberOf(event);

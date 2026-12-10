@@ -1,0 +1,112 @@
+{
+  "method": "agents.list",
+  "request": {
+    "jsonrpc": "2.0",
+    "id": 9,
+    "method": "agents.list",
+    "params": {}
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 9,
+    "result": {
+      "agents": [
+        {
+          "id": "claude",
+          "label": "Claude Code",
+          "kind": "builtin",
+          "custom": false,
+          "program": "claude",
+          "args": [],
+          "installed": true,
+          "login": "claude auth login",
+          "install": "npm i -g @anthropic-ai/claude-code",
+          "mark": "claudecode-color.svg",
+          "continues": true,
+          "asks_checked": true,
+          "enabled": true,
+          "detected": true,
+          "version": "2.1.332",
+          "signed_in": true,
+          "available": true,
+          "reason": null,
+          "permissions_supported": [
+            "ask",
+            "edits",
+            "full"
+          ],
+          "permission_notes": [],
+          "signed_in_checked_at": 1795800000.0,
+          "min_version": "2.0.0",
+          "accounts": [
+            "default",
+            "personal",
+            "trabajo"
+          ]
+        },
+        {
+          "id": "codex",
+          "label": "Codex",
+          "kind": "builtin",
+          "custom": false,
+          "program": "codex",
+          "args": [],
+          "installed": true,
+          "login": "codex login",
+          "install": "npm i -g @openai/codex",
+          "mark": "codex-color.svg",
+          "continues": true,
+          "asks_checked": true,
+          "enabled": true,
+          "detected": true,
+          "version": "0.172.0",
+          "signed_in": true,
+          "available": true,
+          "reason": null,
+          "permissions_supported": [
+            "ask",
+            "edits",
+            "full"
+          ],
+          "permission_notes": [],
+          "signed_in_checked_at": 1795800000.0,
+          "min_version": "0.125.0",
+          "accounts": [
+            "default"
+          ]
+        },
+        {
+          "id": "opencode",
+          "label": "OpenCode",
+          "kind": "builtin",
+          "custom": false,
+          "program": "opencode",
+          "args": [
+            "acp"
+          ],
+          "installed": true,
+          "login": "opencode auth login",
+          "install": "npm i -g opencode-ai",
+          "mark": "opencode.svg",
+          "continues": true,
+          "asks_checked": true,
+          "enabled": true,
+          "detected": true,
+          "version": "1.18.22",
+          "signed_in": null,
+          "available": true,
+          "reason": null,
+          "permissions_supported": [
+            "ask",
+            "edits",
+            "full"
+          ],
+          "permission_notes": [],
+          "signed_in_checked_at": null,
+          "min_version": null
+        }
+      ]
+    }
+  },
+  "notes": "§3 rows; §10.20 (feature `accounts`): `accounts` = [\"default\", <id>…] for the agents that run with Console Code accounts here (Claude Code, Codex, Gemini CLI): \"default\" = the dashboard's own sign-in (no home variable set), then the folders of ~/.ccode/accounts/<cli>/ of the dashboard's user whose name passes Console Code's rule (lower-case letters, digits, ._-, up to 40, not `default`, no `..`), real folders (no symlinks) owned by that user and not writable by group or others. Only names: nothing inside a folder is read. `signed_in` here is the dashboard's own sign-in; an account's is checked when it is chosen. No `accounts` key: the agent takes no account. Rows of another host (`hosts.agents`, §10.8) never carry `accounts`: accounts are only used on this server."
+}

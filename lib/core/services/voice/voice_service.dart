@@ -3427,22 +3427,50 @@ class VoiceService {
       onProgress?.call(1);
       return;
     }
-    final req = http.Request('GET', whisperModel.modelUri);
-    final res = await http.Client().send(req);
-    if (res.statusCode != 200) {
-      throw Exception('Model download failed (${res.statusCode}).');
-    }
-    final total = res.contentLength ?? 0;
-    var received = 0;
+    // A failed download closes its client and its file and leaves no
+    // half-written `.part` behind; a stalled one fails instead of hanging.
+    final client = http.Client();
     final tmp = File('$path.part');
-    final sink = tmp.openWrite();
-    await for (final chunk in res.stream) {
-      sink.add(chunk);
-      received += chunk.length;
-      if (total > 0) onProgress?.call(received / total);
+    IOSink? sink;
+    try {
+      final req = http.Request('GET', whisperModel.modelUri);
+      final res = await client.send(req).timeout(const Duration(seconds: 30));
+      if (res.statusCode != 200) {
+        // The error body is not read: let its connection go.
+        unawaited(res.stream.listen(null).cancel());
+        throw Exception('Model download failed (${res.statusCode}).');
+      }
+      final total = res.contentLength ?? 0;
+      var received = 0;
+      final out = sink = tmp.openWrite();
+      await for (final chunk in res.stream.timeout(
+        const Duration(seconds: 60),
+      )) {
+        out.add(chunk);
+        received += chunk.length;
+        if (total > 0) onProgress?.call(received / total);
+      }
+      sink = null;
+      await out.close();
+      await tmp.rename(path);
+    } catch (_) {
+      final open = sink;
+      if (open != null) {
+        try {
+          await open.close();
+        } catch (_) {
+          // The write already failed.
+        }
+      }
+      try {
+        if (tmp.existsSync()) await tmp.delete();
+      } catch (_) {
+        // Nothing left to clean.
+      }
+      rethrow;
+    } finally {
+      client.close();
     }
-    await sink.close();
-    await tmp.rename(path);
     onProgress?.call(1);
   }
 

@@ -23,7 +23,7 @@ import 'package:hermes_android/core/screens/admin_integrations_screen.dart';
 import 'package:hermes_android/core/screens/app_settings_screen.dart';
 import 'package:hermes_android/core/screens/cron_screen.dart';
 import 'package:hermes_android/core/screens/env_keys_screen.dart';
-import 'package:hermes_android/core/screens/extensions_center_screen.dart';
+import 'package:hermes_android/core/screens/extensions_tools_screen.dart';
 import 'package:hermes_android/core/screens/home_dashboard_screen.dart';
 import 'package:hermes_android/core/screens/look_feel_screen.dart';
 import 'package:hermes_android/core/screens/memory_screen.dart';
@@ -349,8 +349,9 @@ final List<SweepScreen> sweepScreens = [
   _integrations(AdminIntegrationsSection.server),
   SweepScreen(
     'extensiones',
-    (tester) async => ExtensionsCenterScreen(gateway: SweepControlGateway()),
-    note: 'la reorganiza extensions-unified: se añaden aquí sus pestañas',
+    // Los grupos de herramientas del menú ⋯ de Extensiones: lo que pintaba
+    // aquí el antiguo centro con esta pasarela, que no es una conexión real.
+    (tester) async => ExtensionsToolsScreen(gateway: SweepControlGateway()),
   ),
   SweepScreen(
     'uso',

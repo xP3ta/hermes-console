@@ -3,10 +3,12 @@ import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/semantics.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hermes_android/core/widgets/hermes_stop_circle.dart';
 import 'package:hermes_android/core/models/activity_snapshot.dart';
 import 'package:hermes_android/core/models/session_activity.dart';
 import 'package:hermes_android/core/models/subagent_activity.dart';
 import 'package:hermes_android/core/theme/app_theme.dart';
+import 'package:hermes_android/core/widgets/goal_glyph.dart';
 import 'package:hermes_android/core/widgets/running_work.dart';
 import 'package:hermes_android/l10n/app_localizations.dart';
 import 'package:hermes_android/l10n/app_localizations_es.dart';
@@ -222,7 +224,16 @@ void main() {
 
     // Each says what it is, in words, with how it is going.
     expect(find.text('flutter test --coverage'), findsOneWidget);
-    expect(_in('running-process-p1', 'Segundo plano · 1:15'), findsOneWidget);
+    // Hoja v58 (the owner): the process says that it will tell when done, in
+    // grey, and how long it has been at it on the right; its kind stays in
+    // its icon's label (below).
+    expect(_in('running-process-p1', 'Avisa al terminar'), findsOneWidget);
+    expect(
+      tester.widget<Text>(_key('running-process-elapsed-p1')).data,
+      '1:15',
+    );
+    // Negative: the time is not in the grey line any more.
+    expect(_in('running-process-p1', '1:15 · '), findsNothing);
     expect(find.text('Revisar las copias del servidor'), findsOneWidget);
     expect(_in('running-subagent-a', 'Subagente · '), findsOneWidget);
     expect(find.text('Bucle recurrente'), findsOneWidget);
@@ -232,8 +243,9 @@ void main() {
 
     // Icons anyone recognises, the ones these things have elsewhere in the
     // app, each with its kind as its label.
+    // The row's own icon: the first (a process also has its ■ stop).
     Icon icon(String row) => tester.widget<Icon>(
-      find.descendant(of: _key(row), matching: find.byType(Icon)),
+      find.descendant(of: _key(row), matching: find.byType(Icon)).first,
     );
     expect(icon('running-process-p1').icon, HIcons.terminal_rounded);
     expect(icon('running-process-p1').semanticLabel, 'Segundo plano');
@@ -241,11 +253,43 @@ void main() {
     expect(icon('running-subagent-a').semanticLabel, 'Subagente');
     expect(icon('running-loop-0').icon, HIcons.schedule_rounded);
     expect(icon('running-loop-0').semanticLabel, 'Bucle recurrente');
-    expect(icon('running-goal').icon, HIcons.flag_outlined);
-    expect(icon('running-goal').semanticLabel, 'Objetivo');
+    // The goal carries its own mark (Tabler's target-arrow), labelled too.
+    final goalMark = find.descendant(
+      of: _key('running-goal'),
+      matching: find.byType(GoalGlyph),
+    );
+    expect(tester.widget<GoalGlyph>(goalMark).state, GoalGlyphState.active);
+    expect(
+      find.descendant(
+        of: _key('running-goal'),
+        matching: find.byWidgetPredicate(
+          (w) => w is Semantics && w.properties.label == 'Objetivo',
+        ),
+      ),
+      findsOneWidget,
+    );
 
     // One named action per row, and it does what it says.
-    expect(_in('running-process-p1', 'Detener'), findsOneWidget);
+    // Hoja A (the owner, v41): a process's action is the red ■ circle, named
+    // «Detener» to a screen reader and in its tooltip.
+    expect(
+      find.descendant(
+        of: _key('running-process-stop-p1'),
+        matching: find.byIcon(HIcons.stop_rounded),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: _key('running-process-p1'),
+        matching: find.byWidgetPredicate(
+          (w) =>
+              w is Semantics &&
+              (w.properties.label ?? '').startsWith('Detener'),
+        ),
+      ),
+      findsOneWidget,
+    );
     await tester.tap(_key('running-process-stop-p1'));
     expect(stopped, ['p1']);
     expect(_in('running-subagent-a', 'Ver'), findsOneWidget);
@@ -261,13 +305,30 @@ void main() {
     // The goal's row opens the goal, where it is cleared.
     await tester.tap(find.text('Dejar la versión lista para publicar'));
     expect(goalOpened, 1);
+    // One action per row: a named pill, or a process's ■ circle (hoja v58).
     for (final row in rows) {
+      final pills = find.descendant(
+        of: _key(row),
+        matching: find.byType(TextButton),
+      );
+      // Hoja v58: a process's stop is the sheet's one HermesStopCircle.
+      final circles = find.descendant(
+        of: _key(row),
+        matching: find.byType(HermesStopCircle),
+      );
       expect(
-        find.descendant(of: _key(row), matching: find.byType(TextButton)),
-        row == 'running-loop-0' ? findsNothing : findsOneWidget,
+        pills.evaluate().length + circles.evaluate().length,
+        row == 'running-loop-0' ? 0 : 1,
         reason: row,
       );
     }
+    expect(
+      find.descendant(
+        of: _key('running-process-p1'),
+        matching: find.byType(HermesStopCircle),
+      ),
+      findsOneWidget,
+    );
     // A loop has nothing to open: no button.
     expect(
       find.descendant(
@@ -337,7 +398,7 @@ void main() {
         resumeGoal: () => resumed++,
       ),
     );
-    expect(_in('running-goal', 'Objetivo · pausado'), findsOneWidget);
+    expect(_in('running-goal', 'Objetivo · en espera'), findsOneWidget);
     expect(_in('running-goal', 'Reanudar'), findsOneWidget);
     await tester.tap(_key('running-goal-action'));
     expect(resumed, 1);
@@ -823,12 +884,20 @@ void main() {
         pauseGoal: () {},
       ),
     );
+    const command = 'restic backup /srv --verbose --exclude-caches';
     for (final paragraph in _paragraphs(tester)) {
-      expect(
-        paragraph.didExceedMaxLines,
-        isFalse,
-        reason: paragraph.text.toPlainText(),
-      );
+      // Hoja A (the owner, v41): a process's name keeps to ONE line and ends in
+      // an ellipsis; nothing else is cut.
+      if (paragraph.text.toPlainText() == command) {
+        expect(paragraph.maxLines, 1);
+        expect(paragraph.overflow, TextOverflow.ellipsis);
+      } else {
+        expect(
+          paragraph.didExceedMaxLines,
+          isFalse,
+          reason: paragraph.text.toPlainText(),
+        );
+      }
       // Nothing smaller than a footnote of the reply.
       expect(
         paragraph.text.style!.fontSize,
@@ -850,11 +919,18 @@ void main() {
       expect(rect.height, greaterThanOrEqualTo(66), reason: row);
       expect(rect.left, greaterThanOrEqualTo(0));
       expect(rect.right, lessThanOrEqualTo(390));
-      // Its icon is drawn large enough to be told apart.
-      final icon = tester.widget<Icon>(
-        find.descendant(of: _key(row), matching: find.byType(Icon)),
-      );
-      expect(icon.size, inInclusiveRange(20, 24));
+      // Its icon (the goal's mark) is drawn large enough to be told apart.
+      final size = row == 'running-goal'
+          ? tester.widget<GoalGlyph>(find.byType(GoalGlyph)).size
+          : tester
+                .widget<Icon>(
+                  // The row's own icon, before a process's ■ stop.
+                  find
+                      .descendant(of: _key(row), matching: find.byType(Icon))
+                      .first,
+                )
+                .size;
+      expect(size, inInclusiveRange(20, 24));
     }
     for (final action in [
       'running-subagent-open-a',
@@ -866,5 +942,151 @@ void main() {
       expect(size.width, greaterThanOrEqualTo(48), reason: action);
     }
     expect(tester.takeException(), isNull);
+  });
+
+  // Owner, Fold 29 nov (APK 14051): «Procesos en segundo plano» listed his
+  // own message as «Objetivo · completado» and the pill counted it as the
+  // one active. A goal that ended is neither alive nor in the background.
+  for (final status in ['done', 'completed', 'cancelled', 'failed']) {
+    test('a goal $status is not background work nor alive', () {
+      final ended = ActivitySnapshot(
+        goal: SessionActivityGoal(title: 'vale te dejo', status: status),
+      );
+      expect(ended.backgroundCount, 0);
+      expect(RunningWork.aliveCount(ended), 0);
+      // It is still there to be cleared, under «Terminados».
+      expect(RunningWork.hasContent(ended), isTrue);
+    });
+  }
+
+  testWidgets('a goal that ended is not listed with what runs', (tester) async {
+    await _pump(
+      tester,
+      ActivitySnapshot(
+        processes: [_process('p1')],
+        goal: const SessionActivityGoal(title: 'vale te dejo', status: 'done'),
+      ),
+    );
+    expect(_key('running-process-p1'), findsOneWidget);
+    expect(_key('running-goal'), findsNothing);
+    expect(_in('running-goal-ended', 'vale te dejo'), findsOneWidget);
+  });
+
+  // Owner, 29 nov: a goal that ended could not be closed or cleaned. It is
+  // listed under «Terminados», below what runs, and cleared on the server.
+  testWidgets('an ended goal is cleared from «Terminados»', (tester) async {
+    var cleared = 0;
+    await _pump(
+      tester,
+      ActivitySnapshot(
+        processes: [_process('p1')],
+        goal: const SessionActivityGoal(title: 'vale te dejo', status: 'done'),
+      ),
+      actions: RunningWorkActions(clearGoal: () => cleared++),
+    );
+    expect(_key('running-ended-header'), findsOneWidget);
+    expect(find.text('Terminados'), findsOneWidget);
+    expect(_in('running-goal-ended', 'Objetivo · completado'), findsOneWidget);
+    expect(
+      tester.getTopLeft(_key('running-process-p1')).dy,
+      lessThan(tester.getTopLeft(_key('running-goal-ended')).dy),
+    );
+    // One thing ended: its own «Limpiar», no «Limpiar terminados».
+    expect(_key('running-clear-ended'), findsNothing);
+    await tester.tap(_key('running-goal-clear'));
+    expect(cleared, 1);
+  });
+
+  testWidgets('a loop that ended is cleared, and both at once', (tester) async {
+    final clearedLoops = <SessionActivitySchedule>[];
+    var clearedAll = 0;
+    final loop = SessionActivitySchedule(
+      kind: SessionActivityScheduleKind.loop,
+      status: 'done',
+      interval: const Duration(minutes: 5),
+      lastRunAt: null,
+      nextDueAt: null,
+      runCount: 9,
+    );
+    await _pump(
+      tester,
+      ActivitySnapshot(
+        schedules: [loop],
+        goal: const SessionActivityGoal(title: 'vale te dejo', status: 'done'),
+      ),
+      actions: RunningWorkActions(
+        clearGoal: () {},
+        clearSchedule: clearedLoops.add,
+        clearEnded: () => clearedAll++,
+      ),
+    );
+    expect(_key('running-loop-0'), findsNothing, reason: 'it does not run');
+    expect(_key('running-ended-loop-0'), findsOneWidget);
+    await tester.tap(_key('running-clear-loop-0'));
+    expect(clearedLoops, [loop]);
+    await tester.tap(_key('running-clear-ended'));
+    expect(clearedAll, 1);
+  });
+
+  testWidgets('with nothing to clear with, nothing is offered', (tester) async {
+    await _pump(
+      tester,
+      const ActivitySnapshot(
+        goal: SessionActivityGoal(title: 'vale te dejo', status: 'done'),
+      ),
+    );
+    expect(_key('running-goal-ended'), findsOneWidget);
+    expect(_key('running-goal-clear'), findsNothing);
+    expect(find.text('Limpiar'), findsNothing);
+  });
+
+  testWidgets('a paused goal waits «en espera», not counted', (tester) async {
+    const paused = ActivitySnapshot(
+      goal: SessionActivityGoal(title: 'Publicar', status: 'paused'),
+    );
+    expect(paused.backgroundCount, 0);
+    expect(RunningWork.hasContent(paused), isTrue);
+    await _pump(tester, paused);
+    expect(_in('running-goal', 'Objetivo · en espera'), findsOneWidget);
+  });
+
+  // An active goal with no turn running does nothing until the next
+  // message (a stopped turn does not stop it): its row says so.
+  testWidgets('a goal whose turn alone was stopped says it waits', (
+    tester,
+  ) async {
+    const goal = SessionActivityGoal(title: 'Publicar', status: 'active');
+    await _pump(
+      tester,
+      const ActivitySnapshot(goal: goal, goalOutlivedStop: true),
+    );
+    expect(_in('running-goal', 'Sin turno en curso'), findsOneWidget);
+    // Between two turns of a goal at work: nothing to warn about.
+    await _pump(tester, const ActivitySnapshot(goal: goal));
+    expect(find.textContaining('Sin turno en curso'), findsNothing);
+  });
+
+  // Owner: the goal's mark is Tabler's target-arrow (paused: player-pause,
+  // ended: circle-check), not the notices' flag.
+  testWidgets('the goal row carries the goal mark', (tester) async {
+    await _pump(
+      tester,
+      const ActivitySnapshot(
+        goal: SessionActivityGoal(title: 'Publicar', status: 'active'),
+      ),
+    );
+    final glyph = find.byKey(const ValueKey('running-goal-glyph'));
+    expect(
+      find.descendant(of: _key('running-goal'), matching: glyph),
+      findsOne,
+    );
+    expect(tester.widget<GoalGlyph>(glyph).state, GoalGlyphState.active);
+    expect(
+      find.descendant(
+        of: _key('running-goal'),
+        matching: find.byIcon(HIcons.flag_outlined),
+      ),
+      findsNothing,
+    );
   });
 }

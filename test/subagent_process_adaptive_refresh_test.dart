@@ -30,6 +30,8 @@ import 'package:hermes_android/core/widgets/chat/chat_notch.dart'
     show kChatNotchSheetOpen;
 import 'package:hermes_android/core/widgets/chat_control_sheet.dart';
 import 'package:hermes_android/core/widgets/subagent_activity_card.dart';
+import 'package:hermes_android/core/widgets/workspace/chat_workspace.dart';
+import 'package:hermes_android/core/widgets/workspace/chat_workspace_host.dart';
 import 'package:hermes_android/main.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -612,7 +614,7 @@ void main() {
       // Work moved below the header. Process evidence and Stop survive
       // stale snapshots until the second authoritative absence.
       expect(
-        find.byKey(const ValueKey('delegates-capsule')),
+        find.byKey(const ValueKey('work-pill')),
         findsOneWidget,
       );
       expect(fixture.chat.backgroundProcesses.map((p) => p.id), [
@@ -620,7 +622,7 @@ void main() {
       ]);
       expect(fixture.chat.canStopSessionWork, isTrue);
       expect(
-        find.byKey(const ValueKey('delegates-capsule')),
+        find.byKey(const ValueKey('work-pill')),
         findsOneWidget,
       );
       expect(find.byKey(const ValueKey('stop')), findsOneWidget);
@@ -636,7 +638,7 @@ void main() {
       expect(fixture.gateway.killedProcesses, isEmpty);
       expect(fixture.gateway.processCalls - processCallsBeforeStop, 1);
       expect(
-        find.byKey(const ValueKey('delegates-capsule')),
+        find.byKey(const ValueKey('work-pill')),
         findsOneWidget,
       );
       expect(fixture.chat.backgroundProcesses.map((p) => p.id), [
@@ -644,7 +646,7 @@ void main() {
       ]);
       expect(fixture.chat.canStopSessionWork, isTrue);
       expect(
-        find.byKey(const ValueKey('delegates-capsule')),
+        find.byKey(const ValueKey('work-pill')),
         findsOneWidget,
       );
       expect(find.byKey(const ValueKey('stop')), findsOneWidget);
@@ -653,13 +655,13 @@ void main() {
       await tester.pump(const Duration(milliseconds: 1500));
       await tester.pump();
       expect(fixture.gateway.processCalls - processCallsBeforeStop, 2);
-      expect(find.byKey(const ValueKey('delegates-capsule')), findsOneWidget);
+      expect(find.byKey(const ValueKey('work-pill')), findsOneWidget);
       expect(fixture.chat.backgroundProcesses.map((p) => p.id), [
         'process-stop-recheck',
       ]);
       expect(fixture.chat.canStopSessionWork, isTrue);
       expect(
-        find.byKey(const ValueKey('delegates-capsule')),
+        find.byKey(const ValueKey('work-pill')),
         findsOneWidget,
       );
       expect(find.byKey(const ValueKey('stop')), findsOneWidget);
@@ -668,7 +670,13 @@ void main() {
       await tester.pump(const Duration(milliseconds: 2500));
       await tester.pump();
       expect(fixture.gateway.processCalls - processCallsBeforeStop, 3);
-      expect(find.byKey(const ValueKey('delegates-capsule')), findsOneWidget);
+      // Absence confirmed and no agent: the pill counts no process any
+      // more; at most the capsule's «done» words show (3 s, kept: nothing
+      // the user saw is lost), then there is no pill (checked below).
+      expect(find.byKey(const ValueKey('work-pill-processes')), findsNothing);
+      expect(find.byKey(const ValueKey('work-pill-agents')), findsNothing);
+      // The «done» notice (3 s) is still up: the capsule's words.
+      expect(find.byKey(const ValueKey('work-pill-detail')), findsOneWidget);
       expect(fixture.chat.isStreaming, isFalse);
       expect(fixture.chat.remoteSurfaceOwnsLiveTurn, isFalse);
       expect(fixture.chat.safeActiveSubagentCount, 0);
@@ -706,6 +714,8 @@ void main() {
       expect(find.text('Background work stopped'), findsOneWidget);
       await tester.pump(const Duration(seconds: 1));
       expect(find.text('Background work stopped'), findsNothing);
+      // Past the «done» notice: confirmed finished and no agent, no pill.
+      expect(find.byKey(const ValueKey('work-pill')), findsNothing);
 
       await _disposeFixture(tester, fixture);
     },
@@ -860,7 +870,7 @@ void main() {
 
       // Background processes now live in the supplemental Activity sheet.
       expect(fixture.chat.backgroundProcessesStale, isFalse);
-      await tester.tap(find.byKey(const ValueKey('delegates-capsule')));
+      await tester.tap(find.byKey(const ValueKey('work-pill')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       final card = find.byKey(const ValueKey('subagent-panel'));
@@ -1402,6 +1412,97 @@ void main() {
       await _disposeFixture(tester, fixture);
     });
 
+    // Lentitud medida en la APK 14079: con la hoja de Cambios abierta en el
+    // móvil (el panel en «Solo trabajo», el chat fuera de la vista en la
+    // misma ruta) `subagent.list` seguía cada 5 s. Desktop solo sondea con
+    // el panel del chat a la vista (`usePaneVisible`) y al revelarlo lee una
+    // vez (use-subagent-snapshot.ts).
+    testWidgets('a chat hidden behind its workspace panel («Solo trabajo», '
+        'the phone\'s Cambios) does not poll the roster; shown again it '
+        'reads at once', (tester) async {
+      final fixture = await _mountChat(tester, changeEventsAvailable: true);
+      _expectFullReads(fixture.gateway, 1);
+      final workspace = tester
+          .widget<ChatWorkspaceHost>(find.byType(ChatWorkspaceHost))
+          .controller;
+      workspace
+        ..open(ChatWorkspaceTab.git)
+        ..setMode(ChatWorkspaceMode.workspace);
+      await tester.pump();
+      await tester.pump();
+      expect(workspace.chatVisible, isFalse);
+      fixture.gateway.resetCounts();
+      await tester.pump(const Duration(seconds: 30));
+      expect(fixture.gateway.listCalls, 0, reason: 'chat out of sight');
+
+      workspace.setMode(ChatWorkspaceMode.chat);
+      await tester.pump();
+      await tester.pump();
+      await tester.pump();
+      expect(fixture.gateway.listCalls, 1, reason: 'shown again: read now');
+      await tester.pump(const Duration(seconds: 5));
+      expect(fixture.gateway.listCalls, 2, reason: 'and every 5 s again');
+
+      await _disposeFixture(tester, fixture);
+    });
+
+    // Lentitud 14079, la ronda de ~23 s con Cambios abierto
+    // (session.active_list + mensajes + session.history): el lector pasivo
+    // de la conversación seguía con el chat oculto tras el panel. Desktop no
+    // sondea la conversación; la relee al volver a verla
+    // (use-background-sync.ts, refreshOnReturn).
+    testWidgets('a chat hidden behind its workspace panel stops its passive '
+        'transcript reader; shown again it runs', (tester) async {
+      final fixture = await _mountChat(tester, changeEventsAvailable: true);
+      final state =
+          tester.state(find.byType(ChatScreen, skipOffstage: false)) as dynamic;
+      expect(state.passiveReaderVisibleForTesting, isTrue);
+      final workspace = tester
+          .widget<ChatWorkspaceHost>(find.byType(ChatWorkspaceHost))
+          .controller;
+      workspace
+        ..open(ChatWorkspaceTab.git)
+        ..setMode(ChatWorkspaceMode.workspace);
+      await tester.pump();
+      await tester.pump();
+      expect(state.passiveReaderVisibleForTesting, isFalse);
+
+      workspace.setMode(ChatWorkspaceMode.chat);
+      await tester.pump();
+      await tester.pump();
+      await tester.pump();
+      expect(state.passiveReaderVisibleForTesting, isTrue);
+      await _disposeFixture(tester, fixture);
+    });
+
+    testWidgets('without change events, a chat hidden behind its workspace '
+        'panel reads no adaptive snapshot; shown again it reads at once', (
+      tester,
+    ) async {
+      ChatScreen.subagentRosterPollInterval = null;
+      final fixture = await _mountChat(tester, changeEventsAvailable: false);
+      final workspace = tester
+          .widget<ChatWorkspaceHost>(find.byType(ChatWorkspaceHost))
+          .controller;
+      workspace
+        ..open(ChatWorkspaceTab.git)
+        ..setMode(ChatWorkspaceMode.workspace);
+      await tester.pump();
+      await tester.pump();
+      fixture.gateway.resetCounts();
+      await tester.pump(const Duration(seconds: 30));
+      expect(fixture.gateway.listCalls, 0, reason: 'chat out of sight');
+      expect(fixture.gateway.processCalls, 0, reason: 'chat out of sight');
+      expect(fixture.gateway.controlCalls, 0, reason: 'chat out of sight');
+
+      workspace.setMode(ChatWorkspaceMode.chat);
+      await tester.pump();
+      await tester.pump();
+      await tester.pump();
+      expect(fixture.gateway.listCalls, 1, reason: 'shown again: read now');
+      await _disposeFixture(tester, fixture);
+    });
+
     testWidgets('a subagent detail page over the chat keeps the roster poll '
         'going (REVISION-3 #7); closing it with the chat covered stops it', (
       tester,
@@ -1667,7 +1768,7 @@ void main() {
             .toList(),
         'paintedCapsules': paintedCapsules(),
         'pill': find
-            .byKey(const ValueKey('delegates-capsule'))
+            .byKey(const ValueKey('work-pill'))
             .evaluate()
             .length,
       }.toString();
@@ -1685,8 +1786,8 @@ void main() {
 
       // The «Failed» notice above the composer: opening it (which marks the
       // failure as seen) leaves the transcript capsule where it is.
-      expect(find.byKey(const ValueKey('delegates-capsule')), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('delegates-capsule')));
+      expect(find.byKey(const ValueKey('work-pill')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('work-pill')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.byKey(const ValueKey('subagent-panel')), findsOneWidget);

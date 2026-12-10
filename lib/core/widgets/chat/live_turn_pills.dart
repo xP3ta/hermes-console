@@ -6,7 +6,6 @@ import '../../../l10n/app_localizations.dart';
 import '../../models/activity_snapshot.dart';
 import '../../models/tool_label.dart' show activityStepTitle;
 import '../../models/tool_name.dart' show canonicalToolName;
-import '../../services/reasoning_disclosure_prefs.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/hermes_tokens.dart';
 import '../activity_pill.dart' show ActivityTicker, formatTurnElapsed;
@@ -28,9 +27,8 @@ import '../../feedback/haptics.dart';
 /// lists (`components/pet/pet-bubble.tsx`), starting from the plain one; a
 /// screen reader only hears the state, never the turn of phrase, and never
 /// the seconds. While it thinks the thought being written opens above the
-/// pills (mock 137 A's reading): at once when the reader turned «show the
-/// thought while it thinks» on (`ReasoningDisclosurePrefs`), with a tap
-/// otherwise.
+/// pills (mock 137 A's reading) with a tap: it is born closed, always
+/// (vivo-1458, as T3).
 class LiveTurnPills extends StatefulWidget {
   const LiveTurnPills({
     required this.snapshot,
@@ -107,7 +105,7 @@ class LiveTurnPills extends StatefulWidget {
 enum _Phase { thinking, tool, writing, coordinating, waiting, quiet, said }
 
 class _LiveTurnPillsState extends State<LiveTurnPills> {
-  /// What the reader chose with a tap; null: the setting decides.
+  /// What the reader chose with a tap; null: closed (vivo-1458).
   bool? _userOpen;
   bool _thoughtOpen = false;
 
@@ -174,11 +172,9 @@ class _LiveTurnPillsState extends State<LiveTurnPills> {
         : _Phase.said;
     final thought = snapshot.liveReasoning?.trim() ?? '';
     final canOpen = phase == _Phase.thinking && thought.isNotEmpty;
-    // A new thought opens by the setting again.
+    // A new thought is born closed again (vivo-1458: always, as T3).
     if (!canOpen) _userOpen = null;
-    _thoughtOpen =
-        canOpen &&
-        (_userOpen ?? !ReasoningDisclosurePrefs.shared.collapsedByDefault);
+    _thoughtOpen = canOpen && (_userOpen ?? false);
     final verbs = switch (phase) {
       _Phase.tool => _verbs(s.q9TurnVerbsWork),
       _Phase.thinking => _verbs(s.q9TurnVerbsThink),

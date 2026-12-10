@@ -45,3 +45,42 @@ abstract interface class HermesGitReviewGateway {
   /// everything first when nothing is staged, then commits. Local only.
   Future<void> gitCommit(String repoPath, String message);
 }
+
+/// Forgets that the Git routes answered 404 (the capability cache), so a
+/// «Reintentar» asks the server again. Apart from [HermesGitReviewGateway]
+/// so its existing implementations keep compiling.
+abstract interface class HermesGitRetry {
+  void retryGitRoutes();
+}
+
+/// Whether the server is known to lack the last-turn reads (its
+/// `rev-parse` answered 404). Apart from [HermesGitLastTurnGateway] so the
+/// existing implementations keep compiling; one that does not implement it
+/// is not known to lack them.
+abstract interface class HermesGitLastTurnSupport {
+  bool get gitLastTurnKnownUnsupported;
+}
+
+/// Desktop's «last turn» review (`apps/desktop/src/store/review.ts`): the
+/// HEAD of a folder is captured when a turn starts
+/// (`GET /api/git/review/rev-parse`), and the review then lists and diffs
+/// everything since that sha (`scope=lastTurn&base=<sha>`,
+/// `hermes_cli/web_routers/git.py`). Kept apart from
+/// [HermesGitReviewGateway] so its existing implementations keep compiling.
+abstract interface class HermesGitLastTurnGateway {
+  /// `GET /api/git/review/rev-parse?path=[&ref=]`: the sha of [ref]
+  /// (default HEAD), or null when the folder is not a repository or the ref
+  /// does not resolve.
+  Future<String?> gitRevParse(String repoPath, {String? ref});
+
+  /// `GET /api/git/review/list?path=&scope=lastTurn&base=`: changed and
+  /// untracked files since [base].
+  Future<GitReviewList> gitReviewListSince(String repoPath, String base);
+
+  /// `GET /api/git/review/diff?path=&file=&scope=lastTurn&base=&staged=false`.
+  Future<GitReviewDiff> gitReviewDiffSince(
+    String repoPath,
+    GitReviewFile file,
+    String base,
+  );
+}

@@ -9,13 +9,14 @@ import '../../services/bot_roster_store.dart';
 import '../../services/shared_gateway_pool.dart';
 import '../../services/tui_gateway_client.dart';
 import '../state/attention.dart';
+import '../state/bot_chat_registry.dart';
 import '../state/bot_chat_target.dart';
 import '../state/bot_presence.dart';
 import 'room_log_cursor.dart';
 
 /// Gateway surface Bot Mode reads. [TuiGatewayClient] implements it through
 /// [TuiBotModeGateway]; tests use a fake.
-abstract interface class BotModeGateway {
+abstract interface class BotModeGateway implements BotChatTitleLookup {
   Future<List<AgentProfile>> listProfiles();
   Future<DesktopActiveSessionList> listActiveSessions();
   Future<GroupsCapabilities> groupCapabilities();
@@ -42,6 +43,7 @@ abstract interface class BotModeGateway {
     required String choice,
     required int generation,
   });
+  @override
   Future<AgentProfileSessionSummary?> findBotChatByTitle(String profile);
 }
 
@@ -84,7 +86,11 @@ bool isGroupsUnsupported(Object error) =>
     error is TuiGatewayRpcError && error.code == -32601;
 
 final class TuiBotModeGateway
-    implements BotModeGateway, BotModeListingGateway, BotModeRoomEventsGateway {
+    implements
+        BotModeGateway,
+        BotModeListingGateway,
+        BotModeRoomEventsGateway,
+        BotChatRegistryProbe {
   final TuiGatewayClient client;
   const TuiBotModeGateway(this.client);
 
@@ -166,6 +172,9 @@ final class TuiBotModeGateway
   @override
   Future<AgentProfileSessionSummary?> findBotChatByTitle(String profile) =>
       client.findBotChatByTitle(profile);
+  @override
+  Future<BotChatProbe> probeBotChat(String sessionId) =>
+      client.probeBotChat(sessionId);
 }
 
 /// One hosted room as Bot Mode sees it.
@@ -458,14 +467,23 @@ final class BotModeRepository {
     );
   }
 
-  /// Canonical Bot Chat target, falling back to Desktop's title lookup
-  /// when `profiles.list` did not carry `canonical_session`.
+  /// Canonical Bot Chat target as Desktop resolves it
+  /// ([resolveCanonicalBotChat]): the exact title lookup, then a probe of the
+  /// roster's pointer; throws [BotChatRegistryUnconfirmed] instead of making
+  /// a second chat.
   Future<BotChatTarget> resolveBotChat(AgentProfile profile) async {
     _requireOpen();
-    final direct = BotChatTarget.resolve(profile, now: _now());
-    if (direct.exists) return direct;
-    final found = await gateway.findBotChatByTitle(profile.name);
-    return BotChatTarget.resolve(profile, titleLookup: found, now: _now());
+    final probe = switch (gateway) {
+      final BotChatRegistryProbe p => p,
+      _ => null,
+    };
+    final resolved = await resolveCanonicalBotChat(
+      profile,
+      lookup: gateway,
+      probe: probe,
+      now: _now(),
+    );
+    return resolved.target;
   }
 
   void _requireOpen() {

@@ -853,6 +853,11 @@ SubagentActivityPhase _legacyCompletionPhase(Map<String, dynamic> json) {
   return SubagentActivityPhase.completed;
 }
 
+/// The phase a subagent `status` word names (Hermes' vocabulary and the
+/// plugin's, §10.17), or null for a word it does not know.
+SubagentActivityPhase? subagentPhaseFromStatus(Object? value) =>
+    _phaseFromStatus(value);
+
 SubagentActivityPhase? _phaseFromStatus(Object? value) {
   if (value is! String) return null;
   return switch (value.trim().toLowerCase()) {
@@ -869,7 +874,14 @@ SubagentActivityPhase? _phaseFromStatus(Object? value) {
     'succeeded' ||
     'done' ||
     'ok' => SubagentActivityPhase.completed,
-    'failed' || 'failure' || 'error' => SubagentActivityPhase.failed,
+    // Hermes' vocabulary also ends a helper with `timeout` (PROTOCOL §10.17:
+    // `failed` counts `error`, `timeout` and `interrupted`); without it a
+    // timed-out helper's `subagent.complete` read as «done».
+    'failed' ||
+    'failure' ||
+    'error' ||
+    'timeout' ||
+    'timed_out' => SubagentActivityPhase.failed,
     'cancelled' ||
     'canceled' ||
     'interrupted' => SubagentActivityPhase.cancelled,

@@ -1,8 +1,11 @@
-// Q9-CRISTAL (the owner, 29 Oct): every HermesAppBar is a glass strip
-// (lib/core/design/glass_strip.dart): its round button, title pill and
-// actions pill share ONE blur, wear the composer's veil without shadow,
-// over a soft fade; without blur, or on a page where nothing passes under
-// the header, the header of before, in the same place.
+// Q9-CRISTAL (the owner, 29 Oct) made every HermesAppBar a glass strip
+// (lib/core/design/glass_strip.dart): one blur for its round button, title
+// pill and actions pill. solido-1459 (the owner: solid surfaces like the official
+// app, the same on every phone) takes the glass away: the strip still holds
+// the pieces, but nothing blurs, the pieces wear the chrome's solid fill
+// with their hairline and no shadow (HermesChrome.floatingShadow), and the
+// header is the page colour, opaque, with its 32 dp fade below; the same
+// whatever the device policy says, in the same place.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -13,6 +16,8 @@ import 'package:hermes_android/core/design/tokens.dart';
 import 'package:hermes_android/core/theme/app_theme.dart';
 import 'package:hermes_android/core/theme/theme_contrast.dart';
 import 'package:hermes_android/core/widgets/frosted_backdrop.dart';
+import 'package:hermes_android/core/widgets/floating_chat_header.dart'
+    show ChatHeaderBandPainter, FloatingChatHeader;
 import 'package:hermes_android/core/widgets/hermes_app_bar.dart';
 import 'package:hermes_android/l10n/app_localizations.dart';
 import 'package:hermes_android/core/design/hicons.dart';
@@ -22,7 +27,10 @@ const _actionsKey = ValueKey('hermes-app-bar-actions');
 const _leadingKey = ValueKey('hermes-app-bar-leading');
 const _scrimKey = ValueKey('hermes-app-bar-scrim');
 const _bandKey = ValueKey('hermes-app-bar-glass');
+const _veilKey = ValueKey('hermes-app-bar-veil');
 const _tailKey = ValueKey('hermes-app-bar-veil-tail');
+// L2 (the owner, 04-dic): what replaces the veil, its scrim and its tail.
+const _frameKey = ValueKey('hermes-app-bar-frame');
 const _row = 'Fila 0 con un texto que pasa por detrás';
 
 Widget _app({
@@ -71,11 +79,6 @@ Widget _app({
 List<BackdropFilterLayer> _filters(WidgetTester tester) =>
     tester.layers.whereType<BackdropFilterLayer>().toList();
 
-ClipPathLayer _blurClip(WidgetTester tester) {
-  final clips = tester.layers.whereType<ClipPathLayer>();
-  return clips.singleWhere((layer) => layer.firstChild is BackdropFilterLayer);
-}
-
 Material _surface(WidgetTester tester, Key key) {
   final material = find.descendant(
     of: find.byKey(key),
@@ -98,10 +101,9 @@ Color? _leadingFill(WidgetTester tester) {
   return theme.data.style?.backgroundColor?.resolve({});
 }
 
-LinearGradient _scrim(WidgetTester tester) {
-  final scrim = tester.widget<DecoratedBox>(find.byKey(_scrimKey));
-  return (scrim.decoration as BoxDecoration).gradient! as LinearGradient;
-}
+ChatHeaderBandPainter _frame(WidgetTester tester) =>
+    tester.widget<CustomPaint>(find.byKey(_frameKey)).painter!
+        as ChatHeaderBandPainter;
 
 void main() {
   tearDown(() {
@@ -109,42 +111,59 @@ void main() {
     FrostedBackdropPolicy.reducedPerformance.value = false;
   });
 
-  testWidgets('the header is ONE blur: the band under its three pieces, '
-      'the measured rectangle of the header and not a pixel more', (
-    tester,
-  ) async {
+  testWidgets('solido-1459: the header has no blur: no filter layer, no '
+      'BackdropFilter, its three pieces and the page between them under the '
+      'solid veil of the measured header', (tester) async {
     await tester.pumpWidget(_app());
-    expect(_filters(tester), hasLength(1));
-    final path = _blurClip(tester).clipPath!;
+    expect(_filters(tester), isEmpty);
+    expect(
+      tester.layers.whereType<ClipPathLayer>().where(
+        (layer) => layer.firstChild is BackdropFilterLayer,
+      ),
+      isEmpty,
+    );
+    expect(find.byType(BackdropFilter), findsNothing);
+    expect(find.byKey(_bandKey), findsNothing, reason: 'no glass band');
+    // L2: the chat's frame; its band is opaque down to the bar's foot.
     final bar = tester.getRect(find.byType(AppBar));
+    final frame = _frame(tester);
+    final veil = Rect.fromLTWH(
+      tester.getRect(find.byKey(_frameKey)).left,
+      bar.top,
+      bar.width,
+      frame.extent,
+    );
     final title = tester.getRect(find.byKey(_titleKey));
     final actions = tester.getRect(find.byKey(_actionsKey));
     final leading = tester.getRect(find.byKey(_leadingKey));
-    expect(path.contains(title.center), isTrue);
-    expect(path.contains(actions.center), isTrue);
-    expect(path.contains(leading.center), isTrue);
-    // The page between the pieces is frosted too: it is a band.
+    expect(veil.contains(title.center), isTrue);
+    expect(veil.contains(actions.center), isTrue);
+    expect(veil.contains(leading.center), isTrue);
+    // The page between the pieces is under the veil too: it is a band.
     final gap = Offset((title.right + actions.left) / 2, title.center.dy);
     expect(gap.dx, greaterThan(title.right));
-    expect(path.contains(gap), isTrue);
-    expect(path.getBounds().top, bar.top);
-    expect(path.getBounds().bottom, bar.bottom);
-    expect(path.getBounds().left, bar.left);
-    expect(path.getBounds().right, bar.right);
-    // Nothing below the header: the tail is tint only.
-    expect(path.contains(Offset(title.center.dx, bar.bottom + 2)), isFalse);
+    expect(veil.contains(gap), isTrue);
+    expect(veil, bar, reason: 'the measured header and not a pixel more');
+    expect(veil.contains(Offset(title.center.dx, bar.bottom + 2)), isFalse);
+    final color = frame.color;
+    expect(color.a, 1, reason: 'opaque');
+    expect(
+      color,
+      FloatingChatHeader.bandColor(AppTheme.fromId('classic-dark').hermes),
+    );
   });
 
   for (final id in const ['classic-dark', 'classic']) {
-    testWidgets('$id: the pieces wear the composer\'s veil, their hairline, '
-        'no shadow', (tester) async {
+    testWidgets('$id: solido-1459: the pieces wear the chrome\'s solid fill, '
+        'their hairline, no shadow', (tester) async {
       await tester.pumpWidget(_app(themeId: id));
       final colors = AppTheme.fromId(id).hermes;
       final chrome = HermesChrome.of(colors);
-      final veil = FrostedBackdrop.glassVeil(colors);
-      expect(_surface(tester, _titleKey).color, veil);
-      expect(_surface(tester, _actionsKey).color, veil);
-      expect(_leadingFill(tester), veil);
+      expect(chrome.fill, chrome.opaque);
+      expect(chrome.fill.a, 1);
+      expect(_surface(tester, _titleKey).color, chrome.fill);
+      expect(_surface(tester, _actionsKey).color, chrome.fill);
+      expect(_leadingFill(tester), chrome.fill);
       expect(_shadows(tester, _titleKey), isEmpty);
       expect(_shadows(tester, _actionsKey), isEmpty);
       final shape = _surface(tester, _titleKey).shape! as OutlinedBorder;
@@ -152,42 +171,44 @@ void main() {
     });
   }
 
-  testWidgets('the band is translucent: the page colour, never solid, its '
-      'tail gone just below the header', (tester) async {
+  testWidgets('L2: the band is solid, the theme\'s surface over the page; '
+      'below it, the card\'s rounded top in the separators\' tone; no veil, '
+      'scrim or tail', (tester) async {
     await tester.pumpWidget(_app());
-    final band = tester.widget<DecoratedBox>(find.byKey(_bandKey));
-    final gradient =
-        (band.decoration as BoxDecoration).gradient! as LinearGradient;
-    final alphas = [for (final color in gradient.colors) color.a];
-    expect(alphas.every((a) => a < 1 && a > 0), isTrue, reason: 'translucent');
+    final bar = tester.getRect(find.byType(AppBar));
+    expect(find.byKey(_bandKey), findsNothing, reason: 'no glass band');
+    for (final flat in const [_veilKey, _scrimKey, _tailKey]) {
+      expect(find.byKey(flat), findsNothing);
+    }
+    final colors = AppTheme.fromId('classic-dark').hermes;
+    final frame = _frame(tester);
+    expect(frame.color.a, 1, reason: 'solid');
+    expect(frame.color, FloatingChatHeader.bandColor(colors));
+    expect(frame.extent, bar.height);
+    expect(frame.edge, FloatingChatHeader.edgeColor(colors));
     expect(
-      gradient.colors.first.withValues(alpha: 1),
-      AppTheme.fromId('classic-dark').hermes.background,
-    );
-    expect(find.byKey(_scrimKey), findsNothing, reason: 'no second tint');
-    final tail = tester.widget<DecoratedBox>(find.byKey(_tailKey));
-    final fade = (tail.decoration as BoxDecoration).gradient! as LinearGradient;
-    expect(fade.colors.last.a, 0);
-    expect(
-      tester.getRect(find.byKey(_tailKey)).bottom,
-      tester.getRect(find.byType(AppBar)).bottom + HermesAppBar.veilTail,
+      tester.getRect(find.byKey(_frameKey)).bottom,
+      bar.bottom + FloatingChatHeader.panelRadius,
     );
   });
 
   group('the header of before', () {
-    void expectBefore(WidgetTester tester, {bool scrim = true}) {
+    void expectBefore(WidgetTester tester) {
       final chrome = HermesChrome.of(AppTheme.fromId('classic-dark').hermes);
       expect(_filters(tester), isEmpty);
       expect(_surface(tester, _titleKey).color, chrome.fill);
       expect(_surface(tester, _actionsKey).color, chrome.fill);
       expect(_leadingFill(tester), chrome.fill);
-      expect(_shadows(tester, _titleKey), chrome.shadow);
-      if (!scrim) return;
-      final gradient = _scrim(tester);
-      expect(gradient.colors.first.a, closeTo(0.97, 0.01));
-      expect(gradient.stops![2], 0.68);
+      expect(chrome.fill.a, 1, reason: 'solido-1459: the solid fill');
+      // solido-1459: the floating pieces have no shadow.
+      expect(_shadows(tester, _titleKey), HermesChrome.floatingShadow);
+      expect(_shadows(tester, _titleKey), isEmpty);
+      // L2: with or without `scrim`, the chat's frame.
+      expect(_frame(tester).color.a, 1);
     }
 
+    // solido-1459: the header of before is now the header everywhere; with
+    // the policy forbidding blur it is the same.
     testWidgets('without blur (the device policy)', (tester) async {
       FrostedBackdropPolicy.blurAllowed.value = false;
       await tester.pumpWidget(_app());
@@ -202,7 +223,7 @@ void main() {
 
     testWidgets('a header with no scrim', (tester) async {
       await tester.pumpWidget(_app(scrim: false));
-      expectBefore(tester, scrim: false);
+      expectBefore(tester);
       expect(find.byKey(_scrimKey), findsNothing);
     });
   });
@@ -223,11 +244,10 @@ void main() {
 
   // REVIEW-Q9-CRISTAL C2: two pages with a HermesAppBar (the same
   // priority), one pushed over the other. While the route animates both
-  // are on screen and only one owns FrostedZone.top; the other keeps the
-  // glass's veil and no shadow, without blur. Neither header flips between
-  // glass and the chrome of before halfway.
-  testWidgets('a push between two glass headers: neither flips to the '
-      'chrome of before halfway', (tester) async {
+  // are on screen. solido-1459: neither has glass to lose: both keep the
+  // chrome's solid fill and no shadow on every frame, and nothing blurs.
+  testWidgets('solido-1459: a push between two headers: both stay solid, '
+      'with no blur, on every frame', (tester) async {
     final navigator = GlobalKey<NavigatorState>();
     Widget page(String name) => Scaffold(
       appBar: HermesAppBar(titleInPill: true, title: Text(name)),
@@ -246,10 +266,10 @@ void main() {
       ),
     );
     await tester.pump();
-    final veil = FrostedBackdrop.glassVeil(
+    final solid = HermesChrome.of(
       AppTheme.fromId('classic-dark').hermes,
-    );
-    void expectGlass(String name) {
+    ).opaque;
+    void expectSolid(String name) {
       final piece = find.ancestor(
         of: find.text(name),
         matching: find.byKey(_titleKey),
@@ -258,7 +278,9 @@ void main() {
         of: piece,
         matching: find.byType(Material),
       );
-      expect(tester.widget<Material>(material.first).color, veil);
+      final color = tester.widget<Material>(material.first).color;
+      expect(color, solid, reason: name);
+      expect(color!.a, 1, reason: name);
       final box = find.descendant(
         of: piece,
         matching: find.byType(DecoratedBox),
@@ -267,7 +289,8 @@ void main() {
       expect((decoration as ShapeDecoration).shadows, isEmpty, reason: name);
     }
 
-    expectGlass('Primera');
+    expectSolid('Primera');
+    expect(_filters(tester), isEmpty);
     unawaited(
       navigator.currentState!.push(
         MaterialPageRoute<void>(builder: (_) => page('Segunda')),
@@ -276,13 +299,13 @@ void main() {
     await tester.pump();
     for (var frame = 0; frame < 4; frame++) {
       await tester.pump(const Duration(milliseconds: 60));
-      expectGlass('Primera');
-      expectGlass('Segunda');
-      expect(_filters(tester), hasLength(1), reason: 'one blur at the top');
+      expectSolid('Primera');
+      expectSolid('Segunda');
+      expect(_filters(tester), isEmpty, reason: 'no blur at the top');
     }
     await tester.pumpAndSettle();
-    expectGlass('Segunda');
-    expect(_filters(tester), hasLength(1));
+    expectSolid('Segunda');
+    expect(_filters(tester), isEmpty);
   });
 
   // REVIEW-Q9-CRISTAL C1: what the pieces say reads at AA on every surface

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
 import '../theme/app_theme.dart';
+import '../design/tokens.dart' show HermesChrome;
 import '../theme/motion.dart';
 import '../utils/responsive.dart';
 import '../navigation/unsaved_work_guard.dart';
@@ -319,7 +320,7 @@ class AdaptiveListDetailState extends State<AdaptiveListDetail>
               child: Material(
                 key: const ValueKey('adaptive-list-overlay'),
                 color: colors.background,
-                elevation: 8,
+                shape: _overlayEdge(colors),
                 child: list,
               ),
             ),
@@ -360,7 +361,7 @@ class AdaptiveListDetailState extends State<AdaptiveListDetail>
                   ? Material(
                       key: const ValueKey('adaptive-list-overlay'),
                       color: Theme.of(context).hermes.background,
-                      elevation: 8,
+                      shape: _overlayEdge(Theme.of(context).hermes),
                       child: list,
                     )
                   : list,
@@ -488,3 +489,8 @@ Future<T?> pushInDetailPane<T extends Object?>(
   if (pane != null) return pane.show<T>(route);
   return Navigator.of(context).push<T>(route);
 }
+
+/// Edge of the list shown over the open item: no elevation's shadow (L3b),
+/// the chrome's line cuts it out on the item's side.
+ShapeBorder _overlayEdge(HermesThemeColors colors) =>
+    Border(right: BorderSide(color: HermesChrome.of(colors).line));

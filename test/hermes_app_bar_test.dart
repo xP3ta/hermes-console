@@ -7,7 +7,8 @@ import 'package:hermes_android/core/design/floating.dart';
 import 'package:hermes_android/core/design/tokens.dart';
 import 'package:hermes_android/core/feedback/screen_help.dart';
 import 'package:hermes_android/core/theme/app_theme.dart';
-import 'package:hermes_android/core/widgets/frosted_backdrop.dart';
+import 'package:hermes_android/core/widgets/floating_chat_header.dart'
+    show ChatHeaderBandPainter, FloatingChatHeader;
 import 'package:hermes_android/core/widgets/hermes_app_bar.dart';
 import 'package:hermes_android/core/widgets/read_only.dart';
 import 'package:hermes_android/l10n/app_localizations.dart';
@@ -63,9 +64,14 @@ void main() {
     const titleKey = ValueKey('hermes-app-bar-title');
     const actionsKey = ValueKey('hermes-app-bar-actions');
     const leadingKey = ValueKey('hermes-app-bar-leading');
-    // The header's glass band (the page's tint over the strip's one blur).
-    const scrimKey = ValueKey('hermes-app-bar-glass');
+    // solido-1459: the header is the solid veil of the page colour, with
+    // its scrim fading out below; the glass band is never built.
+    const veilKey = ValueKey('hermes-app-bar-veil');
+    const scrimKey = ValueKey('hermes-app-bar-scrim');
+    const bandKey = ValueKey('hermes-app-bar-glass');
     const tailKey = ValueKey('hermes-app-bar-veil-tail');
+    // L2: what replaces them, the chat's frame.
+    const frameKey = ValueKey('hermes-app-bar-frame');
     const moreKey = ValueKey('hermes-app-bar-more');
 
     Widget app(
@@ -133,20 +139,33 @@ void main() {
         );
 
         // Leading: the implied menu button, round and floating, in the
-        // header strip's glass (Q9-CRISTAL: the composer's veil; without
-        // blur, the chrome's fill, test/glass_strip_test.dart).
+        // chrome's solid fill (solido-1459: never the composer's veil).
         final leading = tester.widget<IconButtonTheme>(find.byKey(leadingKey));
-        expect(
-          leading.data.style?.backgroundColor?.resolve({}),
-          FrostedBackdrop.glassVeil(theme.hermes),
-        );
+        final leadingFill = leading.data.style?.backgroundColor?.resolve({});
+        expect(leadingFill, chrome.fill);
+        expect(leadingFill, chrome.opaque);
+        expect(leadingFill!.a, 1);
         final pill = tester.widget<Material>(
           find.descendant(
             of: find.byKey(titleKey),
             matching: find.byType(Material),
           ),
         );
+        expect(pill.color, chrome.opaque, reason: 'the pill is solid');
         expect((pill.shape! as OutlinedBorder).side.color, chrome.line);
+        final pillBox = tester.widget<DecoratedBox>(
+          find
+              .descendant(
+                of: find.byKey(titleKey),
+                matching: find.byType(DecoratedBox),
+              )
+              .first,
+        );
+        expect(
+          (pillBox.decoration as ShapeDecoration).shadows,
+          isEmpty,
+          reason: 'no shadow (HermesChrome.floatingShadow)',
+        );
         final menu = find.descendant(
           of: find.byKey(leadingKey),
           matching: find.byType(DrawerButton),
@@ -178,24 +197,25 @@ void main() {
         final title = tester.getRect(find.byKey(titleKey));
         expect(title.center.dx, moreOrLessEquals(400, epsilon: 1));
 
-        // The band is the page colour, translucent, over the whole header;
-        // its tail melts into the page just below it.
-        final scrim = tester.widget<DecoratedBox>(find.byKey(scrimKey));
-        final gradient =
-            (scrim.decoration as BoxDecoration).gradient! as LinearGradient;
+        // L2 (the owner, 04-dic: «marco redondo en TODAS las pantallas»): the
+        // chat's frame. The band of the theme's surface, opaque, down to the
+        // bar's foot and, below it, the card's rounded top outlined in the
+        // separators' neutral tone. No veil, scrim or tail; no glass band.
+        expect(find.byKey(bandKey), findsNothing);
+        for (final flat in const [veilKey, scrimKey, tailKey]) {
+          expect(find.byKey(flat), findsNothing);
+        }
+        final barRect = tester.getRect(find.byType(AppBar));
+        final frame =
+            tester.widget<CustomPaint>(find.byKey(frameKey)).painter!
+                as ChatHeaderBandPainter;
+        expect(frame.color, FloatingChatHeader.bandColor(theme.hermes));
+        expect(frame.color.a, 1);
+        expect(frame.extent, barRect.height);
+        expect(frame.edge, FloatingChatHeader.edgeColor(theme.hermes));
         expect(
-          gradient.colors.first.withValues(alpha: 1),
-          theme.hermes.background,
-        );
-        expect(gradient.colors.last.a, lessThan(1));
-        expect(gradient.colors.last.a, greaterThan(0));
-        final tail = tester.widget<DecoratedBox>(find.byKey(tailKey));
-        final fade =
-            (tail.decoration as BoxDecoration).gradient! as LinearGradient;
-        expect(fade.colors.last.a, 0);
-        expect(
-          tester.getRect(find.byKey(tailKey)).bottom,
-          tester.getRect(find.byType(AppBar)).bottom + HermesAppBar.veilTail,
+          tester.getRect(find.byKey(frameKey)).bottom,
+          barRect.bottom + FloatingChatHeader.panelRadius,
         );
       });
     }
@@ -465,7 +485,11 @@ void main() {
                 'Plantillas',
                 onTap: () => log.add('tpl'),
               ),
-              icon(HIcons.copy_outlined, 'Copiar', onTap: () => log.add('copy')),
+              icon(
+                HIcons.copy_outlined,
+                'Copiar',
+                onTap: () => log.add('copy'),
+              ),
             ],
           ),
         ),
@@ -581,17 +605,17 @@ void main() {
       await tester.drag(find.byType(ListView), const Offset(0, -60));
       await tester.pump();
       // Scrolled past the list's edge and still on screen, under the header
-      // and its scrim. (Finders skip what lies outside a list's own edges
-      // unless asked.)
+      // and its opaque band (L2: the chat's frame hides the row). (Finders
+      // skip what lies outside a list's own edges unless asked.)
       final row = tester.getRect(find.text('Fila 0', skipOffstage: false));
       expect(row.bottom, lessThanOrEqualTo(barBottom));
       expect(row.bottom, greaterThan(0));
-      expect(
-        tester
-            .getRect(find.byKey(scrimKey))
-            .contains(Offset(row.left, row.bottom - 1)),
-        isTrue,
-      );
+      final frame =
+          tester.widget<CustomPaint>(find.byKey(frameKey)).painter!
+              as ChatHeaderBandPainter;
+      expect(row.bottom - 1, lessThan(frame.extent));
+      expect(frame.color.a, 1);
+      expect(find.byKey(bandKey), findsNothing);
       // The last row is reachable and rests inside the list.
       await tester.drag(find.byType(ListView), const Offset(0, -4000));
       await tester.pumpAndSettle();
@@ -645,6 +669,8 @@ void main() {
         expect(find.byKey(actionsKey), findsNothing);
         expect(find.byKey(leadingKey), findsNothing);
         expect(find.byKey(scrimKey), findsNothing);
+        expect(find.byKey(veilKey), findsNothing);
+        expect(find.byKey(bandKey), findsNothing);
         // Still the same transparent bar, with its menu, title and action.
         expect(
           tester.widget<AppBar>(find.byType(AppBar)).backgroundColor,

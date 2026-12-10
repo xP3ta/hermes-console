@@ -1,3 +1,4 @@
+import '../../../services/screen_read_timing.dart';
 import 'package:hermes_android/core/design/hicons.dart';
 import 'dart:async';
 
@@ -21,7 +22,7 @@ import '../../../screens/cron_screen.dart';
 import '../../../screens/env_keys_screen.dart';
 import '../../../screens/memory_screen.dart';
 import '../../../screens/profile_editor_screen.dart';
-import '../../../screens/projects_center_screen.dart';
+import '../../../widgets/projects/projects_center_with_agents.dart';
 import '../../../screens/screen_peek_screen.dart';
 import '../../../screens/security_info_screen.dart';
 import '../../../screens/soul_screen.dart';
@@ -34,6 +35,8 @@ import '../../../screens/voice_settings_screen.dart';
 import '../../../services/active_profile_scope.dart';
 import '../../../services/bot_profile_client.dart';
 import '../../../services/bot_roster_store.dart';
+import '../../../console_agents/console_agents_directory.dart';
+import '../../../console_agents/ui/work/work_bot_ask_tile.dart';
 import '../../../services/connection_manager.dart';
 import '../../../services/shared_gateway_pool.dart';
 import '../../../services/ssh_profile_presence.dart';
@@ -41,7 +44,8 @@ import '../../../services/tui_gateway_client.dart';
 import '../../../theme/app_theme.dart';
 import '../../../design/tokens.dart';
 import '../../../widgets/hermes_app_bar.dart';
-import '../../../widgets/hermes_drawer.dart' show buildCapabilitiesHub;
+import '../../../widgets/hermes_drawer.dart'
+    show buildCapabilitiesHub, buildConnectorsHub;
 import '../../../widgets/hermes_notice.dart';
 import '../../../widgets/hermes_ui.dart' show HermesGroup;
 import '../../../widgets/owned_resource_host.dart';
@@ -199,6 +203,9 @@ class _ProfileHubScreenState extends State<ProfileHubScreen> {
   @override
   void initState() {
     super.initState();
+    // `[lecturas]`: every way in (menu, Home cards, dock, notifications,
+    // a restored tab) starts this screen's load; the menu's mark is reused.
+    ScreenReadTiming.opened('profileHub', owner: this);
     _advancedOpen = _prefs.getBool(ProfileHubScreen.advancedOpenKey) ?? false;
     _registry.hydrate(widget.connection, prefs: _prefs);
     _watched = _scope;
@@ -416,6 +423,14 @@ class _ProfileHubScreenState extends State<ProfileHubScreen> {
         ),
         group(strings.navSecIntegrations, integrations),
         group(strings.navSecWork, work),
+        // Hilos: whether a thread this profile opens starts at once (owner,
+        // 28 nov); shown only where the server says how it starts them.
+        if (ConsoleAgentsDirectory.instance case final agents?)
+          WorkAskBeforeStartTile(
+            connection: widget.connection,
+            profile: Session.profileOwner(_profile),
+            hub: agents.effectiveHub,
+          ),
         group(strings.navSecAgent, agent),
         const SizedBox(height: 8),
         _AdvancedToggle(open: _advancedOpen, onToggle: _toggleAdvanced),
@@ -539,12 +554,19 @@ List<ProfileHubEntry> buildProfileHubEntries({
   final owner = Session.profileOwner(profile);
 
   return [
+    // «Conectores»: the Nous apps, the server's GitHub/GitLab, the agents'
+    // sign-ins and messaging, a page of its own; MCP keeps its own row, as
+    // in the official app.
     integrations(
       row(
         id: 'connections',
         icon: HIcons.hub_outlined,
-        label: strings.cphSegConnectors,
-        builder: (_) => capabilitiesScreen(ExtensionsTab.mcp),
+        label: strings.connTitle,
+        builder: (_) => buildConnectorsHub(
+          connection: conn,
+          connManager: connManager,
+          profileOverride: profile,
+        ),
       ),
     ),
     integrations(
@@ -577,7 +599,7 @@ List<ProfileHubEntry> buildProfileHubEntries({
         builder: (_) => OwnedResourceHost<TuiGatewayClient>(
           create: () => TuiGatewayClient(conn),
           release: (gateway) => gateway.close(),
-          builder: (_, gateway) => ProjectsCenterScreen(
+          builder: (_, gateway) => projectsCenterWithAgents(
             connection: conn,
             connectionManager: connManager,
             gateway: gateway,
@@ -1041,7 +1063,9 @@ class _AdvancedToggle extends StatelessWidget {
                   ),
                 ),
                 Icon(
-                  open ? HIcons.expand_less_rounded : HIcons.expand_more_rounded,
+                  open
+                      ? HIcons.expand_less_rounded
+                      : HIcons.expand_more_rounded,
                   color: colors.textSecondary,
                 ),
               ],

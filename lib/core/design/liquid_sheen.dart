@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../widgets/frosted_backdrop.dart';
 import 'liquid_glass.dart';
+import 'tokens.dart' show HermesChrome;
 
 /// Filter-free, edge-only material for opaque groups and collection frames.
 /// Rows keep their existing fills and inks. There is no glow over content.
@@ -42,7 +43,9 @@ class _HermesSheenState extends State<HermesSheen> {
 
   @override
   Widget build(BuildContext context) {
+    // Solid (L3): never, whatever the device policy says.
     final paints =
+        !HermesChrome.solid &&
         widget.enabled &&
         FrostedBackdropPolicy.effectCeiling.value == HermesGlassTier.liquid &&
         FrostedBackdropPolicy.knownHighEnd.value &&

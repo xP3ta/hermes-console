@@ -257,7 +257,7 @@ void main() {
               'stimulusMax': stimulusMax,
               'ghostMax': ghostMax,
               'meanRgbSignal': samples == 0 ? 0 : signalSum / samples,
-              'ghostLimit': kind == 'image' ? null : 1.1,
+              'ghostLimit': 1.1,
             });
           }
           final output = Platform.environment['DOCK_EVIDENCE_DIR'];
@@ -303,17 +303,20 @@ void main() {
               reason: '$kind must physically cross each piece',
             );
             expect(measure['stimulusMax'], greaterThan(3));
+            // Solid (solido-1459, 17422184): the dock no longer lets the
+            // page through, so nothing behind it (a real image either)
+            // reaches its interior: no ghost, and no RGB signal of the
+            // image (it used to need more than 3 levels of it).
+            expect(
+              measure['ghostMax'],
+              lessThanOrEqualTo(1.1),
+              reason: '$kind under piece ${measure['piece']}',
+            );
             if (kind == 'image') {
               expect(
                 measure['meanRgbSignal'],
-                greaterThan(3),
-                reason: 'real image must change the dock interior',
-              );
-            } else {
-              expect(
-                measure['ghostMax'],
-                lessThanOrEqualTo(1.1),
-                reason: '$kind under piece ${measure['piece']}',
+                lessThan(0.5),
+                reason: 'a real image must not reach the solid dock interior',
               );
             }
           }

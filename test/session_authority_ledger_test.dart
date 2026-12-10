@@ -87,6 +87,30 @@ CanonicalAdmissionReceipt _receipt(
 });
 
 void main() {
+  test('admission resolves to its exact submission after leaving the FIFO', () {
+    final ledger = _ready();
+    ledger.noteReceipt(
+      _receipt('a', 'queued'),
+      queued: true,
+      submissionId: 'local',
+    );
+    ledger.judge(
+      _event(
+        'session.info',
+        11,
+        payload: {
+          'pending': [
+            {'admission_id': 'b', 'input_id': 'other', 'status': 'started'},
+          ],
+        },
+      ),
+    );
+    ledger.judge(_event('session.info', 12, payload: {'pending': []}));
+    expect(ledger.submissionFor('a'), 'local');
+    expect(ledger.submissionFor('b'), 'other');
+    expect(ledger.submissionFor('unrelated'), isNull);
+  });
+
   group('capability', () {
     SessionAuthorityCapability read(Map<String, dynamic> p) =>
         SessionAuthorityCapability.fromReadyPayload(p);

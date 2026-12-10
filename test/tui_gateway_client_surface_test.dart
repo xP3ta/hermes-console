@@ -130,6 +130,17 @@ void main() {
           'GPT-Live delegations and typed prompts are not chained voice turns',
     );
     submits.clear();
+    await client.submitPromptWithSurface(
+      'rt',
+      'card',
+      const PromptClientSurface.hiddenPreview(),
+    );
+    expect(submits.single, {
+      'session_id': 'rt',
+      'text': 'card',
+      'display_kind': 'hidden',
+    });
+    submits.clear();
     const spoken = PromptClientSurface.voiceChat();
     await client.submitPromptWithSurface('rt', 'spoken', spoken);
     await client.submitPromptIdempotentWithSurface(

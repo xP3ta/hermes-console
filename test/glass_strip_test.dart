@@ -1,10 +1,12 @@
 // Q9-CRISTAL (the owner, 29 Oct): the composer's glass at the top of every
-// screen, the mechanism (lib/core/design/glass_strip.dart). One blur per
-// strip, clipped to its pieces and following them; the list behind never
-// repaints it; the composer's veil; a soft fade, never a solid band;
-// without blur (the device, reduced motion, high contrast) the chrome of
-// before, with the same widgets and the same geometry; the pieces' ink at
-// AA over any page, in every theme.
+// screen, the mechanism (lib/core/design/glass_strip.dart). solido-1459
+// (the owner: solid surfaces like the official app, the same on every phone):
+// no strip blurs any more, whatever the device, the zone or the policy.
+// The pieces wear the chrome's opaque fill, no filter layer is pushed, and
+// the strip keeps its geometry, its repaint boundary (the list behind never
+// repaints it) and the state of what sits on a piece. The fade stays soft,
+// never a solid band, with the header's 32 dp tail; the pieces' ink reads
+// at AA over any page, in every theme.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -105,10 +107,10 @@ Widget _scene({
 List<BackdropFilterLayer> _filters(WidgetTester tester) =>
     tester.layers.whereType<BackdropFilterLayer>().toList();
 
-ClipPathLayer _blurClip(WidgetTester tester) {
-  final clips = tester.layers.whereType<ClipPathLayer>();
-  return clips.singleWhere((layer) => layer.firstChild is BackdropFilterLayer);
-}
+/// The clips the strip's one blur was pushed under (solido-1459: none).
+Iterable<ClipPathLayer> _blurClips(WidgetTester tester) => tester.layers
+    .whereType<ClipPathLayer>()
+    .where((layer) => layer.firstChild is BackdropFilterLayer);
 
 Color _fill(WidgetTester tester, Key key) {
   final material = find.descendant(
@@ -118,41 +120,68 @@ Color _fill(WidgetTester tester, Key key) {
   return tester.widget<Material>(material).color!;
 }
 
+/// solido-1459: the strip pushes no filter and no blur clip, and every
+/// piece on screen wears the chrome's opaque fill, with no glass handed
+/// down, inside its strip.
+void _expectSolid(WidgetTester tester, {String themeId = 'classic-dark'}) {
+  final chrome = HermesChrome.of(AppTheme.fromId(themeId).hermes);
+  expect(_filters(tester), isEmpty);
+  expect(_blurClips(tester), isEmpty);
+  expect(chrome.fill, chrome.opaque);
+  final pieces = find.byType(_Piece);
+  expect(pieces, findsWidgets);
+  for (var i = 0; i < pieces.evaluate().length; i++) {
+    final piece = pieces.at(i);
+    final fill = tester
+        .widget<Material>(
+          find.descendant(of: piece, matching: find.byType(Material)).first,
+        )
+        .color!;
+    expect(fill, chrome.fill, reason: 'piece $i');
+    expect(fill.a, 1, reason: 'piece $i');
+    final context = tester.element(piece);
+    expect(HermesGlassStrip.of(context), isNull, reason: 'piece $i');
+    expect(HermesGlassStrip.contains(context), isTrue, reason: 'piece $i');
+  }
+}
+
 void main() {
   tearDown(() {
     FrostedBackdropPolicy.blurAllowed.value = true;
     FrostedBackdropPolicy.reducedPerformance.value = false;
   });
 
-  group('one blur per strip', () {
-    testWidgets('three pieces push ONE backdrop filter, clipped to the '
-        'pieces and not to the page between them', (tester) async {
+  // solido-1459: what was ONE blur per strip is now none. The pieces are
+  // solid wherever they sit, move or grow, and the strip pushes no filter.
+  group('solid strip (solido-1459)', () {
+    testWidgets('three pieces push no backdrop filter: each wears the '
+        'chrome\'s opaque fill, where the header puts it', (tester) async {
       await tester.pumpWidget(_scene());
-      expect(_filters(tester), hasLength(1));
-      final path = _blurClip(tester).clipPath!;
-      for (final key in const [_left, _middle, _right]) {
-        expect(
-          path.contains(tester.getCenter(find.byKey(key))),
-          isTrue,
-          reason: '$key',
-        );
-      }
-      final middle = tester.getRect(find.byKey(_middle));
-      final right = tester.getRect(find.byKey(_right));
-      // Between the pieces and below them the page shows, sharp.
-      expect(path.contains(Offset(200, middle.center.dy)), isFalse);
-      expect(
-        path.contains(Offset((middle.right + right.left) / 2, middle.top)),
-        isFalse,
+      _expectSolid(tester);
+      final veil = FrostedBackdrop.glassVeil(
+        AppTheme.fromId('classic-dark').hermes,
       );
-      final below = Offset(middle.center.dx, middle.bottom + 4);
-      expect(path.contains(below), isFalse);
-      // The outline is the pieces': a stadium leaves its corners out.
-      expect(path.contains(middle.topLeft + const Offset(1, 1)), isFalse);
+      for (final key in const [_left, _middle, _right]) {
+        expect(_fill(tester, key), isNot(veil), reason: '$key');
+      }
+      // The geometry of before: a 44 dp button, the title and actions pills.
+      expect(
+        tester.getRect(find.byKey(_left)),
+        const Rect.fromLTWH(8, 24, 44, _Piece.height),
+      );
+      expect(
+        tester.getRect(find.byKey(_middle)),
+        const Rect.fromLTWH(320, 24, 160, _Piece.height),
+      );
+      // 8 dp from the right of the 800 dp test window: 800 - 8 - 96.
+      expect(
+        tester.getRect(find.byKey(_right)),
+        const Rect.fromLTWH(696, 24, 96, _Piece.height),
+      );
       expect(HermesGlassStrip.sigma, FrostedBackdrop.glassSigma);
     });
 
-    testWidgets('a piece that grows takes the blur with it', (tester) async {
+    testWidgets('a piece that grows stays solid', (tester) async {
       final width = ValueNotifier<double>(80);
       addTearDown(width.dispose);
       await tester.pumpWidget(
@@ -176,16 +205,16 @@ void main() {
           ),
         ),
       );
-      double blurWidth() => _blurClip(tester).clipPath!.getBounds().width;
-      expect(blurWidth(), closeTo(80, 0.5));
+      expect(tester.getSize(find.byType(_Piece)), const Size(80, 44));
+      _expectSolid(tester);
       width.value = 220;
       await tester.pump();
-      expect(blurWidth(), closeTo(220, 0.5));
-      expect(_filters(tester), hasLength(1));
+      expect(tester.getSize(find.byType(_Piece)), const Size(220, 44));
+      _expectSolid(tester);
     });
 
-    testWidgets('a piece moved behind a repaint boundary of its own is '
-        'followed a frame later', (tester) async {
+    testWidgets('a piece moved behind a repaint boundary of its own stays '
+        'solid where it goes', (tester) async {
       final left = ValueNotifier<double>(10);
       addTearDown(left.dispose);
       await tester.pumpWidget(
@@ -214,12 +243,13 @@ void main() {
           ),
         ),
       );
-      double blurLeft() => _blurClip(tester).clipPath!.getBounds().left;
-      expect(blurLeft(), closeTo(10, 0.5));
+      expect(tester.getTopLeft(find.byType(_Piece)).dx, closeTo(10, 0.5));
+      _expectSolid(tester);
       left.value = 150;
       await tester.pump();
       await tester.pump();
-      expect(blurLeft(), closeTo(150, 0.5));
+      expect(tester.getTopLeft(find.byType(_Piece)).dx, closeTo(150, 0.5));
+      _expectSolid(tester);
     });
 
     testWidgets('scrolling the list behind never repaints the strip', (
@@ -257,10 +287,10 @@ void main() {
       for (var i = 0; i < after.length; i++) {
         expect(identical(after[i], before[i]), isTrue, reason: 'picture $i');
       }
-      expect(_filters(tester), hasLength(1));
+      _expectSolid(tester);
     });
 
-    testWidgets('pieces that leave take the blur away; none, no filter', (
+    testWidgets('pieces come and go, and none ever brings a filter', (
       tester,
     ) async {
       final shown = ValueNotifier<bool>(true);
@@ -289,11 +319,12 @@ void main() {
           ),
         ),
       );
-      double blurWidth() => _blurClip(tester).clipPath!.getBounds().width;
-      expect(blurWidth(), closeTo(164, 1));
+      expect(find.byType(_Piece), findsNWidgets(2));
+      _expectSolid(tester);
       shown.value = false;
       await tester.pump();
-      expect(blurWidth(), closeTo(44, 1));
+      expect(find.byType(_Piece), findsOneWidget);
+      _expectSolid(tester);
       await tester.pumpWidget(
         MaterialApp(
           theme: AppTheme.fromId('classic-dark'),
@@ -301,6 +332,7 @@ void main() {
         ),
       );
       expect(_filters(tester), isEmpty);
+      expect(_blurClips(tester), isEmpty);
     });
 
     testWidgets('a piece outside any strip is nothing of the kind', (
@@ -318,11 +350,12 @@ void main() {
     });
   });
 
-  // the owner's rule 2: ONE blur per zone. Two headers on screen (the list's
-  // beside the chat's on the open Fold): the higher priority blurs, the
-  // other keeps the glass's veil without blur (REVIEW-Q9-CRISTAL C2: a
-  // route transition never flips a header to the chrome of before). Who
-  // owns the zone is told after the frame: hence the second pump.
+  // the owner's rule 2 was ONE blur per zone. solido-1459: no strip of the
+  // zone blurs, whoever owns it. Two headers on screen (the list's beside
+  // the chat's on the open Fold), or a route over another: every piece wears
+  // the chrome's opaque fill, so a route transition never flips a header
+  // between two looks. Who owns the zone is told after the frame: hence the
+  // second pump.
   group('FrostedZone.top', () {
     Widget two({int left = 0, int right = 1, bool rightOn = true}) =>
         MaterialApp(
@@ -343,39 +376,28 @@ void main() {
           ),
         );
 
-    testWidgets('two strips on screen: one blur, the higher priority\'s', (
-      tester,
-    ) async {
+    testWidgets('two strips on screen: no blur, both solid, whatever their '
+        'priority', (tester) async {
       await tester.pumpWidget(two());
       await tester.pump();
-      final veil = FrostedBackdrop.glassVeil(
-        AppTheme.fromId('classic-dark').hermes,
-      );
-      expect(_filters(tester), hasLength(1));
-      expect(_fill(tester, _right), veil);
-      expect(_fill(tester, _left), veil, reason: 'the glass, without blur');
-      // The blur is the right strip's, in its own space (each strip is a
-      // layer of its own).
-      final origin = tester.getTopLeft(find.byType(HermesGlassStrip).last);
-      final path = _blurClip(tester).clipPath!;
-      final right = tester.getCenter(find.byKey(_right)) - origin;
-      expect(path.contains(right), isTrue);
-      expect(path.getBounds().width, closeTo(120, 0.5));
+      _expectSolid(tester);
+      expect(find.byType(_Piece), findsNWidgets(2));
+      // The same opaque fill on both: no veil kept by the one that lost.
+      expect(_fill(tester, _left), _fill(tester, _right));
+      expect(tester.getSize(find.byKey(_right)), const Size(120, 44));
     });
 
-    testWidgets('a strip that is off never keeps the blur from one that is '
-        'on', (tester) async {
+    testWidgets('a strip that is off and one that is on are both solid', (
+      tester,
+    ) async {
       await tester.pumpWidget(two(right: 5, rightOn: false));
       await tester.pump();
-      final veil = FrostedBackdrop.glassVeil(
-        AppTheme.fromId('classic-dark').hermes,
-      );
-      expect(_filters(tester), hasLength(1));
-      expect(_fill(tester, _left), veil);
+      _expectSolid(tester);
+      expect(_fill(tester, _left), _fill(tester, _right));
     });
 
-    testWidgets('a strip on a covered route gives the blur to the one on '
-        'screen', (tester) async {
+    testWidgets('a strip on a covered route and the one on screen are both '
+        'solid', (tester) async {
       final navigator = GlobalKey<NavigatorState>();
       await tester.pumpWidget(
         MaterialApp(
@@ -402,26 +424,29 @@ void main() {
       );
       await tester.pumpAndSettle();
       await tester.pump();
-      final veil = FrostedBackdrop.glassVeil(
-        AppTheme.fromId('classic-dark').hermes,
-      );
-      expect(_fill(tester, _right), veil);
-      expect(_filters(tester), hasLength(1));
-      expect(_blurClip(tester).clipPath!.getBounds().width, closeTo(200, 1));
+      _expectSolid(tester);
+      expect(find.byKey(_right), findsOneWidget);
+      expect(tester.getSize(find.byKey(_right)), const Size(200, 44));
+      navigator.currentState!.pop();
+      await tester.pumpAndSettle();
+      await tester.pump();
+      _expectSolid(tester);
+      expect(find.byKey(_left), findsOneWidget);
     });
   });
 
   group('the composer\'s glass', () {
     for (final id in const ['classic-dark', 'classic']) {
-      testWidgets('$id: the pieces wear the composer\'s veil', (tester) async {
+      testWidgets('$id: the pieces wear the chrome\'s opaque fill, not the '
+          'composer\'s veil (solido-1459)', (tester) async {
         await tester.pumpWidget(_scene(themeId: id));
+        _expectSolid(tester, themeId: id);
+        final chrome = HermesChrome.of(AppTheme.fromId(id).hermes);
         final veil = FrostedBackdrop.glassVeil(AppTheme.fromId(id).hermes);
         for (final key in const [_left, _middle, _right]) {
-          expect(_fill(tester, key), veil, reason: '$key');
+          expect(_fill(tester, key), chrome.opaque, reason: '$key');
+          expect(_fill(tester, key), isNot(veil), reason: '$key');
         }
-        final context = tester.element(find.byKey(_middle));
-        expect(HermesGlassStrip.of(context)?.veil, veil);
-        expect(HermesGlassStrip.contains(context), isTrue);
       });
     }
 
@@ -440,7 +465,11 @@ void main() {
       }
       expect(alphas.last, 0);
       expect(gradient.colors.first.withValues(alpha: 1), page);
-      expect(gradient.stops, [0, 24 / 100, 80 / 100, 1]);
+      // solido-1459: the tail is the header's 32 dp fade, so the gradient
+      // runs over 80 + 32 dp.
+      expect(HermesGlassStrip.fadeTail, HermesChrome.headerFade);
+      expect(HermesChrome.headerFade, 32);
+      expect(gradient.stops, [0, 24 / 112, 80 / 112, 1]);
       // Lighter than the header band of before (0,62 at its pieces).
       expect(HermesGlassStrip.fadeEdge, lessThan(0.62));
       // fadeAt is the gradient, read at a height.
@@ -449,8 +478,11 @@ void main() {
       expect(at(0), HermesGlassStrip.fadeTop);
       expect(at(24), closeTo(HermesGlassStrip.fadeStatus, 1e-9));
       expect(at(80), closeTo(HermesGlassStrip.fadeEdge, 1e-9));
-      expect(at(90), closeTo(HermesGlassStrip.fadeEdge / 2, 1e-9));
-      expect(at(100), 0);
+      expect(at(90), closeTo(HermesGlassStrip.fadeEdge * 22 / 32, 1e-9));
+      expect(at(96), closeTo(HermesGlassStrip.fadeEdge / 2, 1e-9));
+      expect(at(100), closeTo(HermesGlassStrip.fadeEdge * 12 / 32, 1e-9));
+      expect(at(112), 0);
+      expect(at(120), 0);
     });
 
     // AA of what the pieces say: the ink over the veil, over the fade, over
@@ -526,15 +558,19 @@ void main() {
       expectBefore(tester);
     });
 
-    testWidgets('high contrast', (tester) async {
+    // r150-contraste (the owner): the system's high contrast no longer changes the
+    // look (HermesContrast.isHigh is always false). The chrome of before below
+    // still holds because every surface is solid anyway (solido-1459), not
+    // because of high contrast.
+    testWidgets('high contrast (ignored: solid anyway)', (tester) async {
       await tester.pumpWidget(
         _scene(media: (data) => data.copyWith(highContrast: true)),
       );
       expectBefore(tester);
     });
 
-    testWidgets('the policy flips live: same geometry, and what sits on a '
-        'piece keeps its state', (tester) async {
+    testWidgets('the policy flips live: still solid, same geometry, and '
+        'what sits on a piece keeps its state (solido-1459)', (tester) async {
       final text = TextEditingController(text: 'a medio escribir');
       addTearDown(text.dispose);
       await tester.pumpWidget(
@@ -558,15 +594,17 @@ void main() {
       );
       final field = tester.state(find.byKey(const ValueKey('field')));
       final rect = tester.getRect(find.byKey(_middle));
-      expect(_filters(tester), hasLength(1));
+      _expectSolid(tester);
       FrostedBackdropPolicy.blurAllowed.value = false;
       await tester.pump();
-      expect(_filters(tester), isEmpty);
+      _expectSolid(tester);
       expect(tester.state(find.byKey(const ValueKey('field'))), same(field));
       expect(tester.getRect(find.byKey(_middle)), rect);
       FrostedBackdropPolicy.blurAllowed.value = true;
       await tester.pump();
-      expect(_filters(tester), hasLength(1));
+      // Blur allowed again: still no filter (solido-1459).
+      _expectSolid(tester);
+      expect(tester.state(find.byKey(const ValueKey('field'))), same(field));
       expect(text.text, 'a medio escribir');
       expect(tester.getRect(find.byKey(_middle)), rect);
     });

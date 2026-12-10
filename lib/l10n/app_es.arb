@@ -1442,6 +1442,15 @@
       }
     }
   },
+  "permWorksIn": "Trabaja en {path}",
+  "@permWorksIn": {
+    "description": "L14: where a chat or a thread works, in its permissions sheet.",
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
   "chaModeGlobalTitle": "Usar configuración global",
   "chaModeGlobalSub": "Hereda el modo de Ajustes",
   "chaModeYoloSub": "Auto-aprueba TODO sin pedir permiso (como --yolo de la TUI)",
@@ -1527,7 +1536,39 @@
   "genMediaOffline": "Sin conexión — vuelve a conectarte para cargar este archivo",
   "genMediaHtmlPreview": "Vista previa HTML",
   "@genMediaHtmlPreview": {
-    "description": "Etiqueta de la tarjeta de un ::preview{file=\"….html\"}; se descarga como fichero, sin iframe."
+    "description": "Etiqueta de un ::preview{file=\"….html\"}: la vista previa en vivo, su hueco mientras llega y la tarjeta compacta si no se puede dibujar."
+  },
+  "htmlPreviewWaitingForReply": "Podrás ejecutarla cuando termine la respuesta",
+  "@htmlPreviewWaitingForReply": {
+    "description": "Vista previa HTML de un ::preview{file=\"….html\"} cuyo mensaje aún se está escribiendo: al terminar se ofrece ejecutarla."
+  },
+  "htmlPreviewAutoTitle": "Mostrar tarjetas automáticamente",
+  "@htmlPreviewAutoTitle": {
+    "description": "Ajuste de Chat para ejecutar automáticamente tarjetas ::preview y adjuntos HTML pequeños."
+  },
+  "htmlPreviewAutoSubtitle": "Las tarjetas y archivos HTML de las respuestas pueden conectarse a Internet.",
+  "@htmlPreviewAutoSubtitle": {
+    "description": "Aviso de acceso a Internet y alcance del ajuste."
+  },
+  "htmlPreviewSendFailed": "No se pudo confirmar el envío desde la tarjeta.",
+  "@htmlPreviewSendFailed": {
+    "description": "Aviso nativo si el envío desde una tarjeta falla o no se confirma."
+  },
+  "htmlPreviewRun": "Ejecutar vista previa",
+  "@htmlPreviewRun": {
+    "description": "Botón de la vista previa HTML de un ::preview{file=\"….html\"}: ejecución manual cuando la tarjeta no se abre automáticamente."
+  },
+  "htmlPreviewRunNotice": "La página puede intentar conectarse a Internet.",
+  "@htmlPreviewRunNotice": {
+    "description": "Frase corta sobre el botón de ejecutar la vista previa HTML: la página puede intentar usar la red."
+  },
+  "htmlPreviewTapToLoad": "Toca para cargar la vista previa",
+  "@htmlPreviewTapToLoad": {
+    "description": "Vista previa HTML que cedió su sitio a otra (máximo de vistas vivas): un toque la vuelve a cargar."
+  },
+  "htmlPreviewFailed": "No se ha podido mostrar la página. Puede ser demasiado pesada.",
+  "@htmlPreviewFailed": {
+    "description": "Vista previa HTML cuyo WebView no se pudo crear o cuyo proceso de render murió (memoria); debajo hay un botón Reintentar."
   },
   "genMediaTextSummary": "{lineCount, plural, =1{1 línea} other{{lineCount} líneas}} · {size}",
   "@genMediaTextSummary": {
@@ -2495,6 +2536,8 @@
   "notifLocalAgentResultsSub": "Un goal se pausó, bloqueó, esperó o terminó mientras la sesión seguía conectada",
   "notifRunsTitle": "Ejecuciones",
   "notifRunsSub": "Cuando termina una ejecución, con éxito o error",
+  "notifStopActionTitle": "Acción Parar",
+  "notifStopActionSub": "Botón Parar en los avisos de un turno en marcha; apágalo para que un toque suelto no lo cancele",
   "notifRepliesTitle": "Respuestas",
   "notifRepliesSub": "Respuestas recibidas mientras Hermes está en segundo plano",
   "notifForegroundTitle": "Avisar también en primer plano",
@@ -2979,7 +3022,7 @@
   "secSectionPrivacy": "privacidad en pantalla",
   "secSectionStatus": "estado de seguridad",
   "secHideNotificationsTitle": "Ocultar detalles de notificaciones",
-  "secHideNotificationsSub": "Oculta contenido y aprobaciones rápidas en la pantalla de bloqueo.",
+  "secHideNotificationsSub": "Muestra un aviso genérico en lugar del mensaje, sin respuestas ni aprobaciones rápidas. Con el Bloqueo de la app activado, los avisos en segundo plano siempre lo ocultan.",
   "secBlockScreenshotsTitle": "Bloquear capturas y grabación",
   "secBlockScreenshotsSub": "Protege la app y su miniatura en Recientes.",
   "secConnectionTitle": "Conexión actual",
@@ -4175,6 +4218,43 @@
     }
   },
   "agentTasksEmpty": "El agente no tiene tareas activas.",
+  "agentTasksSheetTitle": "Tareas · {done} de {total}",
+  "@agentTasksSheetTitle": {
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "agentTasksSheetReady": "listo",
+  "agentTasksSectionCurrent": "En curso",
+  "agentTasksSectionPending": "Pendientes · {count}",
+  "@agentTasksSectionPending": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "agentTasksSectionDone": "Hechas · {count}",
+  "@agentTasksSectionDone": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "agentTasksSectionCancelled": "Canceladas · {count}",
+  "@agentTasksSectionCancelled": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "chaBackgroundStatusActive": "Activo",
   "chaBackgroundStatusPaused": "Pausado",
   "chaBackgroundStatusWaiting": "Esperando",
@@ -4220,6 +4300,11 @@
   "chaGoalSheetBoundaries": "Límites",
   "chaGoalSheetStopWhen": "Se detiene cuando",
   "chaGoalSheetSubgoals": "Criterios",
+  "chaGoalSubgoalAdd": "Añadir subobjetivo",
+  "chaGoalSubgoalRemove": "Quitar subobjetivo",
+  "chaGoalSubgoalClearAll": "Quitar todos",
+  "chaGoalSubgoalHint": "Nuevo subobjetivo",
+  "chaGoalSubgoalsChanged": "Los subobjetivos cambiaron: revisa la lista.",
   "chaGoalSheetGates": "Verificaciones de calidad",
   "chaGoalActionPause": "Pausar",
   "chaGoalActionResume": "Reanudar",
@@ -4228,6 +4313,13 @@
   "chaGoalClearConfirmTitle": "¿Limpiar este goal?",
   "chaGoalClearConfirmBody": "El agente dejará de trabajar en él automáticamente.",
   "chaGoalActionFailed": "No se pudo enviar la acción. Inténtalo de nuevo.",
+  "chaStopGoalTitle": "Parar",
+  "chaStopGoalBody": "Hay un objetivo activo. Si solo paras el turno, seguirá con tu próximo mensaje.",
+  "chaStopGoalPause": "Parar y pausar el objetivo",
+  "chaStopGoalTurnOnly": "Parar solo el turno",
+  "chaStopGoalAbandon": "Parar y abandonar el objetivo",
+  "chaStopGoalAbandonConfirm": "¿Abandonar el objetivo?",
+  "runGoalIdleWarning": "Sin turno en curso: el objetivo sigue activo en el servidor y seguirá con tu próximo mensaje.",
   "chaEmptyPrompt": "Escríbeme para empezar",
   "chaCopyMessage": "Copiar mensaje",
   "chaEditMessage": "Editar mensaje",
@@ -4796,13 +4888,10 @@
   "recoveryCenterDetailFailureUnknown": "Hermes no pudo completar la acción de recuperación.",
   "extensionsCenterTitle": "Extensiones",
   "extensionsCenterRefreshTooltip": "Actualizar extensiones",
-  "extensionsCenterEnablePluginTitle": "Activar plugin",
-  "extensionsCenterDisablePluginTitle": "Desactivar plugin",
   "extensionsCenterEnableToolsetTitle": "Activar grupo de herramientas",
   "extensionsCenterDisableToolsetTitle": "Desactivar grupo de herramientas",
   "extensionsCenterWillEnable": "Hermes activará",
   "extensionsCenterWillDisable": "Hermes desactivará",
-  "extensionsCenterOnInstance": "en esta instancia",
   "extensionsCenterForInstance": "para la instancia",
   "extensionsCenterForConversation": "para esta conversación",
   "extensionsCenterChangeBody": "{action} “{name}” {scope}.",
@@ -4824,40 +4913,14 @@
   "extensionsCenterReloadBody": "Hermes volverá a cargar sus servidores MCP. Las herramientas pueden quedar temporalmente no disponibles.",
   "extensionsCenterReloadNow": "Recargar ahora",
   "extensionsCenterReloaded": "MCP recargado.",
-  "extensionsCenterIntro": "Inventario publicado por la instancia. Los cambios se aplican en Hermes, no solo en este dispositivo.",
   "extensionsCenterReadOnlyNotice": "Modo solo lectura: puedes consultar el inventario, pero no modificarlo ni recargar MCP.",
-  "extensionsCenterPluginsSection": "Plugins",
-  "extensionsCenterPluginsEmpty": "No hay plugins instalados.",
-  "extensionsCenterToolsSection": "Herramientas",
-  "extensionsCenterToolsEmpty": "No hay grupos de herramientas publicados.",
-  "extensionsCenterMcpSection": "MCP",
   "extensionsCenterSearchHint": "Buscar en esta sección",
-  "extensionsCenterActiveOnly": "Solo activos",
   "extensionsCenterNoMatches": "No hay resultados con estos filtros.",
-  "extensionsCenterResultCount": "{visible} de {total}",
-  "@extensionsCenterResultCount": {
-    "placeholders": {
-      "visible": {
-        "type": "int"
-      },
-      "total": {
-        "type": "int"
-      }
-    }
-  },
   "extensionsCenterReloadDescription": "Vuelve a descubrir los servidores y herramientas MCP configurados en Hermes.",
   "extensionsCenterStaleInventory": "{error} Se conserva el último inventario.",
   "@extensionsCenterStaleInventory": {
     "placeholders": {
       "error": {
-        "type": "String"
-      }
-    }
-  },
-  "extensionsCenterPluginVersion": "v{version}",
-  "@extensionsCenterPluginVersion": {
-    "placeholders": {
-      "version": {
         "type": "String"
       }
     }
@@ -4916,90 +4979,12 @@
   "projectsCenterBranchFallback": "Rama",
   "projectsCenterConversationFallback": "Conversación",
   "commonMoreOptions": "Más opciones",
-  "extensionsCenterAddPlugin": "Añadir plugin",
-  "extensionsCenterAddPluginSubtitle": "Instala un plugin de Hermes Agent desde un repositorio Git.",
-  "extensionsCenterAddToolsTitle": "Cómo añadir herramientas",
-  "extensionsCenterAddToolsViaPlugin": "Desde un plugin",
-  "extensionsCenterAddToolsViaPluginBody": "Los plugins pueden incorporar herramientas y funciones al agente.",
-  "extensionsCenterAddToolsViaMcp": "Desde el catálogo MCP",
-  "extensionsCenterAddToolsViaMcpBody": "Conecta servidores MCP publicados por tu instancia de Hermes.",
   "extensionsCenterAvailableToolsets": "Conjuntos disponibles",
   "extensionsCenterClearSearch": "Limpiar búsqueda",
-  "extensionsCenterInstalledSection": "Instalados",
   "extensionsCenterFailureTitle": "No se pudieron cargar las extensiones",
-  "extensionsCenterManagementForbidden": "La sesión actual no tiene permiso para administrar extensiones.",
-  "extensionsCenterManagementUnavailable": "La administración no está disponible ahora. El inventario y los controles compatibles siguen funcionando.",
-  "extensionsCenterManagementUnsupported": "Esta instancia permite consultar extensiones, pero no instalarlas desde la app.",
-  "extensionsCenterMcpBootstrapLabel": "Preparación",
-  "extensionsCenterMcpCatalogAction": "Explorar catálogo MCP",
-  "extensionsCenterMcpCatalogSearchHint": "Buscar en el catálogo…",
-  "extensionsCenterMcpCatalogSubtitle": "{count, plural, =0{No hay entradas disponibles} one{1 servidor disponible} other{{count} servidores disponibles}}",
-  "@extensionsCenterMcpCatalogSubtitle": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
   "extensionsCenterMcpCatalogTitle": "Catálogo MCP",
-  "extensionsCenterMcpConfiguredSection": "Configurados",
-  "extensionsCenterMcpCredentialsBody": "Se enviarán una sola vez a tu instancia y no se guardarán en el móvil.",
-  "extensionsCenterMcpCredentialsTitle": "Valores necesarios",
-  "extensionsCenterMcpDisableTitle": "Desactivar servidor MCP",
-  "extensionsCenterMcpEnableTitle": "Activar servidor MCP",
-  "extensionsCenterMcpEndpointLabel": "Destino",
-  "extensionsCenterMcpInstallAction": "Instalar servidor",
-  "extensionsCenterMcpInstallRisk": "Revisa el origen y los permisos. Un servidor MCP puede ejecutar herramientas en tu instancia.",
-  "extensionsCenterMcpInstallStarted": "Hermes ha iniciado la instalación en segundo plano.",
-  "extensionsCenterMcpInstallTitle": "Revisar servidor MCP",
-  "extensionsCenterMcpInstalled": "Servidor MCP instalado.",
-  "extensionsCenterMcpInstalledBadge": "Instalado",
-  "extensionsCenterMcpNoServers": "No hay servidores MCP configurados",
-  "extensionsCenterMcpNoServersBody": "Explora el catálogo que publica tu instancia para añadir uno.",
-  "extensionsCenterMcpRemoveAction": "Eliminar servidor",
-  "extensionsCenterMcpRemoveBody": "Se eliminará «{name}» de la configuración de esta instancia.",
-  "@extensionsCenterMcpRemoveBody": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "extensionsCenterMcpRemoveTitle": "Eliminar servidor MCP",
-  "extensionsCenterMcpRemoved": "Servidor MCP eliminado.",
-  "extensionsCenterMcpRequiredValue": "Este valor es obligatorio.",
   "extensionsCenterMcpRuntimeSection": "Runtime MCP",
-  "extensionsCenterMcpSourceLabel": "Origen",
-  "extensionsCenterMcpTestAction": "Probar conexión",
-  "extensionsCenterMcpTestFailed": "El servidor MCP no respondió correctamente.",
-  "extensionsCenterMcpTestNeedsAuth": "El servidor MCP necesita autorización.",
-  "extensionsCenterMcpTestSuccess": "{count, plural, =0{Conexión correcta} one{Conexión correcta · 1 herramienta} other{Conexión correcta · {count} herramientas}}",
-  "@extensionsCenterMcpTestSuccess": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "extensionsCenterMcpToggleBody": "Se cambiará el estado de «{name}» y se recargará MCP.",
-  "@extensionsCenterMcpToggleBody": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "extensionsCenterMcpToolCount": "{count, plural, one{1 herramienta} other{{count} herramientas}}",
-  "@extensionsCenterMcpToolCount": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "extensionsCenterMcpTransportLabel": "Transporte",
   "extensionsCenterNoMatchesBody": "Prueba con otro término o desactiva el filtro de activos.",
-  "extensionsCenterPluginAuthRequired": "requiere autenticación",
   "extensionsCenterPluginEnableAfterInstall": "Activar después de instalar",
   "extensionsCenterPluginIdentifierHint": "owner/repo o https://github.com/owner/repo.git",
   "extensionsCenterPluginIdentifierInvalid": "Usa owner/repo o una URL Git HTTPS sin credenciales ni parámetros.",
@@ -5018,31 +5003,7 @@
   "extensionsCenterPluginInstallTitle": "Añadir plugin",
   "extensionsCenterPluginInstalled": "Plugin instalado.",
   "extensionsCenterPluginInstalledWithNotice": "Plugin instalado con avisos de Hermes. Revisa su estado antes de usarlo.",
-  "extensionsCenterPluginRemoveAction": "Eliminar plugin",
-  "extensionsCenterPluginRemoveBody": "Se eliminará «{name}» de esta instancia. Sus datos externos pueden permanecer en el servidor.",
-  "@extensionsCenterPluginRemoveBody": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "extensionsCenterPluginRemoveTitle": "Eliminar plugin",
-  "extensionsCenterPluginRemoved": "Plugin eliminado.",
   "extensionsCenterPluginReviewAction": "Revisar e instalar",
-  "extensionsCenterPluginUpdateAction": "Actualizar plugin",
-  "extensionsCenterPluginUpdateBody": "Hermes actualizará «{name}» desde su origen Git.",
-  "@extensionsCenterPluginUpdateBody": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "extensionsCenterPluginUpdateTitle": "Actualizar plugin",
-  "extensionsCenterPluginUpdated": "Plugin actualizado.",
-  "extensionsCenterPluginsEmptyBody": "Todavía no hay plugins activos en esta instancia.",
-  "extensionsCenterToolsEmptyBody": "Esta instancia no publica conjuntos de herramientas configurables.",
   "modelSearchHint": "Buscar modelos",
   "modelSearchEmpty": "Ningún modelo coincide con la búsqueda.",
   "drawerSwitchInstance": "Cambiar de instancia",
@@ -5956,6 +5917,14 @@
   "roomRefreshFailed": "No se pudo actualizar la sala.",
   "roomRefreshStale": "Reconectando… la sala puede no estar al día.",
   "roomYou": "Tú",
+  "roomScheduledBadge": "Programado",
+  "@roomScheduledBadge": {
+    "description": "Insignia junto al nombre de un trabajo programado (cron) que publica en una sala (issue #238)."
+  },
+  "roomScheduledSender": "Trabajo programado",
+  "@roomScheduledSender": {
+    "description": "Nombre de un remitente programado (cron) cuando Hermes no da el nombre del trabajo."
+  },
   "roomCannotSend": "Esta conexión no puede escribir en la sala.",
   "rosterWorking": "Trabajando…",
   "rosterThinking": "Pensando…",
@@ -6428,7 +6397,6 @@
   "cphTitle": "Capacidades",
   "cphSegCatalog": "Catálogo",
   "cphSegInstalled": "Instaladas",
-  "cphSegConnectors": "Conectores",
   "cphSearchHint": "Buscar skills, plugins y MCP",
   "cphFilter": "Filtrar",
   "cphFilterType": "Tipo",
@@ -6465,6 +6433,17 @@
   "cphEmptyCatalogBody": "Prueba otra búsqueda o quita los filtros.",
   "cphEmptyInstalled": "Aún no hay nada instalado",
   "cphEmptyInstalledBody": "Instala skills, plugins o servidores MCP desde el catálogo.",
+  "cphNoMcpServers": "No hay servidores MCP configurados.",
+  "cphListFailedTitle": "No se pudo cargar esta lista",
+  "cphErrorRejected": "El servidor respondió: {detail}",
+  "@cphErrorRejected": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "cphErrorInvalid": "El servidor respondió algo que la app no entiende. Actualiza Hermes o la app y vuelve a intentarlo.",
   "cphErrorTitle": "No se pueden cargar las capacidades",
   "cphErrorOffline": "El servidor no respondió. Revisa la conexión y vuelve a intentarlo.",
   "cphErrorForbidden": "El Dashboard rechazó las credenciales de esta instancia.",
@@ -6472,16 +6451,10 @@
   "cphPartial": "Algunas fuentes no se pudieron cargar.",
   "cphReadOnly": "Conexión de solo lectura: los cambios están desactivados.",
   "cphReadOnlyTag": "Solo lectura",
-  "cphConnectorsAccounts": "Cuentas",
   "cphConnectorsSignedOut": "Inicia sesión con tu cuenta Nous en el servidor para usar los conectores de cuenta.",
-  "cphConnectorsUnavailable": "Los conectores de cuenta no están disponibles ahora en este servidor.",
   "cphConnectorsUnsupported": "Este servidor no ofrece conectores de cuenta.",
-  "cphConnectorsError": "No se pudieron cargar los conectores de cuenta.",
-  "cphConnectorsConnectHint": "Conectar cuentas nuevas aún no está disponible en Console; usa Hermes Desktop.",
-  "cphConnectorsEmpty": "El servidor no publica conectores de cuenta.",
   "cphConnected": "Conectada",
   "cphNotConnected": "Sin conectar",
-  "cphNoMcpServers": "No hay servidores MCP configurados.",
   "cphActionInstall": "Instalar",
   "cphActionUpdate": "Actualizar",
   "cphActionEnable": "Activar",
@@ -7414,6 +7387,7 @@
   "sa1215AgentPreviews": "Vistas previas del agente",
   "sa1215PreviewServerOnly": "Solo accesible desde el equipo del servidor",
   "sa1215CopyHint": "Mantén pulsado para copiar",
+  "sa1215LinkLongHint": "Mantén pulsado para abrir en el otro navegador",
   "pf1215Breadcrumbs": "Ruta de la carpeta",
   "pf1215FilesReadOnlyNote": "Solo lectura: para cambiar archivos, pídeselo a Hermes en un chat.",
   "pf1215FilesUnsupported": "Tu Hermes no permite ver carpetas desde el móvil todavía. Actualízalo para explorar los archivos del proyecto.",
@@ -7765,7 +7739,6 @@
   },
   "pj1215PromptsAction": "Prompts",
   "pj1215PromptsEmpty": "Aún no hay prompts en este chat.",
-  "pj1215StickyPromptLabel": "Prompt de esta respuesta; toca para ir a él",
   "voiceGptLiveTitle": "GPT-Live",
   "voiceGptLiveFallbackNoticeNoReason": "GPT-Live no disponible. Uso la voz por turnos.",
   "voiceGptLiveEnded": "Sesión de voz en vivo terminada",
@@ -8226,15 +8199,8 @@
   },
   "cb1215ShowLess": "Mostrar menos",
   "cb1215PlainCode": "texto",
-  "cs1215PinnedPromptYou": "Tú",
-  "cs1215PinnedPromptHide": "Ocultar en este chat",
-  "cs1215PinnedPromptSetting": "Fijar tu pregunta arriba",
-  "cs1215PinnedPromptSettingSubtitle": "Una línea arriba del chat con la pregunta de la respuesta que estás leyendo. Al activarlo vuelve a aparecer en los chats donde la ocultaste.",
-  "fluidReasoningCollapsedTitle": "Contraer el razonamiento por defecto",
-  "fluidReasoningCollapsedDesc": "Mantiene disponible el razonamiento transmitido sin expandirlo hasta que lo abras.",
-  "q90PinnedPromptHidden": "Oculta en este chat",
-  "q90PinnedPromptUndo": "Deshacer",
-  "q90PinnedPromptShow": "Mostrar tu pregunta fijada",
+  "linkOpenOutsideTitle": "Abrir los enlaces fuera",
+  "linkOpenOutsideDesc": "En el navegador de tu teléfono, con tus sesiones y contraseñas. Apagado, en el navegador de Console. Un enlace de la lista se abre en el otro manteniéndolo pulsado.",
   "cs1215LoadingEarlier": "Cargando mensajes anteriores…",
   "tabletPickConversation": "Elige una conversación para abrirla aquí",
   "tabletPickProject": "Elige un proyecto para abrirlo aquí",
@@ -8436,6 +8402,18 @@
         "type": "int"
       }
     }
+  },
+  "chatEmptyGreeting": "¿En qué trabajamos?",
+  "@chatEmptyGreeting": {
+    "description": "Empty chat (L2, v60-B): the greeting under the Console mark."
+  },
+  "chatEmptyDefaultFolder": "Carpeta por defecto",
+  "@chatEmptyDefaultFolder": {
+    "description": "Empty chat (L2, v60-B): the folder chip when the chat uses the server's default folder (short; the full name is read by screen readers)."
+  },
+  "chatHeaderOnline": "En línea",
+  "@chatHeaderOnline": {
+    "description": "Under the chat title (L2): the chat is connected."
   },
   "fh1215Offline": "Sin conexión",
   "@fh1215Offline": {
@@ -9523,6 +9501,7 @@
   "hwKindNow": "Ahora",
   "hwKindCron": "Cron",
   "hwKindTasks": "Tareas",
+  "hwKindThreads": "Chats con trabajo en marcha",
   "hwNowCalm": "Todo tranquilo",
   "hwNowAsks": "{name} te pregunta",
   "@hwNowAsks": {
@@ -10014,6 +9993,10 @@
     "description": "Kind of a row of what is alive: a subagent. Also read for its icon."
   },
   "runKindGoal": "Objetivo",
+  "runEndedGroup": "Terminados",
+  "runClear": "Limpiar",
+  "runClearEnded": "Limpiar terminados",
+  "runGoalOnHold": "En espera",
   "@runKindGoal": {
     "description": "Kind of a row of what is alive: the goal. Also read for its icon."
   },
@@ -13168,7 +13151,7 @@
   "cacheSubtitle": "Chats y mensajes guardados en este móvil",
   "cacheOnDevice": "Guardado en este móvil",
   "cacheChatList": "Lista de chats",
-  "cacheChatListDesc": "Títulos, vistas previas y fechas, para que la lista esté ahí antes de que responda el servidor.",
+  "cacheChatListDesc": "Listas y lo último que leyó cada pantalla, antes de que responda el servidor.",
   "cacheMessages": "Mensajes",
   "cacheMessagesDesc": "Los últimos mensajes de cada chat, para que se abra al instante.",
   "cacheOffNote": "Al apagar uno se borra lo que ya había guardado. No se borra nada del servidor.",
@@ -13310,6 +13293,7 @@
   "kanbanSkinHelpReview": "Terminado, esperando decisión",
   "kanbanSkinHelpDone": "Completado y guardado como referencia",
   "kanbanSkinHelpArchived": "Retirado del tablero activo",
+  "kanbanSkinCountNone": "Sin tareas",
   "kanbanSkinCount": "{count, plural, =0{Sin tareas} =1{1 tarea} other{{count} tareas}}",
   "@kanbanSkinCount": {
     "placeholders": {
@@ -13785,6 +13769,18 @@
   "cnxTitle": "Conectar",
   "cnxTabDirect": "Directo",
   "cnxTabSsh": "SSH",
+  "sshGatewayMode": "SSH al gateway",
+  "sshGatewayDashboardTunnel": "Túnel al Dashboard",
+  "sshGatewayForeground": "El acceso SSH directo funciona mientras Hermes Console está en primer plano.",
+  "sshGatewayLimits": "La voz, las extensiones, Kanban, Console Agents y las actualizaciones en segundo plano no están disponibles en este modo.",
+  "sshGatewayUnsupported": "El servidor no admite «hermes gateway tickets». Actualiza Hermes o usa el túnel al Dashboard.",
+  "sshGatewayNotRunning": "Inicia el gateway de Hermes en el servidor SSH y vuelve a intentarlo.",
+  "sshGatewayEndpoint": "El gateway no ha anunciado una dirección de bucle local válida.",
+  "sshGatewayUnavailable": "No se pudo acceder al gateway de Hermes por SSH. Comprueba que está en marcha para este usuario SSH y que se permite el reenvío SSH.",
+  "sshGatewayFeatureUnavailable": "Esta función no está disponible con SSH directo al gateway.",
+  "sshGatewayProfileUnavailable": "El gateway conectado no sirve este perfil.",
+  "sshGatewaySavedLogin": "Acceso SSH",
+  "sshGatewayNewLogin": "Introducir un acceso SSH",
   "cnxServer": "Servidor",
   "cnxSignIn": "Iniciar sesión",
   "cnxNameLabel": "Nombre · opcional",
@@ -14763,7 +14759,7 @@
   },
   "bstOriginalFace": "Volver a la cara original",
   "bstOriginalToast": "Cara original restaurada",
-  "lflTitle": "Look & Feel",
+  "lflTitle": "Aspecto",
   "lflAppearance": "Apariencia",
   "lflAppearanceSystem": "Sistema",
   "lflAppearanceLight": "Claro",
@@ -14794,7 +14790,7 @@
   "lflFontMontserratDesc": "Geométrica y amplia, con carácter en los títulos.",
   "lflFontNunitoDesc": "Sans-serif redondeada, amable y muy legible.",
   "lflFontMonoDesc": "Monoespaciada, para código y un aire de terminal.",
-  "lflMoreThemes": "Más temas",
+  "lflMoreThemes": "Temas",
   "lflMoreThemesBody": "{count} temas completos, cada uno con su estilo",
   "@lflMoreThemesBody": {
     "placeholders": {
@@ -14811,8 +14807,14 @@
       }
     }
   },
-  "lflThemeBannerBody": "Estás usando un tema de la lista. Si cambias Apariencia, Acento o Fondo, vuelves al Look & Feel.",
-  "lflReturn": "Volver al Look & Feel",
+  "lflThemeBannerBody": "Estás usando un tema de la lista. Si cambias Apariencia, Acento o Fondo, vuelves a tu estilo.",
+  "lflReturn": "Volver a mi estilo",
+  "lflOwnStyle": "Tu estilo",
+  "lflPetsSubtitle": "La mascota que te acompaña, su tamaño y dónde aparece",
+  "lflTouchGestures": "Tacto y gestos",
+  "lflGeneral": "General",
+  "navGroupChatVoice": "Chat y voz",
+  "lflEntrySubtitle": "Temas, fuente, fondo, dock, mascotas y háptica",
   "pexChange": "Cambiar",
   "pexAvatarLabel": "Identidad visual de {name}. Toca para cambiarla",
   "@pexAvatarLabel": {
@@ -14903,11 +14905,11 @@
   "navFollowsActiveHint": "Sigue el perfil activo; al abrirlo este perfil pasa a ser el activo",
   "navSwitchProfile": "Cambiar de perfil",
   "navSecIntegrations": "Integraciones",
+  "navMcp": "MCP",
   "navSecWork": "Trabajo",
   "navSecAgent": "Agente",
   "navAdvanced": "Avanzado",
   "navAdvancedHint": "Voz, claves, logs y más",
-  "navMcp": "MCP",
   "navBotCard": "Ficha del bot",
   "navBotCardSub": "Ahora, salas, duplicar y borrar",
   "psfMakeActive": "Hacer activo",
@@ -14936,7 +14938,7 @@
   "pghInstalledDisabled": "Instalado desactivado: actívalo desde la lista cuando quieras.",
   "ssxTitleSecurity": "Seguridad",
   "ssxTitleChat": "Chat",
-  "ssxTitleAppearance": "Aspecto, dock e idioma",
+  "ssxTitleAppearance": "Aspecto",
   "ssxTitleData": "Datos y copias",
   "ssxTitleSystem": "Mantenimiento",
   "ssxTitleConnection": "Conexión",
@@ -15192,6 +15194,9 @@
   "nrdMasterSub": "Interruptor general de todos los avisos",
   "nrdQuestionsTitle": "Preguntas",
   "nrdQuestionsSub": "Cuando Hermes te pregunta algo y espera tu respuesta",
+  "followedReplyTitle": "Respuestas a mensajes enviados desde otro sitio",
+  "followedReplyAway": "Solo cuando estoy fuera",
+  "followedReplyHint": "Para mensajes enviados fuera de este teléfono. Estás fuera cuando el chat no está visible en este teléfono. Es la opción por defecto, como en versiones anteriores. Solo recibirás avisos mientras Console pueda seguir el chat, también si su servicio en segundo plano sigue activo.",
   "nrdDoneTitle": "Terminó",
   "nrdDoneSub": "Cuando Hermes termina de responder",
   "pekCronSwitchTitle": "Cron",
@@ -15514,6 +15519,7 @@
   "lwpSetupTitle": "Configura Hermes",
   "lwpSetupLine": "Conecta tu instancia para ver aquí quién te necesita.",
   "lwpSetupButton": "Empezar",
+  "lwpChatsCaughtUp": "al día",
   "lwpChatsWaiting": "{count, plural, =0{al día} =1{1 te espera} other{{count} te esperan}}",
   "@lwpChatsWaiting": {
     "placeholders": {
@@ -15581,6 +15587,7 @@
       }
     }
   },
+  "lwpAgoNow": "justo ahora",
   "lwpAgoMinutes": "{count, plural, =0{justo ahora} =1{hace 1 min} other{hace {count} min}}",
   "@lwpAgoMinutes": {
     "placeholders": {
@@ -15680,6 +15687,7 @@
       }
     }
   },
+  "lwpA11yChatsNone": "Sin conversaciones",
   "lwpA11yChats": "{count, plural, =0{Sin conversaciones} =1{1 conversación: {first}} other{{count} conversaciones; la primera, {first}}}",
   "@lwpA11yChats": {
     "placeholders": {
@@ -16029,6 +16037,8 @@
   "lflHapticsSubtitle": "Una vibración suave al pulsar, enviar y terminar un turno. Si el sistema tiene desactivada la respuesta táctil, tampoco vibra",
   "lflDrawerSwipeTitle": "Abrir el menú deslizando",
   "lflDrawerSwipeSubtitle": "Desliza desde el borde izquierdo para abrir el menú. Desactivado, el menú se abre con su botón y el borde queda para el gesto Atrás de Android y el desplazamiento horizontal",
+  "slSwipeArchiveTitle": "Deslizar para archivar",
+  "slSwipeArchiveSubtitle": "Arrastrar una conversación hacia la derecha la archiva; el mismo gesto la devuelve a la lista si está archivada. Desactivado, ese gesto fija y desfija la conversación",
   "notifBgTitle": "Escuchar en segundo plano",
   "notifBgSub": "Recibe avisos con la app cerrada · usa una notificación persistente",
   "notifBgActive": "Activo hasta que la desactives · escuchando eventos del agente",
@@ -16038,22 +16048,52 @@
   "notifFixedCardTitle": "Notificación fija",
   "notifFixedCardSub": "Minimiza «Conectado a Hermes» en Android",
   "roomsUnreadableTitle": "{count, plural, =1{No se pudo cargar 1 sala} other{No se pudieron cargar {count} salas}}",
-  "@roomsUnreadableTitle": {"placeholders": {"count": {"type": "int"}}},
+  "@roomsUnreadableTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "roomsUnreadableBody": "Esta versión de Console no puede leer sus datos o el servidor devolvió un error. Siguen en tu servidor y Hermes Desktop puede abrirlas.",
   "roomsUnreadableNamed": "Sin cargar: {names}",
-  "@roomsUnreadableNamed": {"placeholders": {"names": {"type": "String"}}},
+  "@roomsUnreadableNamed": {
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
   "roomAttachmentOnDesktop": "Ábrelo en Hermes Desktop",
   "lflTextSizeReset": "Restablecer",
   "lflTextSizePercent": "{percent} %",
-  "@lflTextSizePercent": {"placeholders": {"percent": {"type": "int"}}},
+  "@lflTextSizePercent": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
   "lflTextSizeSystemNote": "Se combina con el tamaño de texto de Android (Accesibilidad).",
   "roomsStaleTitle": "{count, plural, =1{No se pudo actualizar 1 sala} other{No se pudieron actualizar {count} salas}}",
-  "@roomsStaleTitle": {"placeholders": {"count": {"type": "int"}}},
+  "@roomsStaleTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "roomsStaleBody": "Se muestra la última versión que cargó Console. Reintenta para actualizar.",
   "roomsLoadFailedTitle": "No se pudieron cargar las salas",
   "roomAttachmentsUnreadable": "Los archivos de este mensaje no se pueden mostrar en Console",
   "pb1215UnlistedChatsTitle": "{count, plural, =1{1 chat no aparece aquí} other{{count} chats no aparecen aquí}}",
-  "@pb1215UnlistedChatsTitle": {"placeholders": {"count": {"type": "int"}}},
+  "@pb1215UnlistedChatsTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "pb1215UnlistedChatsBody": "Hermes los cuenta en esta carpeta, pero no son chats normales de este perfil: ejecuciones automáticas (en Conversaciones › Automatización), sesiones de subagentes o vacías.",
   "subagentUiStatusNotActive": "{count, plural, one{No activo} other{No activos}}",
   "@subagentUiStatusNotActive": {
@@ -16181,7 +16221,13 @@
   "msgPlatFilterMuted": "Inactivos",
   "msgPlatFilterWarn": "Requiere atención",
   "msgPlatPendingCount": "{count, plural, =1{1 solicitud de emparejamiento pendiente} other{{count} solicitudes de emparejamiento pendientes}}",
-  "@msgPlatPendingCount": {"placeholders": {"count": {"type": "int"}}},
+  "@msgPlatPendingCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "msgPlatStateConnected": "Conectado",
   "msgPlatStateConnecting": "Conectando",
   "msgPlatStateDisabled": "Deshabilitado",
@@ -16200,35 +16246,98 @@
   "msgPlatHintPendingRestart": "Reinicia el gateway de mensajería para aplicar este cambio.",
   "msgPlatHintGatewayStopped": "Inicia el gateway de mensajería para conectar.",
   "msgPlatSharedListener": "Servido en el listener del gateway compartido en {url}",
-  "@msgPlatSharedListener": {"placeholders": {"url": {"type": "String"}}},
+  "@msgPlatSharedListener": {
+    "placeholders": {
+      "url": {
+        "type": "String"
+      }
+    }
+  },
   "msgPlatEnabled": "Activado",
   "msgPlatDisabled": "Desactivado",
   "msgPlatPlatformEnabled": "{name} activado",
-  "@msgPlatPlatformEnabled": {"placeholders": {"name": {"type": "String"}}},
+  "@msgPlatPlatformEnabled": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "msgPlatPlatformDisabled": "{name} desactivado",
-  "@msgPlatPlatformDisabled": {"placeholders": {"name": {"type": "String"}}},
+  "@msgPlatPlatformDisabled": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "msgPlatRestartToApply": "Reinicia el gateway para que este cambio surta efecto.",
   "msgPlatAppliedLive": "Aplicado al gateway en ejecución.",
   "msgPlatSetupSaved": "Configuración de {name} guardada",
-  "@msgPlatSetupSaved": {"placeholders": {"name": {"type": "String"}}},
+  "@msgPlatSetupSaved": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "msgPlatRestartToReconnect": "Reinicia el gateway para reconectar con las credenciales nuevas.",
   "msgPlatConnectingLive": "El gateway en ejecución se está conectando con las credenciales nuevas.",
   "msgPlatKeyCleared": "{key} limpiado",
-  "@msgPlatKeyCleared": {"placeholders": {"key": {"type": "String"}}},
+  "@msgPlatKeyCleared": {
+    "placeholders": {
+      "key": {
+        "type": "String"
+      }
+    }
+  },
   "msgPlatFailedUpdate": "No se pudo actualizar {name}",
-  "@msgPlatFailedUpdate": {"placeholders": {"name": {"type": "String"}}},
+  "@msgPlatFailedUpdate": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "msgPlatFailedSave": "No se pudo guardar {name}",
-  "@msgPlatFailedSave": {"placeholders": {"name": {"type": "String"}}},
+  "@msgPlatFailedSave": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "msgPlatFailedClear": "No se pudo limpiar {key}",
-  "@msgPlatFailedClear": {"placeholders": {"key": {"type": "String"}}},
+  "@msgPlatFailedClear": {
+    "placeholders": {
+      "key": {
+        "type": "String"
+      }
+    }
+  },
   "msgPlatFailedDetail": "{message}: {detail}",
-  "@msgPlatFailedDetail": {"placeholders": {"message": {"type": "String"}, "detail": {"type": "String"}}},
+  "@msgPlatFailedDetail": {
+    "placeholders": {
+      "message": {
+        "type": "String"
+      },
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
   "msgPlatGetCredentials": "Obtener credenciales",
   "msgPlatOpenSetupGuide": "Abrir guía de configuración",
   "msgPlatRequired": "Obligatorio",
   "msgPlatRecommended": "Recomendado",
   "msgPlatAdvanced": "Avanzado ({count})",
-  "@msgPlatAdvanced": {"placeholders": {"count": {"type": "int"}}},
+  "@msgPlatAdvanced": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "msgPlatNoTokenNeeded": "Esta plataforma no necesita un token aquí. Usa la guía de configuración de arriba y actívala.",
   "msgPlatUnsavedChanges": "Cambios sin guardar",
   "msgPlatSaving": "Guardando…",
@@ -16237,51 +16346,135 @@
   "msgPlatReplaceValue": "Reemplazar valor actual",
   "msgPlatOpenDocs": "Abrir docs",
   "msgPlatClearField": "Limpiar {key}",
-  "@msgPlatClearField": {"placeholders": {"key": {"type": "String"}}},
+  "@msgPlatClearField": {
+    "placeholders": {
+      "key": {
+        "type": "String"
+      }
+    }
+  },
   "msgPlatAddEntry": "Añadir otro",
   "msgPlatRemoveEntry": "Quitar",
   "msgPlatEntryPlaceholder": "Introduce un ID",
   "msgPlatEntryLabel": "{label} {index}",
-  "@msgPlatEntryLabel": {"placeholders": {"label": {"type": "String"}, "index": {"type": "int"}}},
+  "@msgPlatEntryLabel": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      },
+      "index": {
+        "type": "int"
+      }
+    }
+  },
   "msgPlatTest": "Probar conexión",
   "msgPlatTesting": "Probando…",
   "msgPlatTestResult": "{name}: {message}",
-  "@msgPlatTestResult": {"placeholders": {"name": {"type": "String"}, "message": {"type": "String"}}},
+  "@msgPlatTestResult": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "message": {
+        "type": "String"
+      }
+    }
+  },
   "msgPlatTestFailed": "No se pudo probar el canal",
   "msgPlatOpenFailed": "No se pudo abrir el enlace.",
   "msgPlatHandle": "@{name}",
-  "@msgPlatHandle": {"placeholders": {"name": {"type": "String"}}},
+  "@msgPlatHandle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "msgPlatRelayTitle": "Team Gateway",
   "msgPlatRelayBadge": "Sin token de bot",
   "msgPlatRelayIntro": "{platform} llega a este agente a través del bot compartido de Hermes. Vincula tu cuenta de {platform} y escribe al bot para hablar con tu agente.",
-  "@msgPlatRelayIntro": {"placeholders": {"platform": {"type": "String"}}},
+  "@msgPlatRelayIntro": {
+    "placeholders": {
+      "platform": {
+        "type": "String"
+      }
+    }
+  },
   "msgPlatRelayLink": "Vincular {platform}",
-  "@msgPlatRelayLink": {"placeholders": {"platform": {"type": "String"}}},
+  "@msgPlatRelayLink": {
+    "placeholders": {
+      "platform": {
+        "type": "String"
+      }
+    }
+  },
   "msgPlatRelayLinkAnother": "Vincular otra cuenta de {platform}",
-  "@msgPlatRelayLinkAnother": {"placeholders": {"platform": {"type": "String"}}},
+  "@msgPlatRelayLinkAnother": {
+    "placeholders": {
+      "platform": {
+        "type": "String"
+      }
+    }
+  },
   "msgPlatRelayLinkedAccounts": "Cuentas vinculadas",
   "msgPlatRelayUnlink": "Desvincular",
   "msgPlatRelayUnlinkFailed": "No se pudo desvincular la cuenta",
   "msgPlatRelayStepOpen": "1. Abre el bot en {platform}.",
-  "@msgPlatRelayStepOpen": {"placeholders": {"platform": {"type": "String"}}},
+  "@msgPlatRelayStepOpen": {
+    "placeholders": {
+      "platform": {
+        "type": "String"
+      }
+    }
+  },
   "msgPlatRelayStepSend": "2. Envía al bot este mensaje desde la cuenta que quieres vincular:",
   "msgPlatRelayOpen": "Abrir {platform}",
-  "@msgPlatRelayOpen": {"placeholders": {"platform": {"type": "String"}}},
+  "@msgPlatRelayOpen": {
+    "placeholders": {
+      "platform": {
+        "type": "String"
+      }
+    }
+  },
   "msgPlatRelayCopy": "Copiar mensaje",
   "msgPlatRelayCopied": "Copiado",
   "msgPlatRelayWaiting": "Esperando a que el bot vea tu mensaje. El código sirve una sola vez.",
   "msgPlatRelayLinked": "Cuenta de {platform} vinculada. Escribe al bot para hablar con tu agente.",
-  "@msgPlatRelayLinked": {"placeholders": {"platform": {"type": "String"}}},
+  "@msgPlatRelayLinked": {
+    "placeholders": {
+      "platform": {
+        "type": "String"
+      }
+    }
+  },
   "msgPlatRelayExpired": "El código caducó antes de usarse. Pide uno nuevo e inténtalo otra vez.",
   "msgPlatRelayRefused": "{platform} rechazó la vinculación. Pide un código nuevo e inténtalo otra vez.",
-  "@msgPlatRelayRefused": {"placeholders": {"platform": {"type": "String"}}},
+  "@msgPlatRelayRefused": {
+    "placeholders": {
+      "platform": {
+        "type": "String"
+      }
+    }
+  },
   "msgPlatRelayManaged": "Gestionado por Team Gateway",
   "msgPlatRelayManagedNote": "Team Gateway gestiona la mensajería en esta instancia, así que el gateway desactiva la conexión directa de {platform} en cada inicio. Para usarla junto al relay, define GATEWAY_RELAY_ALLOW_DIRECT_PLATFORMS=true en el entorno del gateway (una conexión directa impide que la instancia escale a cero y puede entregar mensajes dos veces).",
-  "@msgPlatRelayManagedNote": {"placeholders": {"platform": {"type": "String"}}},
+  "@msgPlatRelayManagedNote": {
+    "placeholders": {
+      "platform": {
+        "type": "String"
+      }
+    }
+  },
   "msgPlatRelayManagedIntro": "Las cuentas de este agente se vinculan desde Nous Portal.",
   "msgPlatRelayOpenPortal": "Vincular cuentas en Nous Portal",
   "msgPlatRelayNoNewAccount": "El código ya no está activo y no apareció ninguna cuenta nueva. Si tu cuenta de {platform} no aparece, obtén un código nuevo e inténtalo otra vez.",
-  "@msgPlatRelayNoNewAccount": {"placeholders": {"platform": {"type": "String"}}},
+  "@msgPlatRelayNoNewAccount": {
+    "placeholders": {
+      "platform": {
+        "type": "String"
+      }
+    }
+  },
   "msgPlatRelayUnavailable": "Este servidor no ofrece vincular cuentas de Team Gateway.",
   "msgPlatRelayFailed": "El gateway no respondió. Inténtalo de nuevo.",
   "msgPlatTgQuickSetup": "Configuración rápida",
@@ -16292,7 +16485,13 @@
   "msgPlatTgOpenHint": "Abre Telegram y confirma allí el nuevo bot.",
   "msgPlatTgWaiting": "Esperando a Telegram…",
   "msgPlatTgExpiresIn": "Caduca en {remaining}",
-  "@msgPlatTgExpiresIn": {"placeholders": {"remaining": {"type": "String"}}},
+  "@msgPlatTgExpiresIn": {
+    "placeholders": {
+      "remaining": {
+        "type": "String"
+      }
+    }
+  },
   "msgPlatTgExpired": "Caducado",
   "msgPlatTgOpenTelegram": "Abrir Telegram",
   "msgPlatTgReady": "Bot creado",
@@ -16302,7 +16501,13 @@
   "msgPlatTgUserIdLabel": "ID de usuario de Telegram",
   "msgPlatTgAdd": "Añadir",
   "msgPlatTgRemoveId": "Quitar {id}",
-  "@msgPlatTgRemoveId": {"placeholders": {"id": {"type": "String"}}},
+  "@msgPlatTgRemoveId": {
+    "placeholders": {
+      "id": {
+        "type": "String"
+      }
+    }
+  },
   "msgPlatTgNumericOnly": "Los ID de usuario de Telegram permitidos deben ser numéricos.",
   "msgPlatTgSaveAndRestart": "Guardar y reiniciar",
   "msgPlatTgPairingExpired": "La vinculación con Telegram caducó. Inicia una nueva configuración rápida para volver a intentarlo.",
@@ -16526,7 +16731,7 @@
   "bg143LoopbackHttpsTitle": "Vista previa HTTPS en localhost no disponible",
   "bg143LoopbackHttpsBody": "Android no puede aislar un reenvío HTTPS en loopback por SSH sin debilitar TLS. Usa http:// sobre el túnel SSH o un nombre de host con certificado válido.",
   "bg143LoopbackUnavailableBody": "No se pudo abrir el túnel SSH de vista previa. Inténtalo de nuevo o revisa tu perfil SSH.",
-  "turnLineCommandsShort": "{count} cmd",
+  "turnLineCommandsShort": "{count, plural, =1{1 cmd} other{{count} cmd}}",
   "@turnLineCommandsShort": {
     "placeholders": {
       "count": {
@@ -16541,5 +16746,4020 @@
         "type": "int"
       }
     }
+  },
+  "roomCtxTitle": "Ajustes del equipo",
+  "roomCtxRouting": "Quién responde",
+  "roomCtxRoutingEveryone": "Todos",
+  "roomCtxRoutingAuto": "Elige Hermes",
+  "roomCtxRoutingLead": "Dirige {name}",
+  "@roomCtxRoutingLead": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "roomCtxEveryoneHint": "Cada miembro responde a un mensaje que no nombra a nadie.",
+  "roomCtxLeadHint": "El líder lee cada mensaje nuevo y se lo pasa a quien corresponda.",
+  "roomCtxAutoHint": "Hermes elige quién responde a cada mensaje nuevo; si no puede, responden todos.",
+  "roomCtxPurpose": "Para qué es la sala",
+  "roomCtxPurposeHint": "Una línea que lee cada miembro",
+  "roomCtxNotes": "Notas compartidas",
+  "roomCtxNotesHint": "Contexto, reglas y enlaces que lleva el turno de cada miembro",
+  "roomCtxBytes": "{used} / {max} bytes",
+  "@roomCtxBytes": {
+    "placeholders": {
+      "used": {
+        "type": "int"
+      },
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "roomCtxNextMessage": "Los cambios se aplican desde el siguiente mensaje.",
+  "roomCtxErrPurpose": "El propósito supera los 500 caracteres",
+  "roomCtxErrNotes": "Las notas superan los 4096 bytes",
+  "roomCtxErrLead": "Elige un líder entre los miembros de la sala",
+  "roomCtxErrNoRouting": "Este Hermes no puede elegir líder ni repartir solo: responden todos los de la sala",
+  "roomCtxUnavailable": "Este Hermes no guarda ajustes de equipo para las salas",
+  "roomCtxSaved": "Ajustes guardados",
+  "roomCtxCreatedWithoutSettings": "La sala se creó, pero sus ajustes no se guardaron",
+  "roomCreateMembersRange": "Elige de 2 a 6 miembros",
+  "roomPausedAfter": "{count, plural, =1{En pausa tras 1 mensaje} other{En pausa tras {count} mensajes}}",
+  "@roomPausedAfter": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "roomContinue": "Continuar",
+  "roomContinueSpent": "Esta conversación ya usó todos sus «Continuar»",
+  "roomDiscard": "Descartar",
+  "roomDiscardTitle": "¿Descartar este turno?",
+  "roomDiscardBody": "Hermes perdió el rastro de este turno. Si lo descartas puedes perder trabajo que estaba haciendo o que ya hizo.",
+  "roomDiscardPending": "{name} tiene un turno sin terminar",
+  "@roomDiscardPending": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "roomThreadsCount": "Hilos ({count})",
+  "@roomThreadsCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "roomThreadsTitle": "Hilos",
+  "roomThreadBack": "Volver a la sala",
+  "roomListUnread": "{count, plural, =1{1 sin leer} other{{count} sin leer}}",
+  "@roomListUnread": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "projAllBotsScope": "Todos los bots",
+  "projActiveBotScope": "Bot activo",
+  "projScopeLabel": "Mostrar proyectos de",
+  "projNewThreadPickBot": "¿Con qué bot?",
+  "projNewThreadIn": "Hilo nuevo en {project}",
+  "@projNewThreadIn": {
+    "placeholders": {
+      "project": {
+        "type": "String"
+      }
+    }
+  },
+  "projStartThreadHere": "Empezar un hilo aquí con {bot}",
+  "@projStartThreadHere": {
+    "placeholders": {
+      "bot": {
+        "type": "String"
+      }
+    }
+  },
+  "projAllBotsUnsupported": "Este Hermes no puede mostrar los proyectos de todos los bots a la vez",
+  "projSomeBotsUnread": "{count, plural, =1{No se pudo leer 1 bot} other{No se pudieron leer {count} bots}}",
+  "@projSomeBotsUnread": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "projWritesGoToActive": "Los cambios del proyecto se guardan en el bot activo",
+  "ghtScopeLastTurn": "Último turno",
+  "gitLastTurnNoBase": "Sin punto de partida: este teléfono no estaba conectado cuando empezó el último turno en esta carpeta.",
+  "gitLastTurnEmpty": "El último turno no cambió archivos",
+  "gitLastTurnSince": "Cambios desde {sha}",
+  "@gitLastTurnSince": {
+    "placeholders": {
+      "sha": {
+        "type": "String"
+      }
+    }
+  },
+  "acpServerAgents": "Agentes del servidor",
+  "acpUnsupportedVersion": "Versión del servicio de agentes no soportada",
+  "acpAuthUnsupported": "Esta conexión no puede usar los agentes del servidor. Vuelve a entrar con el inicio de sesión de la app.",
+  "acpServiceUnreachable": "No se pudo contactar con el servicio de agentes",
+  "acpSignedOut": "El agente no tiene la sesión iniciada en el servidor. Iníciala como en el paso 2 de los pasos de acceso remoto (docs/DESPLIEGUE.md, paso 6): en un HOME vacío, desde / con env -i, nunca con sudo -u console-agents -H (ese HOME lo escriben los agentes). El comando del propio agente, solo para usarlo dentro de ese paso: {command}",
+  "@acpSignedOut": {
+    "placeholders": {
+      "command": {
+        "type": "String"
+      }
+    }
+  },
+  "acpNewSession": "Sesión de agente nueva",
+  "acpPickAgent": "Elige un agente",
+  "acpPickFolder": "Elige una carpeta",
+  "acpNotInstalled": "No instalado",
+  "acpAllowOnce": "Permitir una vez",
+  "acpDeny": "Denegar",
+  "acpStop": "Parar",
+  "acpThinking": "Pensando…",
+  "acpModel": "Modelo",
+  "acpCommands": "Comandos",
+  "acpSessionEnded": "La sesión del agente terminó",
+  "acpNoChatMode": "El agente no abrió el chat: puede que no lo admita o que tardara demasiado. Prueba de nuevo.",
+  "acpTextTooLong": "El mensaje es demasiado largo (máximo 256 KiB)",
+  "acpDeleteSessionTitle": "¿Borrar esta sesión de agente?",
+  "acpDeleteSessionBody": "Se borra en el servidor y no se puede deshacer.",
+  "acpRenameSession": "Renombrar sesión",
+  "acpCloseSession": "Cerrar esta sesión de agente",
+  "acpConnectionUrl": "URL de Console Agents",
+  "acpConnectionUrlHint": "Vacía: el complemento del Dashboard si lo tiene; si no, el puerto 9131, solo si el Dashboard es http por Tailscale.",
+  "acpAsksUnchecked": "Sin comprobar: puede ejecutar órdenes o cambiar archivos sin pedirte permiso",
+  "acpInstallOnServer": "Para instalarlo, en el servidor: {command}",
+  "@acpInstallOnServer": {
+    "placeholders": {
+      "command": {
+        "type": "String"
+      }
+    }
+  },
+  "acpReconnecting": "Reconectando…",
+  "acpNoSessions": "Aún no hay sesiones de agente",
+  "acpNoAgents": "El servidor no tiene agentes disponibles",
+  "acpLoadMore": "Cargar más",
+  "acpUseThisFolder": "Usar esta carpeta",
+  "acpParentFolder": "Carpeta superior",
+  "acpComposerHint": "Escribe al agente",
+  "acpApprovalFallbackTitle": "El agente pide permiso",
+  "acpSending": "Enviando…",
+  "acpUncertain": "Se cortó la conexión: comprobando si llegó",
+  "acpNotSent": "No enviado",
+  "acpInterrupted": "Turno interrumpido",
+  "acpTurnFailed": "El turno falló",
+  "acpTurnFailedWith": "El turno falló: {error}",
+  "@acpTurnFailedWith": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "acpApprovalExpired": "Aprobación cancelada",
+  "acpPartialAnswer": "Respuesta incompleta",
+  "acpOtherDevice": "Desde otro dispositivo",
+  "acpStateStarting": "Arrancando",
+  "acpStateIdle": "En espera",
+  "acpStateRunning": "Trabajando",
+  "acpStateStopped": "Parado",
+  "acpAuthRejected": "El servicio de agentes no aceptó la sesión de la app. Vuelve a entrar con el inicio de sesión de la app.",
+  "acpBadEndpoint": "La URL de Console Agents no vale: usa https://, una dirección de Tailscale o localhost.",
+  "acpInsecurePath": "Los agentes del servidor no están disponibles ahora: tu sesión solo viaja por https, por Tailscale con la VPN activa o dentro de este dispositivo.",
+  "acpUrlNoSignIn": "En esta dirección los agentes nunca recibirían tu sesión: usa https://, una dirección de Tailscale o localhost.",
+  "acpOriginRefused": "El servicio de agentes rechazó la conexión (Origin). Revisa el proxy.",
+  "acpRateLimited": "Demasiadas peticiones al servicio de agentes; se reintentará en un momento.",
+  "acpTooManyConnections": "Demasiadas conexiones abiertas con el servicio de agentes; se reintentará.",
+  "acpDisconnected": "Se cortó la conexión con el servicio de agentes",
+  "acpSessionNotFound": "Esta sesión de agente ya no existe",
+  "acpForbiddenCwd": "Esa carpeta no está permitida en el servidor",
+  "acpUnknownAgent": "Ese agente no existe en el servidor",
+  "acpLimit": "Llegaste al límite de agentes o sesiones del servidor. Cierra o borra una sesión en «Agentes del servidor».",
+  "acpBusy": "El agente está ocupado",
+  "acpNotRunning": "El agente no está en marcha",
+  "acpActionFailed": "El servicio de agentes no pudo hacerlo",
+  "acpServiceUnavailable": "El servicio de agentes no está disponible ahora en el servidor; se reintentará.",
+  "acpPluginMissing": "Este Dashboard no tiene el complemento de agentes (console-agents) instalado o habilitado.",
+  "acpBridgeNotInstalled": "El complemento está, pero el servicio Console Agents no está instalado en el servidor.",
+  "acpBridgeNotRunning": "El servicio Console Agents está instalado, pero no está en marcha.",
+  "acpBridgeUntrusted": "En el servidor no se puede comprobar que el socket sea del servicio Console Agents, así que no se le envía nada. Justo al arrancar el servicio puede ser momentáneo: vuelve a comprobarlo en un momento. Si sigue igual: la unit tiene que ser la de deploy/, actualizada a la vez que el binario y el complemento (carpeta del socket de root, main.pid), con el Dashboard reiniciado después del complemento; y Hermes tiene que ver los procesos del servicio (misma máquina o contenedor, sin PrivatePIDs=).",
+  "acpBridgeUnhealthy": "El servicio Console Agents respondió algo inesperado.",
+  "acpBridgeTimeout": "El servicio Console Agents no respondió a tiempo.",
+  "acpBridgeUnsupportedPlatform": "El sistema del servidor no permite comprobar quién atiende el servicio, así que el complemento no lo usa.",
+  "acpBridgeNoWebSocket": "El Dashboard ejecuta los complementos aislados (plugins.isolation: host) y así el puente no puede llevar la conexión en vivo.",
+  "acpBridgeServiceUnknown": "El servicio Console Agents no está disponible.",
+  "acpSetupTitle": "Acceso remoto a los agentes",
+  "acpSetupWhat": "Con el complemento console-agents en el Dashboard de Hermes, la app usa los agentes de tu servidor por la misma dirección, el mismo cifrado y el mismo inicio de sesión que el Dashboard, sin otra URL ni otro puerto. La app lo detecta sola.",
+  "acpSetupRisksTitle": "Qué implica",
+  "acpSetupRiskCode": "Los agentes (OpenCode y otros) ejecutan código y comandos en tu servidor, con su propio usuario de sistema (console-agents) y en las carpetas que configures.",
+  "acpSetupRiskIdentity": "Quien inicie sesión en este Dashboard podrá usar los agentes con su propia identidad; cada persona solo ve sus sesiones.",
+  "acpSetupRiskSudo": "Instalar el servicio requiere sudo en el servidor. El complemento lo instala, sin sudo, la cuenta que ejecuta el Dashboard.",
+  "acpSetupRiskNoAuto": "La app no ejecuta ninguno de estos pasos: los das tú en el servidor.",
+  "acpSetupSignedOutState": "El agente no tiene la sesión iniciada en el servidor. Inicia sesión en el paso 2.",
+  "acpSignedOutOpenSteps": "Ver el paso de inicio de sesión",
+  "acpSetupStepService": "1. Servicio Console Agents (con sudo, una vez)",
+  "acpSetupStepServiceNote": "Desde una copia del repositorio de Console Agents (las rutas target/release y deploy/ son de esa copia). Todavía no hay una versión publicada. La guía completa es docs/DESPLIEGUE.md de ese repositorio.",
+  "acpSetupStepServiceConfig": "En /etc/console-agents/config.toml, para el puente del Dashboard:",
+  "acpSetupStepPlugin": "5. Complemento del Dashboard (con la cuenta que ejecuta el Dashboard, sin sudo)",
+  "acpSetupStepPluginNote": "Sustituye <repo-git-url> y <40-hex-commit> por el repositorio y el commit completo que hayas revisado. Hermes avisará de que es una fuente no revisada. Habilitarlo la primera vez no requiere reiniciar el Dashboard; el código nuevo del complemento sí (paso 6).",
+  "acpSetupStepCheck": "4. Comprobar en el servidor y, después, aquí",
+  "acpSetupStepProjects": "7. Proyectos: clonar un repositorio",
+  "acpSetupStepProjectsNote": "Solo repositorios de confianza: OpenCode ejecuta sin pedir aprobación los plugins y servidores MCP que traiga un repositorio. Sustituye <repo-url> por una dirección HTTPS (por ssh hacen falta más ajustes: docs/DESPLIEGUE.md). Después de que una sesión haya trabajado en esa carpeta, no ejecutes git en ella desde fuera del servicio.",
+  "acpSetupRemove": "Para quitarlo",
+  "acpSetupNoInstall": "Estos pasos son para un servidor compartido, con un servicio aparte. En un servidor propio basta «Activar» en Ajustes › Agentes.",
+  "acpSetupCheckAgain": "Comprobar de nuevo",
+  "acpSetupCopied": "Copiado",
+  "acpSetupRiskOutsideUnit": "Nunca ejecutes nada como console-agents fuera de su unit con su HOME, ni en una carpeta de proyecto (ni sudo -u console-agents -H ni git ahí): esos ficheros los escriben los agentes y podrían ejecutar lo que hayan dejado.",
+  "acpSetupStepPtrace": "0. Primero, con sudo: que los agentes no puedan leer otros procesos (ptrace_scope 1 o más)",
+  "acpSetupStepPtraceNote": "Solo escribe si el valor es 0 y ningún fichero lo menciona: 1, 2 o 3 se dejan como están (3 ni siquiera se puede bajar sin reiniciar). Después grep lista los ficheros que lo fijan y la última línea vuelve a leer el valor. Si sigue en 0, corrige el fichero que pone 0 (o, si es de /usr/lib, tápalo con uno del mismo nombre en /etc/sysctl.d) y aplica ese fichero con sudo sysctl -p. Al arrancar, los ficheros de todas esas carpetas se aplican por orden de nombre y gana el último: comprueba que ninguno con nombre posterior a 60-ptrace-scope.conf lo vuelve a poner a 0. En un contenedor se fija en el host.",
+  "acpSetupStepServiceConfigNote": "hermes_url sigue siendo una IP literal como en el ejemplo (127.0.0.1, nunca localhost); hermes_user es la cuenta que ejecuta Hermes, nunca console-agents. Con listen = [] solo queda la entrada por el complemento del Dashboard.",
+  "acpSetupStepLogin": "2. Iniciar sesión en cada agente, una vez, con el usuario del servicio pero sin su HOME",
+  "acpSetupStepLoginNote": "En un HOME vacío que los agentes no pueden escribir, desde / con env -i; después solo se copia el fichero de credenciales, con cp. El HOME del propio servicio lo escriben los agentes: cualquier cosa ejecutada con él fuera de la unit (sudo -u console-agents -H …) podría ejecutar lo que un agente haya dejado. Igual para volver a iniciar sesión más tarde; no hace falta reiniciar.",
+  "acpSetupStepUnit": "3. Comprobar la configuración y, después, instalar y arrancar la unit de sistema tal como viene en deploy/",
+  "acpSetupStepUnitNote": "Deja la unit como está y actualiza unit, binario y complemento a la vez (paso 6): en cuanto existe el socket, pasa su carpeta a root y escribe main.pid, el pid con el que habla el complemento. Con una unit anterior el complemento responde «untrusted» y no envía nada. Hermes tiene que ver los pids del servicio (misma máquina o contenedor, sin PrivatePIDs=). La unit solo arranca si /usr/local/bin/console-agents y todas sus carpetas superiores son de root, sin escritura de grupo ni de otros, y ninguno es un enlace; si no, el journal dice «no es solo de root» (docs/DESPLIEGUE.md, paso 3). check puede avisar de que /run/console-agents todavía no existe: es lo esperado, no la crees a mano.",
+  "acpSetupStepCheckNote": "Tras cada # va la respuesta esperada. La comprobación de salud va por el socket del complemento. Si el journal dice «is served by another process», algo se ejecutó como console-agents fuera de la unit: el servicio no sirvió nada y salió. «NO SE APLICA» significa que este host ignora SocketBindDeny.",
+  "acpSetupStepUpdate": "6. Para actualizar: servicio, unit y complemento a la vez",
+  "acpSetupStepUpdateNote": "En la misma copia del repositorio, con la versión nueva que hayas revisado y como una persona con sudo: compila, para el servicio, comprueba que solo root puede cambiar la ruta del binario, instala el binario y la unit, recarga, arranca y confirma que el proceso ejecuta el binario nuevo. Si la compilación falla, no se para el servicio ni se instala nada. Si ves «NO es solo de root», no se instala nada más: ejecuta sudo systemctl disable console-agents hasta corregirlo; después ejecuta sudo systemctl enable console-agents y vuelve a pegar este bloque. No repitas los pasos 1 y 3: el paso 1 sobrescribe /etc/console-agents/config.toml con el ejemplo y el enable --now del paso 3 no reinicia un servicio en marcha. Si Hermes no está en el puerto 9119, pon antes su puerto en SocketBindDeny= de deploy/console-agents.service.",
+  "acpSetupStepUpdatePlugin": "Después, con la cuenta que ejecuta el Dashboard, fija el complemento al nuevo commit completo (hermes plugins update no mueve un complemento fijado):",
+  "acpSetupStepUpdateAfter": "Después reinicia el Dashboard: hasta entonces sigue montado el código del complemento que ya tenía cargado (el antiguo, sin la comprobación de main.pid). Solo habilitarlo la primera vez no requiere reiniciar.",
+  "acpViaDashboard": "A través del Dashboard",
+  "roomCreateFewBots": "Hermes necesita al menos dos bots que puedan sentarse en una sala",
+  "roomDiscardStopPending": "{name} aún no ha confirmado que su turno se haya detenido. El turno se ha conservado. Vuelve a intentar descartarlo cuando su equipo responda.",
+  "@roomDiscardStopPending": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "roomDiscardPeerUnreachable": "El equipo de {name} no responde. El turno se ha conservado. Reconecta ese equipo y vuelve a intentar descartar el turno.",
+  "@roomDiscardPeerUnreachable": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "roomDiscardPeerUpdateRequired": "La versión de Hermes en el equipo de {name} es demasiado antigua para confirmar que este turno nunca llegó a empezar. El turno se ha conservado. Actualiza Hermes en ese equipo y vuelve a intentar descartar el turno.",
+  "@roomDiscardPeerUpdateRequired": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "cwf150Title": "Carpeta de trabajo",
+  "cwf150ServerDefault": "Carpeta predeterminada del servidor",
+  "cwf150Projects": "Proyectos",
+  "cwf150OtherFolder": "Elegir otra carpeta…",
+  "cwf150Branch": "Rama: {branch}",
+  "@cwf150Branch": {
+    "placeholders": {
+      "branch": {
+        "type": "String"
+      }
+    }
+  },
+  "cwf150Busy": "Espera a que termine la respuesta en curso.",
+  "cwf150MissingFolder": "Esa carpeta no existe en el servidor.",
+  "cwf150Failed": "No se pudo cambiar la carpeta.",
+  "cwf150Unsupported": "Este servidor no permite cambiar la carpeta de trabajo.",
+  "cwf150AlreadyStarted": "El chat ya ha empezado. Cambia la carpeta desde sus ajustes.",
+  "cwf150Changed": "Ahora trabaja en {path}",
+  "@cwf150Changed": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "cwf150SwitchBody": "Esto cambia el checkout de {folder} en el servidor. Todos los chats y programas que usen esa carpeta verán {branch}.",
+  "@cwf150SwitchBody": {
+    "placeholders": {
+      "folder": {
+        "type": "String"
+      },
+      "branch": {
+        "type": "String"
+      }
+    }
+  },
+  "cwf150NeverForced": "No se fuerza nada: si Git se niega, no cambia nada.",
+  "cwf150NewWorktree": "Mejor en un worktree nuevo",
+  "cwf150StatusUnknown": "No se pudo comprobar el repositorio; la rama no se ha cambiado.",
+  "slSelectMany": "Seleccionar varias",
+  "slSelectAll": "Seleccionar todas",
+  "slSelectNone": "Quitar la selección",
+  "slSelectionClose": "Salir de la selección",
+  "slSelectionCount": "{count, plural, =1{1 seleccionada} other{{count} seleccionadas}}",
+  "@slSelectionCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "slBulkArchiveTitle": "{count, plural, =1{¿Archivar 1 conversación?} other{¿Archivar {count} conversaciones?}}",
+  "@slBulkArchiveTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "slBulkRestoreTitle": "{count, plural, =1{¿Desarchivar 1 conversación?} other{¿Desarchivar {count} conversaciones?}}",
+  "@slBulkRestoreTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "slBulkArchiveBody": "Podrás recuperarlas desde Archivo.",
+  "slBulkRestoreBody": "Volverán a la lista de conversaciones.",
+  "slBulkArchived": "{count, plural, =1{1 conversación archivada} other{{count} conversaciones archivadas}}",
+  "@slBulkArchived": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "slBulkRestored": "{count, plural, =1{1 conversación desarchivada} other{{count} conversaciones desarchivadas}}",
+  "@slBulkRestored": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "slBulkLocalOnly": "{count, plural, =1{1 solo en este móvil} other{{count} solo en este móvil}}: el servidor no permite sincronizar el archivo",
+  "@slBulkLocalOnly": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "slBulkPartial": "No se pudo confirmar el cambio en {failed} de {total}",
+  "@slBulkPartial": {
+    "placeholders": {
+      "failed": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "setHoldRepliesTitle": "No transmitir respuestas",
+  "setHoldRepliesSubtitle": "Muestra cada respuesta cuando está completa",
+  "rc150LostTurnLine": "Turno perdido en un reinicio",
+  "@rc150LostTurnLine": {
+    "description": "M1: island line for a turn the canonical gateway lost when it restarted mid-turn (admission status unknown). Desktop: 'Turn lost during restart'."
+  },
+  "rc150LostTurnMore": "Hermes se reinició a mitad de este turno y no puede terminarlo. Los mensajes en cola esperan detrás de él: descártalo para que se ejecuten. Su texto no se vuelve a enviar.",
+  "@rc150LostTurnMore": {
+    "description": "M1: expanded explanation of the lost-turn island. Its text is never sent again."
+  },
+  "rc150LostTurnDiscard": "Descartar",
+  "@rc150LostTurnDiscard": {
+    "description": "M1: action that acknowledges the lost turn (prompt.resolve_unknown). Desktop: 'Discard'."
+  },
+  "rc150LostTurnConfirmTitle": "¿Descartar el turno perdido?",
+  "@rc150LostTurnConfirmTitle": {
+    "description": "M1: confirmation dialog title before acknowledging a lost turn."
+  },
+  "rc150LostTurnConfirmBody": "El mensaje perdido no se volverá a enviar. Los mensajes que esperan detrás se ejecutarán ahora.",
+  "@rc150LostTurnConfirmBody": {
+    "description": "M1: confirmation dialog body. The lost text is never resent; the queue behind it runs."
+  },
+  "rc150LostTurnDiscarded": "Turno perdido descartado. Los mensajes en espera se ejecutan ahora.",
+  "@rc150LostTurnDiscarded": {
+    "description": "M1: confirmation after the lost turn was acknowledged. Official app: 'Discarded 1 lost turn. The messages waiting behind it run now.'"
+  },
+  "rc150LostTurnDiscardFailed": "No se pudo descartar. El turno sigue en espera; inténtalo de nuevo.",
+  "@rc150LostTurnDiscardFailed": {
+    "description": "M1: the acknowledgement failed or the server refused it; the turn is still listed."
+  },
+  "vwHtmlLinkConfirmTitle": "¿Abrir este enlace?",
+  "@vwHtmlLinkConfirmTitle": {
+    "description": "Full screen HTML viewer: title of the question shown before a link the user tapped in an agent's page opens in the browser. The full address is shown below it."
+  },
+  "chatDisplayTitle": "Qué se muestra",
+  "@chatDisplayTitle": {
+    "description": "Chat settings: row and sheet title for what this chat shows between messages (tool calls, memory notes)."
+  },
+  "chatDisplayCustom": "Personalizado",
+  "@chatDisplayCustom": {
+    "description": "Chat settings: value beside «What's shown» when this chat has its own choices instead of the «In new chats» ones."
+  },
+  "chatDisplayIntro": "Solo cambia este chat, en este dispositivo.",
+  "@chatDisplayIntro": {
+    "description": "«What's shown» sheet of one chat: explains that the switches change only this chat, on this device."
+  },
+  "chatDisplayToolCalls": "Llamadas a herramientas",
+  "@chatDisplayToolCalls": {
+    "description": "Switch: show the tools Hermes uses between messages (official app «Tool calls»)."
+  },
+  "chatDisplayToolCallsDesc": "Muestra las herramientas que usa Hermes entre mensajes. Las aprobaciones se muestran siempre.",
+  "@chatDisplayToolCallsDesc": {
+    "description": "Subtitle of the «Tool calls» switch (official app: «Shows the tools Hermes uses between messages.»). Pending approvals are always shown."
+  },
+  "chatDisplayMemory": "Actualizaciones de memoria",
+  "@chatDisplayMemory": {
+    "description": "Switch: show the note under a reply when Hermes saved something to its memory (official app «Memory updates»)."
+  },
+  "chatDisplayMemoryDesc": "Muestra una nota cuando Hermes guarda algo en su memoria tras un turno.",
+  "@chatDisplayMemoryDesc": {
+    "description": "Subtitle of the «Memory updates» switch."
+  },
+  "chatDisplayUseDefaults": "Como en chats nuevos",
+  "@chatDisplayUseDefaults": {
+    "description": "Button in one chat's «What's shown» sheet: drop this chat's own choices and follow «In new chats» again."
+  },
+  "setNewChatsTitle": "En chats nuevos",
+  "@setNewChatsTitle": {
+    "description": "Settings > Chat: header of the switches for what chats show between messages (official app «In New Chats»)."
+  },
+  "setNewChatsNote": "Cada chat puede cambiarlos en sus propios ajustes. Los chats que ya cambiaste mantienen su elección.",
+  "@setNewChatsNote": {
+    "description": "Settings > Chat > «In new chats»: note under the switches (official app: «Each chat can change these in its own settings. Chats you already changed keep their choice.»)."
+  },
+  "agtTitle": "Agentes",
+  "agtSubtitle": "Claude, Codex y otros en tu servidor",
+  "agtActivateTitle": "Activa los agentes en tu servidor",
+  "agtActivateBody": "Console instala en tu Dashboard de Hermes el complemento console-agents. Después podrás hablar con Claude, Codex, OpenCode y otros agentes que ya tengas en el servidor, sin usar la terminal.",
+  "agtActivate": "Activar",
+  "agtActivateHint": "Actívalos en Ajustes › Agentes",
+  "agtActivating": "Instalando y activando… Puede tardar unos minutos.",
+  "agtAdvanced": "Avanzado",
+  "agtSourceLabel": "Origen del complemento",
+  "agtSourceHelp": "Una dirección que Hermes pueda clonar, con la subcarpeta tras #.",
+  "agtRefLabel": "Commit (40 caracteres)",
+  "agtSourceMissing": "Para activar, escribe en Avanzado el origen del complemento y el commit.",
+  "agtRefInvalid": "El commit debe tener 40 caracteres hexadecimales.",
+  "agtConfirmTitle": "¿Instalar y activar?",
+  "agtConfirmBody": "Hermes instalará en tu servidor el código del repositorio público {source}, en el commit {ref}. El escáner de seguridad de Hermes marca este complemento como «precaución» porque lanza procesos y agentes, así que pide una confirmación: al aceptar, la app se la da. Los agentes ejecutarán órdenes y cambiarán archivos con la cuenta del Dashboard.",
+  "@agtConfirmBody": {
+    "placeholders": {
+      "source": {
+        "type": "String"
+      },
+      "ref": {
+        "type": "String"
+      }
+    }
+  },
+  "agtConfirmBodyOwn": "Hermes instalará en tu servidor el código de {source}, en el commit {ref}: una fuente escrita a mano que Hermes no ha revisado. El escáner de seguridad de Hermes marca este complemento como «precaución» porque lanza procesos y agentes, así que pide una confirmación: al aceptar, la app se la da. Los agentes ejecutarán órdenes y cambiarán archivos con la cuenta del Dashboard.",
+  "@agtConfirmBodyOwn": {
+    "description": "Activation confirmation when the plugin source was typed by hand in Advanced (not the build's public repository). {ref} is a short commit.",
+    "placeholders": {
+      "source": {
+        "type": "String"
+      },
+      "ref": {
+        "type": "String"
+      }
+    }
+  },
+  "agtRestartNeeded": "Hermes pide reiniciar el Dashboard para cargar el complemento. Reinícialo y vuelve a comprobar.",
+  "agtNotAnswering": "El complemento está activado, pero todavía no responde. Reinicia el Dashboard de Hermes y vuelve a comprobar.",
+  "agtFailSignIn": "El Dashboard ha rechazado el inicio de sesión. Vuelve a entrar y prueba otra vez.",
+  "agtFailWrongPlugin": "Ese origen no es el complemento console-agents: instaló «{name}», que queda sin activar. Corrige el origen en Avanzado.",
+  "@agtFailWrongPlugin": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "agtFailRefused": "Hermes no lo ha permitido. Mira el registro del Dashboard en el servidor y prueba otra vez.",
+  "agtFailRefusedBecause": "Hermes no lo ha permitido: {detail}\nCorrígelo en el servidor y prueba otra vez. La primera activación puede necesitar que el servidor tenga red.",
+  "@agtFailRefusedBecause": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "agtFailScanUnconfirmed": "El escáner de seguridad de Hermes pide confirmar la instalación, pero no se pudo leer su lista de complementos para saber si ya está instalado, así que no se ha forzado nada. Vuelve a intentarlo; si sigue igual, revisa el registro del Dashboard en el servidor.",
+  "agtFailUnsupported": "Este servidor no permite instalar complementos desde la app. Actualiza Hermes en el servidor o instala allí el complemento.",
+  "agtFailUnreachable": "No se pudo terminar. Comprueba la conexión con el servidor y prueba otra vez.",
+  "agtOpenSettings": "Abrir Ajustes › Agentes",
+  "agtAgentsSection": "Agentes del servidor",
+  "agtReady": "Listo",
+  "agtWallReady": "{count, plural, =1{1 listo} other{{count} listos}}",
+  "@agtWallReady": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "agtWallAttention": "{count, plural, =1{1 necesita atención} other{{count} necesitan atención}}",
+  "@agtWallAttention": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "agtWallMissing": "{count} sin instalar",
+  "@agtWallMissing": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "agtWallHint": "Toca un agente para ver versión, permisos y cómo instalarlo o iniciar sesión.",
+  "agtOff": "Desactivado",
+  "agtMissingDependency": "Falta una dependencia en el servidor",
+  "agtUnsupportedVersion": "Versión no compatible",
+  "agtSignedOut": "Sin sesión iniciada",
+  "agtUnavailable": "No disponible",
+  "agtSignInUnknown": "No se puede saber si tiene sesión",
+  "agtVersion": "Versión {version}",
+  "@agtVersion": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "agtHowSignIn": "Cómo iniciar sesión, en el servidor",
+  "agtRunNote": "La app no ejecuta estas órdenes: cópialas y ejecútalas en el servidor con la cuenta que ejecuta el Dashboard.",
+  "agtPermissions": "Permisos",
+  "agtPermAsk": "Preguntar",
+  "agtPermEdits": "Ediciones",
+  "agtPermFull": "Todo",
+  "agtPermAskHelp": "Pide permiso antes de ejecutar órdenes y de cambiar archivos.",
+  "agtPermEditsHelp": "Cambia archivos sin preguntar; las órdenes piden permiso.",
+  "agtPermFullHelp": "No pregunta: ejecuta órdenes y cambia archivos.",
+  "agtPermUnknown": "El servidor usa un modo que esta app no conoce.",
+  "agtPermThreads": "Hilos de trabajo: {mode}. Cada hilo nuevo nace con este modo.",
+  "@agtPermThreads": {
+    "description": "Settings › Agents, under Permissions: the mode every new work thread starts in, as the server says. {mode} is the mode's label (Ask, Edits, Everything).",
+    "placeholders": {
+      "mode": {
+        "type": "String"
+      }
+    }
+  },
+  "agtPermChats": "Chats sueltos con un agente, fuera de un hilo. Elegir aquí un modo lo aplica también a los hilos nuevos.",
+  "@agtPermChats": {
+    "description": "Settings › Agents, under Permissions: caption of the mode selector. It sets the mode of an agent chat outside a work thread and, once chosen, new work threads follow it too."
+  },
+  "agtPermThreadsDefault": "Hilos de trabajo: {mode}, por defecto. Cada hilo nuevo nace con este modo.",
+  "@agtPermThreadsDefault": {
+    "description": "Settings › Agents, under Permissions: the mode new work threads start in while no mode was ever chosen on this screen (the plugin's default). {mode} is the mode's label.",
+    "placeholders": {
+      "mode": {
+        "type": "String"
+      }
+    }
+  },
+  "agtPermChatsUnset": "Sin elegir: los chats sueltos usan «{mode}» hasta que elijas un modo.",
+  "@agtPermChatsUnset": {
+    "description": "Settings › Agents, under the permission selector while no mode was ever chosen: none is marked, and this says the mode loose agent chats use meanwhile. {mode} is the mode's label.",
+    "placeholders": {
+      "mode": {
+        "type": "String"
+      }
+    }
+  },
+  "agtPermLimited": "No admite el modo de permisos elegido.",
+  "agtFullTitle": "¿Permitir todo sin preguntar?",
+  "agtFullBody": "Los agentes podrán ejecutar cualquier orden y cambiar cualquier archivo que permita la cuenta del Dashboard, sin pedirte permiso.",
+  "agtFullConfirm": "Permitir todo",
+  "agtDefaultFolder": "Carpeta habitual",
+  "agtDefaultFolderNone": "Sin elegir",
+  "agtClearFolder": "Quitar la carpeta habitual",
+  "agtSharedServer": "Servidor compartido",
+  "agtSharedServerSteps": "Pasos de instalación del servicio",
+  "agtSharedNote": "Los agentes los gestiona un servicio del servidor: se configuran allí.",
+  "agtTalkTo": "Hablar con",
+  "agtTalkToCurrent": "Hablar con: {name}",
+  "@agtTalkToCurrent": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "agtHermes": "Hermes",
+  "agtAttachmentsStay": "Los archivos adjuntos no se envían a un agente. Quítalos para empezar.",
+  "agtMoreAgentChats": "Ver más chats de agentes",
+  "agtNextInstall": "Instálalo en el servidor y pulsa «Comprobar de nuevo».",
+  "agtNextUpgrade": "Actualízalo en el servidor y pulsa «Comprobar de nuevo».",
+  "agtNextDependency": "Instala en el servidor lo que le falta y pulsa «Comprobar de nuevo».",
+  "agtNextSignIn": "Inicia sesión en el servidor con esta orden y pulsa «Comprobar de nuevo». Después sigue tu chat o empieza uno nuevo.",
+  "agtNextSignInShared": "Inicia sesión en el servidor siguiendo los pasos de Ajustes › Agentes y pulsa «Comprobar de nuevo».",
+  "agtNextUnavailable": "Pulsa «Comprobar de nuevo». Si sigue igual, actualiza el complemento.",
+  "agtSignedOutBody": "El agente no tiene la sesión iniciada en el servidor, o ha caducado. Inicia sesión allí con la cuenta que ejecuta el Dashboard. La conversación se conserva: después puedes seguir aquí o empezar un chat nuevo.",
+  "agtSignedInAgain": "Sesión iniciada. Ya puedes seguir.",
+  "agtSignInUnverified": "El servidor no puede comprobar la sesión de este agente. Envía un mensaje para probar.",
+  "agtStillSignedOut": "Sigue sin sesión iniciada.",
+  "agtNextRetry": "Comprueba que el Dashboard de Hermes está en marcha y pulsa «Comprobar de nuevo».",
+  "agtNextUnsupported": "La app y el complemento no se entienden: actualiza el complemento o la app.",
+  "agtNextInsecure": "Usa https o activa Tailscale y pulsa «Comprobar de nuevo».",
+  "agtNextReadOnly": "Para activar o cambiar agentes, usa una conexión que no sea de solo lectura.",
+  "agtAlreadyInstalled": "El complemento ya estaba instalado y se ha activado la versión que había. Para cambiarla, usa «Actualizar».",
+  "agtPluginSection": "Complemento",
+  "agtPluginOld": "Esta versión no permite configurar los agentes desde la app. Actualízala.",
+  "agtPluginCurrent": "Al día.",
+  "agtPluginNewer": "Hay una versión nueva: {version}.",
+  "@agtPluginNewer": {
+    "description": "An installed plugin has a newer version to install from the app. {version} is a version number or a short commit.",
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "agtUpdate": "Actualizar",
+  "agtUpdateSourceMissing": "Para actualizar, escribe el origen del complemento y el commit nuevo.",
+  "agtUpdateConfirmTitle": "¿Actualizar el complemento?",
+  "agtUpdateConfirmBody": "Hermes sustituirá el complemento por el de {source}, en el commit {ref}. Es una instalación forzada: acepta también el código que la revisión de Hermes marque con precaución. La versión nueva se carga al reiniciar el Dashboard.",
+  "@agtUpdateConfirmBody": {
+    "placeholders": {
+      "source": {
+        "type": "String"
+      },
+      "ref": {
+        "type": "String"
+      }
+    }
+  },
+  "agtUpdating": "Actualizando… Puede tardar unos minutos.",
+  "agtUpdated": "Instalado. Reinicia el Dashboard de Hermes para cargar la versión nueva: hasta entonces responde la anterior.",
+  "agtNextUpgradeMin": "Actualízalo en el servidor (hace falta la versión {version} o posterior) y pulsa «Comprobar de nuevo».",
+  "@agtNextUpgradeMin": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "agtNextEnable": "Enciéndelo con su interruptor en Ajustes › Agentes.",
+  "agtRestartPending": "El complemento ha cambiado en el servidor y sigue funcionando el anterior. Reinicia el Dashboard de Hermes y pulsa «Comprobar de nuevo».",
+  "agtRestartPendingVersion": "La versión {version} del complemento está instalada y aún no cargada. Reinicia el Dashboard de Hermes y pulsa «Comprobar de nuevo».",
+  "@agtRestartPendingVersion": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "agtUpdatedRunning": "Instalado. El Dashboard ya ejecuta esa versión.",
+  "agtResumeFailed": "No se pudo abrir la conversación anterior. Envía otro mensaje para reintentarlo o empieza un chat nuevo.",
+  "agtModeUnsupported": "El agente no puede cumplir el modo de permisos elegido y no se le ha enviado nada. Cámbialo en Ajustes › Agentes o actualiza el agente en el servidor.",
+  "agtStartRefused": "El agente rechazó iniciar el chat. Compruébalo en el servidor y vuelve a intentarlo.",
+  "agtAnswerTooLong": "La respuesta es demasiado larga: el resto no se muestra.",
+  "agtAgentError": "El agente devolvió un error (código {code}).",
+  "@agtAgentError": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "agtErrorCode": "Código del error: {code}.",
+  "@agtErrorCode": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "agtStartNewChat": "Empezar un chat nuevo",
+  "agtPluginDisabled": "El plugin de agentes está desactivado o ya no está en el Dashboard. Actívalo en Ajustes › Agentes.",
+  "agtNoAskTitle": "¿Encender {agent}?",
+  "@agtNoAskTitle": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "agtNoAskBody": "{agent} no garantiza que pida permiso: solo admite el modo «Todo». Puede ejecutar órdenes y cambiar archivos sin preguntarte; únicamente preguntará lo que diga su propia configuración.",
+  "@agtNoAskBody": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "agtNoAskConfirm": "Encender",
+  "agtPermFullOnly": "Solo admite el modo «Todo»: puede actuar sin pedirte permiso; solo pregunta lo que diga su propia configuración.",
+  "agtPreapprovedRules": "Lo que ya autorizaste en este agente se ejecuta sin preguntar.",
+  "agtSeeSessions": "Ver sesiones",
+  "agtPluginWasDisabled": "El plugin se desactivó en el Dashboard.",
+  "agtStoppedForRoom": "Este agente se detuvo para dejar sitio a otro; tu próximo mensaje lo vuelve a arrancar.",
+  "botIntroKickoff": "¡Hola, háblame de ti!",
+  "botIntroNeedsModel": "Todavía no tiene listo ningún proveedor de modelos, así que no se ha presentado. Elige proveedor y modelo en su ficha.",
+  "hilNewThread": "Nuevo hilo",
+  "hilNeedYou": "Te necesitan",
+  "hilRunning": "En marcha",
+  "hilReady": "Listos",
+  "hilStatusPermission": "Pide permiso",
+  "hilStatusSignIn": "Falta iniciar sesión",
+  "hilStatusProposal": "Sin empezar",
+  "hilStatusHostKey": "Falta confirmar el equipo",
+  "hilStatusLimit": "En cola: esperando un hueco",
+  "hilStatusQueued": "En cola",
+  "hilStatusCoding": "Programando",
+  "hilStatusReviewing": "Revisando",
+  "hilStatusLiveCoding": "En vivo · {agent} programa",
+  "@hilStatusLiveCoding": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "hilStatusLiveReviewing": "En vivo · {agent} revisa",
+  "@hilStatusLiveReviewing": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "hilStatusReadyToSave": "Listo para guardar",
+  "hilStatusUnsaved": "Sin guardar",
+  "hilStatusDone": "Terminado",
+  "hilStatusFailed": "Falló",
+  "hilStatusStopped": "Parado",
+  "hilStatusUndone": "Deshecho",
+  "hilEmptyTitle": "Aún no hay hilos",
+  "hilOffline": "Sin conexión con el servidor. Se muestra lo último leído.",
+  "hilLoadFailed": "No se han podido leer los hilos.",
+  "hilLoadMore": "Ver más antiguos",
+  "hilNeedsCount": "{count, plural, =1{1 cosa te necesita} other{{count} cosas te necesitan}}",
+  "@hilNeedsCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hilResolve": "Resolver",
+  "hilBotNeeds": "{count, plural, =1{1 te necesita} other{{count} te necesitan}}",
+  "@hilBotNeeds": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hilThreadsCount": "{count, plural, =1{1 hilo} other{{count} hilos}}",
+  "@hilThreadsCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hilThreadsOfChat": "Hilos de este chat",
+  "hilArchive": "Archivar",
+  "hilArchived": "Hilos archivados",
+  "hilUnarchive": "Sacar del archivo",
+  "hilNothingArchived": "No hay hilos archivados.",
+  "hilRename": "Renombrar",
+  "hilSeconds": "{count} s",
+  "@hilSeconds": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hilMinutes": "{count} min",
+  "@hilMinutes": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hilHoursMinutes": "{hours} h {minutes} min",
+  "@hilHoursMinutes": {
+    "placeholders": {
+      "hours": {
+        "type": "int"
+      },
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "hilStagePlan": "Plan",
+  "hilStageCode": "Programa",
+  "hilStageReview": "Revisa",
+  "hilStageSave": "Guardar",
+  "hilStageDone": "Hecho",
+  "hilStageNow": "Ahora",
+  "hilStageWaiting": "Te espera",
+  "hilStageNext": "Después",
+  "hilStageSkipped": "Se salta",
+  "hilStageYouDecide": "Lo decides tú",
+  "hilYou": "Tú",
+  "hilStepOf": "Paso {step} de {total} · {what}",
+  "@hilStepOf": {
+    "placeholders": {
+      "step": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      },
+      "what": {
+        "type": "String"
+      }
+    }
+  },
+  "hilNowTask": "{agent}: {task}",
+  "@hilNowTask": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      },
+      "task": {
+        "type": "String"
+      }
+    }
+  },
+  "hilNowCommand": "{agent} está ejecutando {command}",
+  "@hilNowCommand": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      },
+      "command": {
+        "type": "String"
+      }
+    }
+  },
+  "hilNowReading": "{agent} está leyendo {path}",
+  "@hilNowReading": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      },
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "hilNowEditing": "{agent} está cambiando {path}",
+  "@hilNowEditing": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      },
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "hilNowTool": "{agent} está usando {tool}",
+  "@hilNowTool": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      },
+      "tool": {
+        "type": "String"
+      }
+    }
+  },
+  "hilNowThinking": "{agent} está pensando",
+  "@hilNowThinking": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "hilNowStarting": "{agent} está arrancando",
+  "@hilNowStarting": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "hilNowWaitingApproval": "{agent} espera tu permiso",
+  "@hilNowWaitingApproval": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "hilNowWaitingOwner": "Te toca: mira los cambios y decide",
+  "hilNowQueued": "Arranca cuando haya sitio",
+  "hilNowIdle": "En pausa",
+  "hilNowProposed": "Empezando…",
+  "hilDirectedBy": "Dirige {bot}",
+  "@hilDirectedBy": {
+    "placeholders": {
+      "bot": {
+        "type": "String"
+      }
+    }
+  },
+  "hilChanges": "Cambios",
+  "hilTerminalTab": "Terminal",
+  "hilFiles": "Archivos",
+  "hilThreadTab": "Hilo",
+  "hilMore": "Más opciones",
+  "hilStopAll": "Parar todo el hilo",
+  "hilStopAllBody": "Se paran los agentes de este hilo. No se deshace nada.",
+  "hilStop": "Parar",
+  "hilUndo": "Deshacer los cambios",
+  "hilUndoTitle": "¿Deshacer este hilo?",
+  "hilUndoBody": "Se borran la copia aparte y su rama {branch}, también lo que hayas guardado en ella. La carpeta original no se toca.",
+  "@hilUndoBody": {
+    "placeholders": {
+      "branch": {
+        "type": "String"
+      }
+    }
+  },
+  "hilUndoAction": "Deshacer",
+  "hilUndone": "Hilo deshecho",
+  "hilTalkTo": "Hablar con {bot}",
+  "@hilTalkTo": {
+    "placeholders": {
+      "bot": {
+        "type": "String"
+      }
+    }
+  },
+  "hilUsage": "Consumo",
+  "hilLive": "en vivo · {time}",
+  "@hilLive": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "hilLiveNoTime": "en vivo",
+  "hilWorked": "Trabajó",
+  "hilFilesCount": "{count, plural, =1{1 archivo} other{{count} archivos}}",
+  "@hilFilesCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hilStepsCount": "{count, plural, =1{1 paso} other{{count} pasos}}",
+  "@hilStepsCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hilArrowTo": "→ {agent}",
+  "@hilArrowTo": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "hilFromThread": "El hilo",
+  "hilAskedBy": "{name} le pidió",
+  "@hilAskedBy": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hilComposerOnly": "Escribe solo a {agent}…",
+  "@hilComposerOnly": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "hilComposerWorking": "Escribe mientras trabaja…",
+  "hilComposerWaiting": "O dile qué hacer en su lugar…",
+  "hilComposerTo": "Escribe a {name}…",
+  "@hilComposerTo": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hilCorrectNow": "Corregir ahora",
+  "hilAfterTurn": "Al terminar",
+  "hilFor": "Para {name}",
+  "@hilFor": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hilRestartNote": "Parará y seguirá con tu mensaje.",
+  "hilAfterOnlyNote": "{agent} solo admite mensajes cuando termina.",
+  "@hilAfterOnlyNote": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "hilSentQueued": "Se enviará cuando termine.",
+  "hilSentRestart": "El agente para y sigue con tu mensaje.",
+  "hilSentNow": "Enviado al agente.",
+  "hilSendFailed": "No se ha podido enviar.",
+  "hilPermRun": "{agent} quiere ejecutar una orden",
+  "@hilPermRun": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "hilPermChange": "{agent} quiere cambiar {what}",
+  "@hilPermChange": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      },
+      "what": {
+        "type": "String"
+      }
+    }
+  },
+  "hilPermChangeFiles": "{agent} quiere cambiar archivos",
+  "@hilPermChangeFiles": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "hilPermUse": "{agent} quiere usar {what}",
+  "@hilPermUse": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      },
+      "what": {
+        "type": "String"
+      }
+    }
+  },
+  "hilPermGeneric": "{agent} te pide permiso",
+  "@hilPermGeneric": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "hilPermNeeded": "Necesita tu permiso",
+  "hilSignInTitle": "Falta iniciar sesión en {agent}",
+  "@hilSignInTitle": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "hilSignInBody": "Ejecuta esta orden en el servidor y vuelve a comprobar.",
+  "hilCheckAgain": "Comprobar",
+  "hilHostKeyBody": "Un equipo de este hilo espera que confirmes su huella.",
+  "hilReview": "Revisar",
+  "hilFailedBody": "El último turno acabó con un error. Escribe para que lo intente de nuevo.",
+  "hilRoleCode": "Programa",
+  "hilRoleReview": "Revisa",
+  "hilRoleOther": "Ayuda",
+  "hilAgentWorking": "Trabajando",
+  "hilAgentWaiting": "En pausa · te espera",
+  "hilAgentStopped": "Parado",
+  "hilAgentNotStarted": "Aún no ha empezado",
+  "hilAddAgent": "Añadir un agente",
+  "hilPermissions": "Permisos",
+  "hilPermAsk": "Preguntar",
+  "hilPermEdits": "Editar solo",
+  "hilPermFull": "Todo",
+  "hilPermAskHelp": "Pide permiso antes de ejecutar órdenes o cambiar archivos.",
+  "hilPermEditsHelp": "Cambia archivos sin preguntar, pero pregunta antes de cada orden.",
+  "hilPermFullHelp": "Trabaja de una; cámbialo a Preguntar si quieres revisar cada paso.",
+  "hilFullTitle": "¿Dar acceso total?",
+  "hilFullBody": "Los agentes ejecutarán órdenes y cambiarán archivos sin preguntarte.",
+  "hilFullConfirm": "Dar acceso total",
+  "hilFullOnly": "{agent} solo funciona con acceso total.",
+  "@hilFullOnly": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "hilPermChangeNote": "Al cambiarlo se paran los agentes; el próximo mensaje los arranca así.",
+  "hilBotConfirm": "Pregunta antes de empezar",
+  "hilBotAuto": "Empezar sin preguntar",
+  "hilBotToolsNewChat": "{bot} puede no ver las herramientas hasta un chat nuevo.",
+  "@hilBotToolsNewChat": {
+    "placeholders": {
+      "bot": {
+        "type": "String"
+      }
+    }
+  },
+  "hilBotNoWake": "{bot} no puede avisarte solo; pide un resumen cuando quieras.",
+  "@hilBotNoWake": {
+    "placeholders": {
+      "bot": {
+        "type": "String"
+      }
+    }
+  },
+  "hilAskSummary": "Pedir resumen",
+  "hilAskSummaryPrompt": "Dame un resumen del hilo «{title}» ({id}).",
+  "@hilAskSummaryPrompt": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "id": {
+        "type": "String"
+      }
+    }
+  },
+  "hilFilesOpen": "Ver los archivos",
+  "hilOtherComputer": "Este hilo está en {host}. La terminal y los archivos de la app llegan solo a este servidor.",
+  "@hilOtherComputer": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "hilNotFound": "Este hilo ya no existe.",
+  "hilErrConfirm": "El servidor pide confirmarlo.",
+  "hilErrNotProposed": "El hilo ya había empezado.",
+  "hilErrNoWorktree": "Este hilo no tiene copia aparte: no se deshace nada en tu carpeta.",
+  "hilErrNotRepo": "La carpeta no es un repositorio git.",
+  "hilErrForbiddenFolder": "El servidor no permite esa carpeta.",
+  "hilErrHostUntrusted": "Ese equipo no es de confianza. En «Dónde se trabaja», vuelve a comprobar su huella y confírmala (si no ves esa opción, quítalo y vuelve a añadirlo).",
+  "hilErrHostUnreachable": "No se llega a ese equipo.",
+  "hilErrFingerprint": "La huella del equipo ha cambiado y no se ha confiado en él. En «Dónde se trabaja», vuelve a comprobar su huella antes de confirmarla.",
+  "hilErrUnsupportedHost": "No se puede hacer en este equipo.",
+  "hilErrForgeMissing": "El servidor no tiene instalada la herramienta de GitHub o GitLab.",
+  "hilErrForgeSignedOut": "Conecta primero GitHub o GitLab en Conexiones.",
+  "hilErrRefused": "El servidor no lo ha hecho: {message}",
+  "@hilErrRefused": {
+    "placeholders": {
+      "message": {
+        "type": "String"
+      }
+    }
+  },
+  "hilAddHost": "Añadir equipo",
+  "hilAgentsSection": "Agentes",
+  "hilApps": "Apps para los agentes",
+  "hilAskChanges": "Pedir cambios",
+  "hilAskChangesHint": "Qué hay que cambiar",
+  "hilApprove": "Aprobar",
+  "hilApproveTitle": "Aprobar #{number}",
+  "@hilApproveTitle": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "hilApproveBody": "Aprobarás «{title}» en {forge} con tu cuenta.",
+  "@hilApproveBody": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "forge": {
+        "type": "String"
+      }
+    }
+  },
+  "hilApproved": "Aprobada.",
+  "hilChangesAsked": "Cambios pedidos.",
+  "hilReviewUnsupported": "Este servidor aún no sabe aprobar ni pedir cambios. Actualiza el plugin Console Agents.",
+  "hilReviewRefused": "{forge} no ha aceptado la revisión: {message}",
+  "@hilReviewRefused": {
+    "placeholders": {
+      "forge": {
+        "type": "String"
+      },
+      "message": {
+        "type": "String"
+      }
+    }
+  },
+  "hilChange": "Cambiar",
+  "hilCheck": "Comprobar",
+  "hilCheckFailed": "Falla",
+  "hilCheckPassed": "Correcta",
+  "hilCheckPending": "En curso",
+  "hilChecks": "Comprobaciones",
+  "hilChecksSummary": "Comprobaciones: {passed} bien, {failed} fallan, {pending} en curso",
+  "@hilChecksSummary": {
+    "placeholders": {
+      "passed": {
+        "type": "int"
+      },
+      "failed": {
+        "type": "int"
+      },
+      "pending": {
+        "type": "int"
+      }
+    }
+  },
+  "hilCliMissing": "{cli} no está instalado en el servidor.",
+  "@hilCliMissing": {
+    "placeholders": {
+      "cli": {
+        "type": "String"
+      }
+    }
+  },
+  "hilCodeCopied": "Código copiado",
+  "hilComment": "Comentar",
+  "hilCommentHint": "Tu comentario",
+  "hilCommentsTab": "Comentarios ({count})",
+  "@hilCommentsTab": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hilConnect": "Conectar",
+  "hilConnectApp": "Conectar {name}",
+  "@hilConnectApp": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hilConnectAppBody": "{name} se conectará con tu cuenta a través de los servidores de Nous.",
+  "@hilConnectAppBody": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hilConnectDone": "{name} conectada.",
+  "@hilConnectDone": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hilConnectNot": "No se ha conectado {name}.",
+  "@hilConnectNot": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hilConnected": "Conectado",
+  "hilConnectedAs": "Conectado como {user}",
+  "@hilConnectedAs": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
+  "hilConnections": "Conexiones",
+  "hilCopyCode": "Copiar código",
+  "hilCreate": "Crear",
+  "hilCreatedBy": "Creado por {name}",
+  "@hilCreatedBy": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hilDiscard": "Descartar",
+  "hilDisconnect": "Desconectar",
+  "hilDisconnectBody": "Se cerrará la sesión de {name} en el servidor.",
+  "@hilDisconnectBody": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hilDoneInBrowser": "Ya lo he hecho",
+  "hilFilterAssigned": "Asignadas",
+  "hilFilterCreated": "Mías",
+  "hilFilterMentioned": "Mencionadas",
+  "hilFilterOpen": "Abiertas",
+  "hilFixBrief": "Arregla las comprobaciones que fallan en la PR #{number}: {checks}.",
+  "@hilFixBrief": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      },
+      "checks": {
+        "type": "String"
+      }
+    }
+  },
+  "hilFixIt": "Que lo arregle",
+  "hilFolderOnHost": "Ruta de la carpeta en {host}",
+  "@hilFolderOnHost": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "hilForgeSource": "GitHub o GitLab",
+  "hilHostAddress": "Dirección",
+  "hilHostAgents": "Agentes listos: {agents}",
+  "@hilHostAgents": {
+    "placeholders": {
+      "agents": {
+        "type": "String"
+      }
+    }
+  },
+  "hilHostConfirm": "Confirmar huella",
+  "hilHostKeyPath": "Ruta de la clave en el servidor (opcional)",
+  "hilHostLabel": "Nombre",
+  "hilHostNoAgents": "No hay agentes listos en este equipo.",
+  "hilHostPort": "Puerto",
+  "hilHostUntrusted": "Huella sin confirmar",
+  "hilHostUser": "Usuario",
+  "hilInCopy": "En copia aparte",
+  "hilInCopyHelp": "Los cambios van a una rama y carpeta propias.",
+  "hilInFolder": "En la propia carpeta",
+  "hilInFolderHelp": "Los cambios se hacen directamente en la carpeta.",
+  "hilIssueBody": "Descripción",
+  "hilIssueTitle": "Título",
+  "hilLink": "Enlace (issue, Sentry o Linear)",
+  "hilLockReasonMerge": "Confirma que eres tú para fusionar",
+  "hilLoginBySsh": "Inicia sesión desde la terminal del servidor con esta orden:",
+  "hilLoginCode": "Escribe este código en {forge}",
+  "@hilLoginCode": {
+    "placeholders": {
+      "forge": {
+        "type": "String"
+      }
+    }
+  },
+  "hilLoginExpired": "El código ha caducado. Pide otro.",
+  "hilLoginFailed": "No se ha podido conectar.",
+  "hilLoginPrivacy": "La app no ve tu contraseña. La conexión se guarda en tu servidor.",
+  "hilMerge": "Fusionar…",
+  "hilMergeBody": "«{title}» se fusionará en {forge} con tu cuenta.",
+  "@hilMergeBody": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "forge": {
+        "type": "String"
+      }
+    }
+  },
+  "hilMergeCommit": "Commit de fusión",
+  "hilMergeConfirm": "Fusionar",
+  "hilMergeRebase": "Rebasar",
+  "hilMergeSquash": "En un solo commit",
+  "hilMergeTitle": "Fusionar #{number}",
+  "@hilMergeTitle": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "hilMerged": "Fusionada.",
+  "hilMessaging": "Mensajería",
+  "hilNewBrief": "Qué hay que hacer",
+  "hilNewBriefHint": "Describe el cambio con el detalle que necesite el agente.",
+  "hilNewIssue": "Nueva issue",
+  "hilNewTitle": "Título (opcional)",
+  "hilNoAgents": "No hay ningún agente listo en este servidor.",
+  "hilNoChanges": "No hay cambios.",
+  "hilGitAllSaved": "Todo guardado",
+  "hilGitAllSavedBody": "Lo guardado en {branch} aún no está en {base}.",
+  "@hilGitAllSavedBody": {
+    "placeholders": {
+      "branch": {
+        "type": "String"
+      },
+      "base": {
+        "type": "String"
+      }
+    }
+  },
+  "hilGitSeeSaved": "Ver lo guardado",
+  "hilGitAllSavedNoBase": "Lo guardado en {branch} aún no está en la rama base.",
+  "@hilGitAllSavedNoBase": {
+    "placeholders": {
+      "branch": {
+        "type": "String"
+      }
+    }
+  },
+  "hilGitSeeUnsaved": "Ver lo no guardado",
+  "hilGitCreateRepo": "Crear repositorio",
+  "hilGitCreateRepoBody": "Crea un repositorio Git vacío en {path}, sin ningún commit.",
+  "@hilGitCreateRepoBody": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "hilGitCreateRepoNoSsh": "Crear un repositorio necesita un perfil SSH: el servidor no tiene /api/git/init.",
+  "hilGitCreateRepoFailed": "No se pudo crear el repositorio.",
+  "hilGitCreateRepoNoSh": "El servidor SSH no tiene sh.",
+  "hilGitCreateRepoNoGit": "Al servidor SSH le falta git.",
+  "hilGitCreateRepoNotSeen": "Se creó, pero el servidor sigue sin ver un repositorio: el perfil SSH llega a otra máquina o a un contenedor.",
+  "hilBranchUnsaved": "{count, plural, =0{Rama {branch}} =1{Rama {branch}, 1 cambio sin guardar} other{Rama {branch}, {count} cambios sin guardar}}",
+  "@hilBranchUnsaved": {
+    "placeholders": {
+      "branch": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hilGitReading": "Leyendo Git…",
+  "hilNoComments": "Sin comentarios.",
+  "hilNoDescription": "Sin descripción.",
+  "hilNoItems": "No hay nada con este filtro.",
+  "hilNoReview": "Sin revisión",
+  "hilNotConnected": "Sin conectar",
+  "hilNotMerged": "No se ha fusionado.",
+  "hilOpenInBrowser": "Abrir en el navegador",
+  "hilOpenSite": "Abrir {forge}",
+  "@hilOpenSite": {
+    "placeholders": {
+      "forge": {
+        "type": "String"
+      }
+    }
+  },
+  "hilOpenThread": "Abrir el hilo",
+  "hilProposal": "Propuesta",
+  "hilPublish": "Publicar",
+  "hilPublishNote": "Se publicará en {forge} con tu cuenta.",
+  "@hilPublishNote": {
+    "placeholders": {
+      "forge": {
+        "type": "String"
+      }
+    }
+  },
+  "hilPublished": "Publicado.",
+  "hilPush": "Subir cambios (push)",
+  "hilPushBody": "Los commits guardados se subirán al repositorio remoto.",
+  "hilPushed": "Cambios subidos.",
+  "hilRemove": "Quitar",
+  "hilRemoveHost": "Quitar equipo",
+  "hilRemoveHostBody": "Se quitará {name} de este servidor. No se borra nada en ese equipo.",
+  "@hilRemoveHostBody": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hilRevertBody": "Se perderán los cambios de {path}.",
+  "@hilRevertBody": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "hilRevertFile": "Descartar este archivo",
+  "hilReviewBrief": "Revisa la PR #{number} y explica los problemas que encuentres. No cambies código.",
+  "@hilReviewBrief": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "hilReviewIt": "Que lo revise",
+  "hilReviewOf": "Revisión de {agent}",
+  "@hilReviewOf": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "hilSaveNote": "Nota al guardar",
+  "hilSaved": "Cambios guardados.",
+  "hilSearchFolders": "Buscar carpetas…",
+  "hilSeeAndSave": "Ver y guardar",
+  "hilSeeChanges": "Ver los cambios",
+  "hilServerNoWork": "Ese servidor no ofrece hilos.",
+  "hilStart": "Empezar",
+  "hilStartWithoutAsking": "Empezar sin preguntar",
+  "hilStartWithoutAskingHelp": "{bot} podrá empezar sus hilos sin pedirte confirmación.",
+  "@hilStartWithoutAskingHelp": {
+    "placeholders": {
+      "bot": {
+        "type": "String"
+      }
+    }
+  },
+  "hilStateClosed": "Cerrada",
+  "hilStateOpen": "Abierta",
+  "hilSummary": "Resumen",
+  "hilTabIssues": "Issues",
+  "hilTabIssuesCount": "Issues ({count})",
+  "@hilTabIssuesCount": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "hilTabPrs": "PR",
+  "hilThisServer": "Mi servidor",
+  "hilUsageBot": "Consumo de {bot}",
+  "@hilUsageBot": {
+    "placeholders": {
+      "bot": {
+        "type": "String"
+      }
+    }
+  },
+  "hilUsageCached": "En caché",
+  "hilUsageCost": "Coste",
+  "hilUsageEmpty": "Este hilo aún no tiene consumo.",
+  "hilUsageInput": "Entrada",
+  "hilUsageNone": "Este agente no publica su consumo.",
+  "hilUsageOutput": "Salida",
+  "hilUsagePercent": "{percent} % usado",
+  "@hilUsagePercent": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "hilUsageResets": "se renueva el {time}",
+  "@hilUsageResets": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "hilUsageSessions": "{count, plural, =1{1 sesión} other{{count} sesiones}}",
+  "@hilUsageSessions": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hilUsageUnpublished": "sin publicar",
+  "hilUseThis": "Usar este",
+  "hilVerdictChanges": "Pide cambios",
+  "hilVerdictOk": "Aprobado",
+  "hilVerdictUnclear": "Sin veredicto claro",
+  "hilWaitingPermission": "Esperando tu permiso…",
+  "hilWhere": "Dónde se trabaja",
+  "hilWorkOnIt": "Trabajar",
+  "hilInCopyAuto": "En copia aparte si la carpeta usa Git.",
+  "agtSourceNone": "Todavía no hay ninguna publicada: escribe la tuya.",
+  "botIntroPreparing": "Preparando a {name}…",
+  "@botIntroPreparing": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hilErrTaskRequired": "Cada programador además del principal necesita su parte del encargo.",
+  "hilErrAboveParent": "No puede tener más permisos que el hilo (o que el agente que lo pidió).",
+  "hilErrOutsideFolder": "Eso queda fuera de la carpeta del hilo (o es un archivo de credenciales).",
+  "hilErrUnsupportedChild": "Este ayudante no lo permite: hazlo con el agente que lo pidió.",
+  "hilErrHelperDepth": "Un ayudante de un ayudante ya no puede pedir más ayudantes.",
+  "hilRoleHelper": "Ayudante",
+  "hilCHelperOf": "Ayudante de {name}",
+  "@hilCHelperOf": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hilCAttachLimits": "Hasta 100 MiB por archivo y 10 por mensaje.",
+  "hilCAttachNotToBot": "Los adjuntos van a los agentes, no al bot: elige un agente en «Para».",
+  "hilCAttachTooLarge": "Ese archivo pasa de 100 MiB: no se puede adjuntar.",
+  "hilCAttachTooMany": "Como mucho 10 adjuntos por mensaje.",
+  "hilCAttachServerFull": "El servidor tiene demasiados adjuntos sin enviar. Envía o quita alguno.",
+  "hilCAttachExpired": "Un adjunto ya no vale (se usó, se quitó o tiene más de un día). Vuelve a subirlo.",
+  "hilCAttachRefused": "El servidor no aceptó ese archivo.",
+  "hilCAttachHostUnreachable": "No se pudo copiar el adjunto al equipo del hilo.",
+  "hilCAttachUnreadable": "No se puede leer ese archivo en el teléfono.",
+  "hilCAttachFailed": "No se pudo subir. Toca para reintentar.",
+  "hilCTests": "{passed} de {total} pruebas",
+  "@hilCTests": {
+    "placeholders": {
+      "passed": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "hilCBriefNotDelivered": "El encargo no llegó al agente principal.",
+  "hilHAskedFor": "{agent}, pedido por {parent}",
+  "@hilHAskedFor": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      },
+      "parent": {
+        "type": "String"
+      }
+    }
+  },
+  "hilHAttachment": "{kind}: {name}, {size}",
+  "@hilHAttachment": {
+    "placeholders": {
+      "kind": {
+        "type": "String"
+      },
+      "name": {
+        "type": "String"
+      },
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "hilHAttachmentFile": "Archivo",
+  "hilHAttachmentImage": "Imagen",
+  "hilHCannotStop": "Este ayudante no se puede parar solo. Para pararlo, para a {parent} (con todo lo que pidió).",
+  "@hilHCannotStop": {
+    "placeholders": {
+      "parent": {
+        "type": "String"
+      }
+    }
+  },
+  "hilHCannotWrite": "Este ayudante no admite mensajes ahora. Escribe a {parent}.",
+  "@hilHCannotWrite": {
+    "placeholders": {
+      "parent": {
+        "type": "String"
+      }
+    }
+  },
+  "hilHDepthLimit": "Es ayudante de un ayudante: ya no puede pedir más ayudantes.",
+  "hilHHelperAlone": "{helper} (ayudante)",
+  "@hilHHelperAlone": {
+    "placeholders": {
+      "helper": {
+        "type": "String"
+      }
+    }
+  },
+  "hilHHelperNamed": "{helper} (ayudante de {parent})",
+  "@hilHHelperNamed": {
+    "placeholders": {
+      "helper": {
+        "type": "String"
+      },
+      "parent": {
+        "type": "String"
+      }
+    }
+  },
+  "hilHHelperOf": "Ayudante de {parent}",
+  "@hilHHelperOf": {
+    "placeholders": {
+      "parent": {
+        "type": "String"
+      }
+    }
+  },
+  "hilHHelpers": "{count, plural, =1{1 ayudante} other{{count} ayudantes}}",
+  "@hilHHelpers": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hilHSubagents": "{count, plural, =1{1 subagente} other{{count} subagentes}}",
+  "@hilHSubagents": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hilHSumWorking": "{count} trabajando",
+  "@hilHSumWorking": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hilHSumWaiting": "{count} esperando",
+  "@hilHSumWaiting": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hilHSumDone": "{count, plural, =1{1 terminado} other{{count} terminados}}",
+  "@hilHSumDone": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hilHSumFailed": "{count, plural, =1{1 falló} other{{count} fallaron}}",
+  "@hilHSumFailed": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hilHSumStopped": "{count, plural, =1{1 parado} other{{count} parados}}",
+  "@hilHSumStopped": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hilHNoGoal": "Ayudante",
+  "hilHNoHelpers": "Este agente no puede pedir otros agentes; sus propios subagentes se ven igual.",
+  "hilHOpen": "Ver lo que hace",
+  "hilHSend": "Enviar",
+  "hilHStateDone": "hecho",
+  "hilHStateFailed": "falló",
+  "hilHStateQueued": "en cola",
+  "hilHStateRunning": "trabajando",
+  "hilHStateStopped": "parado",
+  "hilHStateTimeout": "se le acabó el tiempo",
+  "hilHStateUnknown": "sin confirmar",
+  "hilHStateWaiting": "te necesita",
+  "hilHStopAll": "Parar todos",
+  "hilHStopBranchTitle": "¿Parar a {agent} y sus ayudantes?",
+  "@hilHStopBranchTitle": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "hilHStopBranchBody": "Se paran {agent} y todos los ayudantes que pidió. No se deshace nada.",
+  "@hilHStopBranchBody": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "hilHStopHelperTitle": "¿Parar este ayudante?",
+  "hilHStopHelperBody": "Se para él y los ayudantes que haya pedido. El agente que lo pidió sigue.",
+  "hilHStopParent": "Parar a {parent}",
+  "@hilHStopParent": {
+    "placeholders": {
+      "parent": {
+        "type": "String"
+      }
+    }
+  },
+  "hilHUsageBranch": "Con sus ayudantes: {input} de entrada · {output} de salida",
+  "@hilHUsageBranch": {
+    "placeholders": {
+      "input": {
+        "type": "String"
+      },
+      "output": {
+        "type": "String"
+      }
+    }
+  },
+  "hilHUsageInOut": "{input} de entrada · {output} de salida",
+  "@hilHUsageInOut": {
+    "placeholders": {
+      "input": {
+        "type": "String"
+      },
+      "output": {
+        "type": "String"
+      }
+    }
+  },
+  "hilHUsageNotCounted": "No se suma: puede ir ya dentro del consumo de su agente.",
+  "hilHUsagePartial": "Parcial: algún agente o ayudante no publicó su consumo.",
+  "hilHUsageTotal": "{total} tokens en total",
+  "@hilHUsageTotal": {
+    "placeholders": {
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "hilHUsageTree": "Por agente y ayudante",
+  "hilHWorkingWith": "{count, plural, =1{{agent} y 1 ayudante trabajando} other{{agent} y {count} ayudantes trabajando}}",
+  "@hilHWorkingWith": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hilHWrite": "Escribirle",
+  "hilHWriteHint": "Qué quieres que haga…",
+  "hilHWriteTitle": "Escribir a «{name}»",
+  "@hilHWriteTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hilTAbsolutePath": "Escribe una ruta completa, que empiece por /.",
+  "hilTAgent": "Agente",
+  "hilTAnyNumber": "Los que quieras",
+  "hilTBringRepo": "Traer un repositorio",
+  "hilTBrowseIn": "Buscar en «{title}»",
+  "@hilTBrowseIn": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "hilTChangeAgent": "Cambiar de agente",
+  "hilTCloneAbsolute": "En ese equipo la carpeta tiene que ser una ruta completa.",
+  "hilTCloneAction": "Clonar un repositorio",
+  "hilTCloneActionHelp": "Desde una dirección https a una carpeta nueva.",
+  "hilTCloneBadName": "El nombre de la carpeta solo puede llevar letras, números, «.», «_» o «-», y no empezar por «.» ni «-».",
+  "hilTCloneBadUrl": "Solo una dirección https de un repositorio, sin usuario, contraseña, «?» ni «#».",
+  "hilTCloneCancelNote": "Si cancelas, el clon sigue en el servidor; solo dejas de verlo aquí.",
+  "hilTCloneCredsServer": "Para un repositorio privado se usa la sesión de git o gh del propio servidor; la app no envía ninguna clave.",
+  "hilTCloneCredsSsh": "Se usan el git y las credenciales de ese equipo; no se le manda nada de este servidor.",
+  "hilTCloneExists": "Ya hay un archivo o una carpeta con ese nombre.",
+  "hilTCloneFailed": "No se ha podido clonar.",
+  "hilTCloneFolderWillBe": "Se creará la carpeta «{name}».",
+  "@hilTCloneFolderWillBe": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hilTCloneLimit": "Ya hay dos clones en marcha; espera a que acabe uno.",
+  "hilTCloneName": "Nombre de la carpeta (opcional)",
+  "hilTCloneNoFolder": "Esa carpeta no existe en ese equipo.",
+  "hilTCloneNoGit": "El servidor no tiene git instalado.",
+  "hilTCloneNoHost": "Ese equipo ya no está en el servidor.",
+  "hilTCloneNoName": "Esa dirección no acaba en el nombre de un repositorio; escribe el nombre de la carpeta.",
+  "hilTCloneOn": "Se clona en {where}.",
+  "@hilTCloneOn": {
+    "placeholders": {
+      "where": {
+        "type": "String"
+      }
+    }
+  },
+  "hilTCloneParent": "Dentro de la carpeta",
+  "hilTCloneStart": "Clonar",
+  "hilTCloneTimeout": "El clon ha tardado demasiado y se ha cancelado.",
+  "hilTCloneUrl": "Dirección del repositorio (https)",
+  "hilTCloning": "Clonando…",
+  "hilTCreateAnother": "Crear otro hilo",
+  "hilTCreateAnotherBody": "Se creará un hilo nuevo con lo mismo. El que falló se queda donde está para que lo leas o lo archives.",
+  "hilTCreatedFailed": "Se creó «{title}», pero no ha podido empezar. Ábrelo para ver por qué, reinténtalo o crea otro.",
+  "@hilTCreatedFailed": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "hilTFolderExisting": "Elegir una carpeta del servidor",
+  "hilTFolderOrClone": "Una carpeta que ya existe, o clona un repositorio",
+  "hilTFolderTitle": "Carpeta del hilo",
+  "hilTFolderTypeOrPick": "Escribir o elegir una carpeta del equipo",
+  "hilTHelperOf": "Ayudante de {agent}",
+  "@hilTHelperOf": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "hilTHostAgain": "Vuelve a confirmar su huella",
+  "hilTMakeRole": "Pasar a «{role}»",
+  "@hilTMakeRole": {
+    "placeholders": {
+      "role": {
+        "type": "String"
+      }
+    }
+  },
+  "hilTNeedCoder": "Hace falta al menos un agente que programe.",
+  "hilTNoFolders": "No hay carpetas aquí.",
+  "hilTNousNotForAgents": "Las apps de Nous no llegan a los agentes; sus servidores MCP sí.",
+  "hilTOnlyFullOnSsh": "En un equipo SSH, {agent} solo trabaja con «Todo».",
+  "@hilTOnlyFullOnSsh": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "hilTTask": "Su parte del encargo",
+  "hilTTaskFor": "Parte de {agent}",
+  "@hilTTaskFor": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "hilTTaskHelp": "Recibe el encargo completo y, además, esto que le toca a él.",
+  "hilPTermViaSsh": "Por el SSH de la app a este servidor",
+  "hilPTermViaServer": "En {host}, a través de este servidor",
+  "@hilPTermViaServer": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "hilPTermViaUrl": "Por la dirección del panel, sin SSH",
+  "hilPTermConnecting": "Abriendo el terminal…",
+  "hilPTermExited": "La sesión del terminal terminó.",
+  "hilPTermGone": "El terminal terminó: el hilo se deshizo o el equipo cambió.",
+  "hilPTermDenied": "El servidor rechazó este terminal.",
+  "hilPTermOff": "Los terminales están apagados en este Hermes.",
+  "hilPTermCapacity": "Hay 16 terminales abiertos en el servidor; cierra uno.",
+  "hilPTermStartFailed": "No se pudo arrancar el shell.",
+  "hilPTermTooMany": "Demasiadas conexiones desde este aparato; espera un momento.",
+  "hilPTermRefused": "No se pudo abrir el terminal.",
+  "hilPTermLost": "Se perdió la conexión con el terminal.",
+  "hilPTermNoFolder": "La carpeta del hilo ya no existe en el servidor.",
+  "hilPTermNoPty": "Este servidor no puede abrir terminales.",
+  "hilPTermClosed": "Terminal cerrado.",
+  "hilPTermOpenAnother": "Abrir otro",
+  "hilPTermClose": "Cerrar el terminal",
+  "hilPTermFullScreen": "A pantalla completa",
+  "hilPTermKeys": "Teclas",
+  "hilPTermNone": "Para abrir aquí un terminal, configura el SSH de la app a este servidor: este Hermes no ofrece terminal por su dirección.",
+  "hilPTermNoneSsh": "Para el terminal de ese equipo hace falta el SSH de la app a este servidor, o que este Hermes ofrezca terminal por su dirección.",
+  "hilPTermSetUpSsh": "Configurar SSH",
+  "hilPTermServerLink": "Esa dirección es del servidor: configura el SSH de la app para abrirla desde aquí.",
+  "hilPTermTrimmed": "[Lo más antiguo de la salida ya no se conserva]",
+  "hilPFileBinary": "{name} es un archivo binario ({size} bytes): aquí no se puede ver.",
+  "@hilPFileBinary": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "size": {
+        "type": "int"
+      }
+    }
+  },
+  "hilPFileTruncated": "Vista parcial: el archivo es más largo.",
+  "hilPFileNoPreview": "Código fuente: en otro equipo no hay vista previa en vivo.",
+  "hilPFilesOn": "Archivos en {host} (solo lectura)",
+  "@hilPFilesOn": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "hilPPushNewBranch": "Es una rama nueva: se creará en el repositorio remoto con lo guardado (git push -u).",
+  "hilPNoRemote": "Sin remoto: no hay a dónde subir.",
+  "hilPPushNew": "Subir rama nueva ({count})",
+  "@hilPPushNew": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hilPPushCount": "Subir ({count})",
+  "@hilPPushCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hilPEditNote": "Editar la nota",
+  "hilPNoteDone": "Listo",
+  "hilPPrFilesTab": "Archivos",
+  "hilPPrFilesOther": "Console solo puede mostrar los archivos de la PR de este hilo; los de esta, en el navegador.",
+  "hilSNoticeGuarantee": "«Te necesita» de los Hilos: con la app abierta, el aviso llega enseguida desde cualquier servidor guardado. Con la app cerrada, solo si «Escuchar en segundo plano» está activado: entonces pregunta cada 1–3 minutos a los servidores donde ha visto Hilos, también tras reiniciar el móvil. No hay notificaciones push: si fuerzas la detención de la app, o Android o el ahorro de batería del fabricante paran el servicio, no llegará nada hasta que la abras; con el móvil en reposo, Android puede retrasarlo. La primera vez que lee un servidor, lo que ya esperaba solo se ve en la app.",
+  "i18n131AiR2EditWebhook": "Editar",
+  "i18n131AiR2EditFormTitle": "Editar webhook",
+  "i18n131AiR2SaveChanges": "Guardar cambios",
+  "i18n131AiR2EditRecreateTitle": "¿Crearlo de nuevo con otro secreto?",
+  "i18n131AiR2EditRecreateBody": "Este servidor no puede editar un webhook sin cambiar su secreto. Se creará de nuevo con los cambios y un secreto nuevo, que verás una sola vez: quien lo envía tendrá que usarlo para firmar o sus avisos se rechazarán.",
+  "i18n131AiR2EditRecreateAction": "Crear de nuevo",
+  "i18n131AiR2EditNothing": "No has cambiado nada.",
+  "i18n131AiR2WebhookUpdated": "Webhook guardado. Su secreto no ha cambiado.",
+  "i18n131AiR2EditConflict": "El webhook cambió mientras lo editabas. Mira cómo está ahora y vuelve a intentarlo.",
+  "i18n131AiR2EditGone": "Ese webhook ya no existe.",
+  "i18n131AiR2EditFailed": "No se pudo guardar el webhook.",
+  "i18n131AiR2EditRefused": "El servidor no lo ha aceptado: {reason}",
+  "@i18n131AiR2EditRefused": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "i18n131AiR2EditKeepsSecret": "El nombre y el secreto no cambian: quien lo envía sigue igual.",
+  "i18n131AiR2EditNewSecret": "Al guardar se crea de nuevo con un secreto nuevo. El nombre no cambia.",
+  "hilAPanelSession": "Sesión del panel",
+  "hilAPanelSessionHelp": "La que ya usa el panel de Hermes en ese ordenador.",
+  "hilAAccountRow": "cuenta {id}",
+  "@hilAAccountRow": {
+    "placeholders": {
+      "id": {
+        "type": "String"
+      }
+    }
+  },
+  "hilAPickTitle": "Cuenta de {agent}",
+  "@hilAPickTitle": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "hilAHelp": "Las cuentas que añadiste en Console Code en el ordenador del panel. Aquí salen por su nombre: el móvil no puede ver a qué correo pertenece cada una.",
+  "hilAChoose": "Cuenta con la que trabaja",
+  "hilAByAccount": "Por cuenta",
+  "hilAAccountRefused": "Esa cuenta no se puede usar aquí. Solo vale para agentes con cuentas, en hilos que trabajan en este servidor (no en un equipo SSH), y no al continuar una conversación de fuera ni en un hilo creado por un bot.",
+  "hilAAccountGone": "Esa cuenta ya no está en el ordenador del panel. Elige otra o la sesión del panel.",
+  "hilGFilterClosed": "Cerradas",
+  "hilGTestsFailing": "{passed} de {total} pruebas · {failed, plural, =1{1 falla} other{{failed} fallan}}",
+  "@hilGTestsFailing": {
+    "placeholders": {
+      "passed": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      },
+      "failed": {
+        "type": "int"
+      }
+    }
+  },
+  "hilGPrFileAdded": "Añadido",
+  "hilGPrFileDeleted": "Borrado",
+  "hilGPrFileRenamed": "Renombrado desde {old}",
+  "@hilGPrFileRenamed": {
+    "placeholders": {
+      "old": {
+        "type": "String"
+      }
+    }
+  },
+  "hilGPrFileRenamedPlain": "Renombrado",
+  "hilGPrFileChanged": "Cambiado",
+  "hilGPrFileNoDiff": "sin vista de cambios: es demasiado grande",
+  "hilGPrFilesTruncated": "Solo se muestran los primeros {count} archivos.",
+  "@hilGPrFilesTruncated": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hilTCloneCannotMake": "No se pudo crear la carpeta nueva ahí. Elige otra carpeta o comprueba sus permisos.",
+  "hilNoteBrief": "Encargo",
+  "hilNoteBriefFrom": "Encargo de {bot}",
+  "@hilNoteBriefFrom": {
+    "placeholders": {
+      "bot": {
+        "type": "String"
+      }
+    }
+  },
+  "hilNoteTask": "Parte de este agente: {task}",
+  "@hilNoteTask": {
+    "placeholders": {
+      "task": {
+        "type": "String"
+      }
+    }
+  },
+  "hilNoteReviewAsk": "Se pidió a {agent} que revise el trabajo",
+  "@hilNoteReviewAsk": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "hilNoteReviewChanges": "{name} pide cambios",
+  "@hilNoteReviewChanges": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hilNoteHelperResults": "{count, plural, =1{Resultado de 1 ayudante} other{Resultados de {count} ayudantes}}",
+  "@hilNoteHelperResults": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hilNoteHelperResult": "Resultado de {name}",
+  "@hilNoteHelperResult": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hilPermHelper": "¿Dejar que {by} arranque {agent} como ayudante?",
+  "@hilPermHelper": {
+    "placeholders": {
+      "by": {
+        "type": "String"
+      },
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "agtTheAgent": "El agente",
+  "agtErrNewConversation": "{agent} no pudo seguir la conversación anterior; empieza una nueva.",
+  "@agtErrNewConversation": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "agtErrAgentError": "{agent} contestó con un error.",
+  "@agtErrAgentError": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "agtErrAgentErrorCode": "{agent} contestó con un error ({code}).",
+  "@agtErrAgentErrorCode": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      },
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "agtErrStartFailed": "{agent} no pudo arrancar.",
+  "@agtErrStartFailed": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "agtErrNotNamed": "{agent} no dio un id de conversación.",
+  "@agtErrNotNamed": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "agtErrModelFailed": "{agent} no pudo cambiar de modelo.",
+  "@agtErrModelFailed": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "agtErrNotDelivered": "No se pudo entregar el mensaje a {agent}.",
+  "@agtErrNotDelivered": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "hilWakeTitled": "Hilo «{title}»: {state}",
+  "@hilWakeTitled": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "state": {
+        "type": "String"
+      }
+    }
+  },
+  "hilWakeAny": "Un hilo: {state}",
+  "@hilWakeAny": {
+    "placeholders": {
+      "state": {
+        "type": "String"
+      }
+    }
+  },
+  "hilWakeRound": "ronda {round}",
+  "@hilWakeRound": {
+    "placeholders": {
+      "round": {
+        "type": "String"
+      }
+    }
+  },
+  "agtErrAccountMissing": "La cuenta {account} de {agent} ya no está en este servidor.",
+  "@agtErrAccountMissing": {
+    "placeholders": {
+      "account": {
+        "type": "String"
+      },
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "agtErrRulesUnconfirmed": "{agent} no arrancó: no se pudo confirmar que respete tus reglas de permisos.",
+  "@agtErrRulesUnconfirmed": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "hilPermHelperContext": "Contexto",
+  "hilPermTruncated": "La orden es más larga de lo que se ve ({count} caracteres) y se ejecutaría entera.",
+  "@hilPermTruncated": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hilPermMaybeCut": "Puede que la orden esté cortada: este servidor no envía la orden entera.",
+  "hilPermSeeAllFirst": "Abre la orden entera con «Ver todo» para poder permitirla.",
+  "hilPermAllowAnyway": "Permitir de todos modos",
+  "hilProposalNoWorktree": "Espera tu confirmación: no tiene una copia aparte propia.",
+  "hilPlanBriefLoading": "Leyendo el encargo entero…",
+  "hilPlanBriefFailed": "No se pudo leer el encargo entero: «Empezar» espera a verlo.",
+  "hilPlanBrief": "Encargo que recibe cada agente",
+  "hilPartOf": "Parte de {agent}: {task}",
+  "@hilPartOf": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      },
+      "task": {
+        "type": "String"
+      }
+    }
+  },
+  "hilArchiveTitle": "¿Archivar este hilo?",
+  "hilArchiveBody": "Se borran del servidor los adjuntos que le enviaste. El hilo se puede seguir leyendo en «Hilos archivados».",
+  "hilUndoBodyKept": "La rama {branch} ya existía: se borra la copia aparte (con sus cambios sin guardar) y la rama se queda, con sus commits.",
+  "@hilUndoBodyKept": {
+    "placeholders": {
+      "branch": {
+        "type": "String"
+      }
+    }
+  },
+  "hilUndoneKept": "Tu rama {branch} se ha quedado, con sus commits.",
+  "@hilUndoneKept": {
+    "placeholders": {
+      "branch": {
+        "type": "String"
+      }
+    }
+  },
+  "hilUndoBodyBranchStays": "Se borra la copia aparte con sus cambios sin guardar; la rama {branch} se queda, con lo que hayas guardado. La carpeta original no se toca.",
+  "@hilUndoBodyBranchStays": {
+    "placeholders": {
+      "branch": {
+        "type": "String"
+      }
+    }
+  },
+  "hilSavedOnBranch": "Guardado en la rama {branch}, en la copia aparte. Tu carpeta {folder} no ha cambiado.",
+  "@hilSavedOnBranch": {
+    "placeholders": {
+      "branch": {
+        "type": "String"
+      },
+      "folder": {
+        "type": "String"
+      }
+    }
+  },
+  "hilForgeNoRemote": "Esta carpeta no está conectada a GitHub ni GitLab.",
+  "hilPermChangeOne": "{agent} quiere cambiar un archivo",
+  "@hilPermChangeOne": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "hilPermNoFiles": "El agente no dijo qué archivos cambia: no se puede enseñar el cambio.",
+  "hilPermDiffIncomplete": "No se puede enseñar todo el cambio antes de permitirlo.",
+  "hilPermSeeChange": "Ver cambio",
+  "hilPermSeeAllFiles": "Ver los {count} archivos",
+  "@hilPermSeeAllFiles": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hilPermFilesMore": "Y {count} más que no se enseñan.",
+  "@hilPermFilesMore": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hilPermFileOutside": "Fuera de la carpeta del hilo.",
+  "hilPermFileRealPath": "Es un enlace: en realidad cambia {path}",
+  "@hilPermFileRealPath": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "hilPermFileMove": "Se mueve a {path}",
+  "@hilPermFileMove": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "hilPermFileMoveOutside": "Se mueve fuera de la carpeta del hilo: {path}",
+  "@hilPermFileMoveOutside": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "hilPermPathTruncated": "La ruta es más larga de lo que se ve.",
+  "hilPermOmittedCredential": "Archivo de credenciales: su contenido no se enseña.",
+  "hilPermOmittedBinary": "Archivo binario: no hay texto que enseñar.",
+  "hilPermOmittedTooLarge": "Demasiado grande para enseñarlo aquí.",
+  "hilPermOmittedUnavailable": "El agente no dijo qué cambia.",
+  "hilPermMasked": "Se han ocultado posibles secretos (••••).",
+  "hilPermDiffTruncated": "El cambio se ve cortado.",
+  "hilPermFragment": "Los números de línea cuentan dentro del trozo, no del archivo.",
+  "hilPermReplaceAll": "Cambia todas las apariciones.",
+  "hilPermKindAdd": "Archivo nuevo",
+  "hilPermKindUpdate": "Se modifica",
+  "hilPermKindDelete": "Se borra",
+  "hilPermKindRename": "Se mueve",
+  "hilPermKindWrite": "Se escribe entero",
+  "hilPermGrantRoot": "{agent} pide permiso para escribir en esta carpeta durante toda la sesión; solo puedes denegarlo (para permitirlo: acceso total y que lo reintente).",
+  "@hilPermGrantRoot": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "hilHostRescan": "Volver a comprobar la huella",
+  "hilHostRescanSame": "La huella es la misma: no ha cambiado nada.",
+  "hilHostPreviousFingerprint": "Huella anterior",
+  "hilPWorking": "Trabajando",
+  "hilPWaiting": "En espera",
+  "hilPAgents": "Agentes",
+  "hilPActive": "{active} de {total} agentes trabajando",
+  "@hilPActive": {
+    "placeholders": {
+      "active": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "hilPAsks": "{agent} pide permiso",
+  "@hilPAsks": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "hilPOneOf": "{index} de {total}",
+  "@hilPOneOf": {
+    "placeholders": {
+      "index": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "hilPSee": "ver",
+  "hilPProposes": "{bot} propone un hilo",
+  "@hilPProposes": {
+    "placeholders": {
+      "bot": {
+        "type": "String"
+      }
+    }
+  },
+  "hilPNow": "Ahora: {what}",
+  "@hilPNow": {
+    "placeholders": {
+      "what": {
+        "type": "String"
+      }
+    }
+  },
+  "hilPRunning": "Ejecutando {command}",
+  "@hilPRunning": {
+    "placeholders": {
+      "command": {
+        "type": "String"
+      }
+    }
+  },
+  "hilPReading": "Leyendo {target}",
+  "@hilPReading": {
+    "placeholders": {
+      "target": {
+        "type": "String"
+      }
+    }
+  },
+  "hilPEditing": "Editando {target}",
+  "@hilPEditing": {
+    "placeholders": {
+      "target": {
+        "type": "String"
+      }
+    }
+  },
+  "hilPUsing": "Usando {tool}",
+  "@hilPUsing": {
+    "placeholders": {
+      "tool": {
+        "type": "String"
+      }
+    }
+  },
+  "hilPThinking": "Pensando",
+  "hilPNotStarted": "Todavía no ha empezado",
+  "hilPReadAndStart": "Leer y empezar",
+  "hilPPickFolderFirst": "Elige una carpeta para empezar.",
+  "hilPAskBeforeStart": "Preguntar antes de empezar un hilo",
+  "hilPAskBeforeStartHelp": "Si está apagado, un hilo que abra este perfil empieza a trabajar enseguida.",
+  "hilPStarted": "Hilo en marcha.",
+  "hilPDontAskAgain": "No volver a preguntar",
+  "connEmptyTitle": "Todavía no hay conectores. Conecta GitHub o GitLab en el servidor, o inicia sesión en Nous para sus apps.",
+  "connLoading": "Leyendo las apps y las cuentas del servidor",
+  "connTitle": "Conectores",
+  "connSearchApps": "Buscar entre {count} apps",
+  "@connSearchApps": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "connResidencyLocal": "En este dispositivo",
+  "connSegAll": "Todos",
+  "connSegConnected": "Conectados",
+  "connSegAvailable": "Disponibles",
+  "connSegOff": "Desactivados",
+  "connGroupConnectedNote": "Primero las conexiones con fallos.",
+  "connGroupOffNote": "Los inicios de sesión se conservan.",
+  "connKindManaged": "Administrado",
+  "connKindCatalog": "MCP · Catálogo",
+  "connKindCustom": "MCP · Personalizado",
+  "connKindPlugin": "MCP · Plugin {plugin}",
+  "@connKindPlugin": {
+    "placeholders": {
+      "plugin": {
+        "type": "String"
+      }
+    }
+  },
+  "connKindForge": "CLI del servidor",
+  "connInCatalog": "En el catálogo de Hermes",
+  "connHostedTwin": "Versión administrada disponible",
+  "connAlsoLocal": "También se ejecuta en este dispositivo",
+  "connOpen": "Abrir {name}",
+  "@connOpen": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "connTurnServerOn": "Activar {name}",
+  "@connTurnServerOn": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "connTurnServerOff": "Desactivar {name}",
+  "@connTurnServerOff": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "connStateAccessExpired": "Acceso caducado",
+  "connStateAvailable": "Disponible",
+  "connStateConnected": "Conectado",
+  "connStateConnecting": "Conectando",
+  "connStateConnectionUnknown": "Estado desconocido",
+  "connStateCouldNotConnect": "No se pudo conectar",
+  "connStateOffByYourOrganisation": "Desactivado por tu organización",
+  "connStateOffForYou": "Desactivado para ti",
+  "connStateServerConnecting": "Conectando…",
+  "connStateServerError": "Error",
+  "connStateServerNeedsAuth": "Requiere autenticación",
+  "connStateServerOff": "Desactivado",
+  "connStateServerOn": "Activado",
+  "connStateServerOnUnused": "Activado, sin usar",
+  "connFactTools": "{count, plural, =1{{count} herramienta} other{{count} herramientas}}",
+  "@connFactTools": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "connFactToolsOff": "{count, plural, =1{{count} herramienta desactivada} other{{count} herramientas desactivadas}}",
+  "@connFactToolsOff": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "connFactToolsOn": "{count, plural, =1{{count} herramienta activada} other{{count} herramientas activadas}}",
+  "@connFactToolsOn": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "connFactToolsSomeOn": "{total} herramientas, {on, plural, =1{{on} activada} other{{on} activadas}}",
+  "@connFactToolsSomeOn": {
+    "placeholders": {
+      "total": {
+        "type": "int"
+      },
+      "on": {
+        "type": "int"
+      }
+    }
+  },
+  "connVerbAuthenticate": "Autenticar",
+  "connVerbConnect": "Conectar",
+  "connVerbInstall": "Instalar",
+  "connVerbOpenLogs": "Abrir registros",
+  "connVerbReconnect": "Volver a conectar",
+  "connVerbStopWaiting": "Dejar de esperar",
+  "connVerbTryAgain": "Reintentar",
+  "connVerbTurnBackOn": "Volver a activar",
+  "connReasonFinishSignIn": "Termina de iniciar sesión en tu navegador.",
+  "connReasonReconnect": "Vuelve a conectar para que esta app siga funcionando.",
+  "connReasonServerError": "El servidor rechazó la conexión.",
+  "connReasonServerNeedsAuth": "Inicia sesión para que este servidor pueda responder.",
+  "connNoMatchTitle": "No hay apps que coincidan",
+  "connNoMatchBody": "Prueba con otra búsqueda o mira todas las apps.",
+  "connClearSearch": "Borrar la búsqueda",
+  "connHostedFailedTitle": "No se pudo acceder a las apps alojadas.",
+  "connHostedFailedBody": "Los servidores de este equipo no se ven afectados y siguen funcionando. No se desactivó nada.",
+  "connShowAllMatches": "Mostrar todas las coincidencias",
+  "connSignInLine": "Inicia sesión en Nous para usar las apps administradas.",
+  "connSignIn": "Iniciar sesión",
+  "connManagedUnavailable": "Las apps administradas aún no están disponibles para esta cuenta.",
+  "connConfiguringProfile": "Configurando:",
+  "connReposUpdatePlugin": "Actualiza el complemento para ver tus repositorios",
+  "connRepos": "Repositorios",
+  "connReposEmpty": "No hay repositorios",
+  "connRepoPrivate": "Privado",
+  "connMatchesElsewhere": "{count, plural, =1{{count} coincidencia más en otros grupos.} other{{count} coincidencias más en otros grupos.}}",
+  "@connMatchesElsewhere": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "connSegmentNoMatch": "No hay coincidencias en {segment}, así que se muestran todas.",
+  "@connSegmentNoMatch": {
+    "placeholders": {
+      "segment": {
+        "type": "String"
+      }
+    }
+  },
+  "connConnectedAs": "Conectado · {user}",
+  "@connConnectedAs": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
+  "connReposSearch": "Buscar entre {count} repositorios",
+  "@connReposSearch": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hilPChatWorking": "{count, plural, =1{1 trabajando} other{{count} trabajando}}",
+  "@hilPChatWorking": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "wctApproval": "pide aprobación",
+  "wctNeedsYou": "te necesita",
+  "wctFailed": "falló",
+  "wctUnsaved": "sin guardar",
+  "wctStopped": "{count, plural, =1{1 parado} other{{count} parados}}",
+  "@wctStopped": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "wctDone": "{count, plural, =1{ terminado} other{ terminados}}",
+  "@wctDone": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "connSettingsSub": "GitHub, GitLab y las apps de Nous",
+  "hilPReasonAsks": "Espera tu confirmación: pediste que este perfil pregunte antes.",
+  "hilPReasonMaterialized": "Espera tu confirmación: viene de un chat anterior.",
+  "hilPReasonReplayed": "Espera tu confirmación: ya se rechazó una vez.",
+  "hilPThreadPermissions": "Permisos de los hilos",
+  "hilStepRunning": "{agent} está ejecutando una orden",
+  "@hilStepRunning": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "hilStepReadingFile": "{agent} está leyendo {file}",
+  "@hilStepReadingFile": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      },
+      "file": {
+        "type": "String"
+      }
+    }
+  },
+  "hilStepReadingFiles": "{agent} está leyendo archivos",
+  "@hilStepReadingFiles": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "hilStepSearching": "{agent} está buscando en el código",
+  "@hilStepSearching": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "hilStepEditingFile": "{agent} está editando {file}",
+  "@hilStepEditingFile": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      },
+      "file": {
+        "type": "String"
+      }
+    }
+  },
+  "hilStepEditingFiles": "{agent} está editando archivos",
+  "@hilStepEditingFiles": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "hilStepWeb": "{agent} está consultando la web",
+  "@hilStepWeb": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "hilStepDelegating": "{agent} está encargando trabajo a un ayudante",
+  "@hilStepDelegating": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "hilStepPlanning": "{agent} está planificando",
+  "@hilStepPlanning": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "hilStepCoding": "{agent} está programando",
+  "@hilStepCoding": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "hilStepReviewing": "{agent} está revisando",
+  "@hilStepReviewing": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "hilStepWorking": "{agent} está trabajando",
+  "@hilStepWorking": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "hilAgtWorkingFor": "Trabajando {time}",
+  "@hilAgtWorkingFor": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "hilSubChecking": "Comprobando…",
+  "hilSubComputers": "Equipos",
+  "hilSubFolder": "Carpeta",
+  "hilSubPick": "Elegir",
+  "hilSubCloneOn": "Se clona en",
+  "hilSubCloneRepo": "Repositorio",
+  "hilSubConnectorStatus": "Estado",
+  "hilSubConnectorTools": "Herramientas",
+  "hilSubConnectorToolsOther": "Otras",
+  "hilSubConnectorRulesFixed": "Este servidor no deja cambiar estas reglas; aquí solo se pueden ver.",
+  "hilPaneWindow5h": "Ventana de 5 h",
+  "hilPaneWindowHours": "Ventana de {count} h",
+  "@hilPaneWindowHours": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hilPaneWindowDays": "Ventana de {count} días",
+  "@hilPaneWindowDays": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hilPaneWindowDay": "Día",
+  "hilPaneWindowWeek": "Semana",
+  "hilPaneWindowWeekOf": "Semana ({model})",
+  "@hilPaneWindowWeekOf": {
+    "placeholders": {
+      "model": {
+        "type": "String"
+      }
+    }
+  },
+  "hilPaneWindowMonth": "Mes",
+  "hilPaneWindowExtra": "Uso extra",
+  "hilPanePercent": "{percent} %",
+  "@hilPanePercent": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "hilPaneResetsIn": "se reinicia en {time}",
+  "@hilPaneResetsIn": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "hilPaneResetsOn": "se reinicia el {time}",
+  "@hilPaneResetsOn": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "hilPaneResetSince": "se reinició el {time}",
+  "@hilPaneResetSince": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "hilPaneNoData": "sin datos",
+  "hilPaneNearLimit": "Cerca del límite",
+  "hilAgtWaitingAgents": "Esperando a los agentes",
+  "hilAgtRemove": "Quitar",
+  "hilAgtRemoveAll": "Quitar todos",
+  "hilAgtReady": "Listo",
+  "hilAgtNoSteps": "Aún no hay pasos que enseñar",
+  "hilAgtToolSearch": "Buscar",
+  "hilAgtToolRead": "Leer",
+  "hilAgtToolEdit": "Editar",
+  "hilAgtToolTerminal": "Terminal",
+  "hilAgtToolWeb": "Web",
+  "hilAgtToolDelegate": "Encargar",
+  "hilAgtActive": "{count, plural, =1{1 activo} other{{count} activos}}",
+  "@hilAgtActive": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hilAgtEnded": "Terminados · {count}",
+  "@hilAgtEnded": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hilCmpSteerHint": "Guiar a {name}…",
+  "@hilCmpSteerHint": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hilCmpWriteHint": "Escribe a {name}…",
+  "@hilCmpWriteHint": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hilCmpQueueHint": "Poner en cola para {name}…",
+  "@hilCmpQueueHint": {
+    "description": "Thread composer hint while the agent works and send queues: names the recipient.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hilCmpQueued": "En cola",
+  "hilCmpSteer": "Steer",
+  "hilCmpQueue": "Cola",
+  "hilCmpSteerNow": "Enviarlo ya como steer",
+  "hilCmpUnqueue": "Quitar de la cola",
+  "hilCmpRecipient": "Destinatario: {name}",
+  "@hilCmpRecipient": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hilCmpNoSteer": "{name} no admite steer: va en cola.",
+  "@hilCmpNoSteer": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hilCmpWorkingNow": "Trabajando ahora",
+  "hilCmpLeadsThread": "Dirige el hilo",
+  "hilCmpSection": "Chat y hilos",
+  "hilCmpBusyTitle": "Al escribir mientras el agente trabaja",
+  "hilCmpBusyBody": "Steer: el agente lee tu mensaje ya, en su siguiente paso. Cola: espera a que termine su turno y puedes enviarlo como steer cuando quieras.",
+  "conDetTitle": "Conector",
+  "conDetConnected": "Conectado",
+  "conDetNotConnected": "Sin conectar",
+  "conDetFacetRead": "Leer",
+  "conDetFacetWrite": "Escribir",
+  "conDetFacetDanger": "Peligroso",
+  "conDetMcpAddress": "Dirección",
+  "conDetMcpType": "Tipo",
+  "conDetMcpHeader": "Cabecera",
+  "conDetMcpViewLog": "Ver registro",
+  "conDetMcpRemove": "Quitar servidor",
+  "conDetLogsTitle": "Registro",
+  "conDetLogsAll": "Todo",
+  "conDetLogsErrors": "Errores",
+  "conDetLogsNoErrors": "Ninguna de estas líneas está marcada como error.",
+  "conDetLogsNoTime": "Este registro no trae la hora de cada línea.",
+  "hilNewWhatToDo": "¿Qué hay que hacer?",
+  "hilNewWho": "Quién trabaja",
+  "hilNewWhere": "Dónde",
+  "hilNewAgentChip": "Agente",
+  "hilNewCreate": "Crear hilo",
+  "hilNewAddLink": "Añadir enlace (issue, Sentry, Linear)",
+  "hilNewPickFolder": "Elegir carpeta",
+  "hilNewFolderValue": "carpeta",
+  "hilNewHostUnconfirmed": "sin confirmar",
+  "hilNewHostNoAgents": "Sin agentes listos",
+  "hilNewConfirm": "Confirmar",
+  "hilNewHostsHint": "Toca un equipo para ver qué puedes hacer con él; mantenlo pulsado para quitarlo.",
+  "hilNewTrustTitle": "Confirmar «{name}»",
+  "@hilNewTrustTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hilNewTrustBody": "Comprueba que es la misma que ves en ese equipo. Hasta que la confirmes no se ejecuta nada en él.",
+  "hilNewTrustChanged": "La huella ha cambiado desde la última vez. Confírmala solo si sabes por qué.",
+  "hilNewTrustSame": "Es la misma",
+  "hilNewHostAddressHint": "Dirección (taller.example)",
+  "hilNewKeyTitle": "Clave para entrar",
+  "hilNewKeyServer": "La del servidor",
+  "hilNewKeyServerHelp": "La que ya usa tu servidor",
+  "hilNewKeyPath": "Ruta en el servidor",
+  "hilNewKeyPathHelp": "Una clave que ya está allí",
+  "hilNewKeyPathField": "Clave SSH (ruta)",
+  "hilNewKeyImport": "Importar una clave",
+  "hilNewKeyImportHelp": "Pegarla o elegir un archivo, con su contraseña si la tiene",
+  "hilNewNeedsServer": "Necesita servidor",
+  "hilNewKeyLockNote": "Al importar una clave, se guardaría cifrada y no se volvería a mostrar.",
+  "hilNewCheckAndAdd": "Comprobar y añadir",
+  "hilNewCloneOn": "Clonar en",
+  "hilNewCloneInside": "Dentro de",
+  "conV2GroupAttention": "Necesitan atención",
+  "conV2ChipLocal": "En este equipo",
+  "conV2StateExpired": "Caducado",
+  "conV2VerbReconnect": "Reconectar",
+  "conV2VerbTurnOn": "Activar",
+  "conV2OnServer": "{user} · servidor",
+  "@conV2OnServer": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
+  "conV2TabIssues": "Issues {count}",
+  "@conV2TabIssues": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "conV2TabPrs": "PR {count}",
+  "@conV2TabPrs": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "conV2You": "tú",
+  "hilPilActive": "{active} de {total} agentes activos",
+  "@hilPilActive": {
+    "placeholders": {
+      "active": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "hilPilEnded": "{count, plural, =1{1 terminado} other{{count} terminados}}",
+  "@hilPilEnded": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hilPilNotStartedReadOnly": "Sin empezar: en solo lectura no se pone en marcha.",
+  "hilTabUsage": "Uso",
+  "hilTabCopy": "copia aparte",
+  "hilTabLimits": "Límites",
+  "hilTabTokens": "Tokens",
+  "hilTabWindow5h": "5 horas",
+  "hilTabLeftOf": "{percent} % te queda",
+  "@hilTabLeftOf": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "hilTabResetIn": "en {time}",
+  "@hilTabResetIn": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "hilTabResetOn": "el {day} {time}",
+  "@hilTabResetOn": {
+    "placeholders": {
+      "day": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "hilTabRenewsAt": "Se renueva a las {time} y devuelve todo lo usado.",
+  "@hilTabRenewsAt": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "hilTabPaceGood": "Vas a buen ritmo: gastas menos de lo que toca.",
+  "hilTabPaceFast": "Vas deprisa: a este ritmo se acaba antes de renovarse.",
+  "hilTabNoLimits": "No publica sus límites",
+  "hilTabNotPublished": "No lo publica",
+  "hilTabTokensSplit": "Entrada · salida · de caché",
+  "hilTabTokensNote": "Son tokens de este hilo.",
+  "hilTabCostNote": "Son tokens de este hilo. El coste en dinero no lo publica este agente.",
+  "hilTabFullDiff": "Ver el diff entero",
+  "hilOneStopAll": "Parar todo",
+  "hilOneActive": "{active} de {total} activos: agentes, subagentes y procesos",
+  "@hilOneActive": {
+    "placeholders": {
+      "active": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "chaDictationNothingHeard": "No se ha entendido nada. Pulsa el micrófono y vuelve a hablar.",
+  "@chaDictationNothingHeard": {
+    "description": "Composer dictation: the phone's recogniser ended on its own (no match, silence or done) before any word."
+  },
+  "chaDictationRecognizerFailed": "El reconocedor de voz del teléfono ha fallado. Vuelve a intentarlo o elige otro modelo en Ajustes › Voz.",
+  "@chaDictationRecognizerFailed": {
+    "description": "Composer dictation: the phone's recogniser failed (Android error_client) before any word."
+  },
+  "workPillTasks": "{done} de {total, plural, one{{total} tarea} other{{total} tareas}}",
+  "@workPillTasks": {
+    "description": "The one work pill: the agent plan while a task is not done.",
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "hilHistory": "Historial",
+  "@hilHistory": {
+    "description": "The chat's History panel (⋯ → Historial): its title."
+  },
+  "hilKeepHere": "Seguir aquí",
+  "@hilKeepHere": {
+    "description": "A past thread opened read-only from History: the action that continues it."
+  },
+  "hilReadingPast": "Lo estás viendo en solo lectura",
+  "@hilReadingPast": {
+    "description": "A past thread opened read-only from History: the bar that says so."
+  },
+  "hilHistThisChat": "este chat",
+  "hilHistSearch": "Buscar en el historial…",
+  "hilHistAll": "Todo",
+  "hilHistToday": "Hoy",
+  "hilHistYesterday": "Ayer",
+  "hilHistThread": "Hilo",
+  "hilHistEmpty": "Este chat aún no tiene hilos.",
+  "hilHistNoMatch": "Nada coincide con la búsqueda.",
+  "chaScrubLabel": "Mensajes de la conversación",
+  "@chaScrubLabel": {
+    "description": "Chat side column of ticks, one per message of the user: its accessible name."
+  },
+  "chaScrubMessageOf": "Mensaje {index} de {total}",
+  "@chaScrubMessageOf": {
+    "description": "Chat side column of ticks: the balloon while scrubbing and the slider value.",
+    "placeholders": {
+      "index": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "chaScrubMessageN": "Mensaje {index}",
+  "@chaScrubMessageN": {
+    "description": "Chat side column of ticks: the balloon while the total is not known yet (earlier pages not loaded).",
+    "placeholders": {
+      "index": {
+        "type": "int"
+      }
+    }
+  },
+  "wctWorking": "trabajando",
+  "@wctWorking": {
+    "description": "Conversation card, threads line (v34): threads at work, time unknown («3 hilos · trabajando»)."
+  },
+  "wctWorkingFor": "trabajando {time}",
+  "@wctWorkingFor": {
+    "description": "Conversation card, threads line (v34): threads at work and for how long («3 hilos · trabajando 3 min»).",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "cmbWholeChat": "Todo el chat",
+  "@cmbWholeChat": {
+    "description": "Cambios (v31): the filter chip with the chat's own repository and every thread's copy."
+  },
+  "cmbRepository": "Repositorio",
+  "@cmbRepository": {
+    "description": "Cambios (v31): header of the folded Commits, Branches, Pull requests and Issues."
+  },
+  "cmbCommits": "Commits",
+  "@cmbCommits": {
+    "description": "Cambios (v31): folded section of recent commits."
+  },
+  "cmbBranches": "Ramas",
+  "@cmbBranches": {
+    "description": "Cambios (v31): folded section of branches."
+  },
+  "cmbPullRequests": "Pull requests",
+  "@cmbPullRequests": {
+    "description": "Cambios (v31): folded section of pull requests."
+  },
+  "cmbIssues": "Issues",
+  "@cmbIssues": {
+    "description": "Cambios (v31): folded section of issues."
+  },
+  "cmbAgentSaves": "Lo guarda el agente y lo cuenta en el chat; aquí solo se mira.",
+  "@cmbAgentSaves": {
+    "description": "Cambios (v31): agent mode has no Save button; this line says who saves."
+  },
+  "cmbUpToDate": "Todo al día",
+  "@cmbUpToDate": {
+    "description": "Cambios (v31): nothing left to save."
+  },
+  "cmbUpToDateBody": "Nada sin guardar.",
+  "@cmbUpToDateBody": {
+    "description": "Cambios (v31): body of «Todo al día» when the branch is not known."
+  },
+  "cmbUpToDateOn": "Nada sin guardar. Lo último se guardó en {branch}.",
+  "@cmbUpToDateOn": {
+    "description": "Cambios (v31): body of «Todo al día» with the branch.",
+    "placeholders": {
+      "branch": {
+        "type": "String"
+      }
+    }
+  },
+  "cmbNoRepoTitle": "Este chat aún no trabaja en ningún repositorio",
+  "@cmbNoRepoTitle": {
+    "description": "Cambios (v31): the chat has no repository."
+  },
+  "cmbNoRepoBody": "Cuando Hermes o uno de sus agentes trabaje en una carpeta con git, aquí verás sus archivos, commits, ramas, pull requests e issues.",
+  "@cmbNoRepoBody": {
+    "description": "Cambios (v31): what the panel will show once there is a repository."
+  },
+  "cmbNoRepoFolder": "La carpeta del chat es {path}, que no es un repositorio.",
+  "@cmbNoRepoFolder": {
+    "description": "Cambios (v31): the chat's folder, which is not a repository.",
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "cmbChooseFolder": "Elegir carpeta",
+  "@cmbChooseFolder": {
+    "description": "Cambios: opens the chat's folder sheet from the empty panel."
+  },
+  "chaScrollToPrompt": "Prompt de esta respuesta; toca para ir a él",
+  "runProcessNotifiesShort": "avisa al terminar",
+  "toolAliasUpdateSteps": "Actualizó el plan",
+  "toolAliasInvokeSubagent": "Pidió ayuda a un subagente",
+  "toolAliasSendMessage": "Envió un mensaje",
+  "hilLiveThinking": "Pensando",
+  "hilLiveReading": "Leyendo ficheros",
+  "hilLiveRunning": "Ejecutando comandos",
+  "hilLiveSearching": "Buscando",
+  "hilLiveEditing": "Editando ficheros",
+  "hilLiveTools": "Usando herramientas",
+  "hilReasoningMore": "ver más",
+  "hilReasoningLess": "ver menos",
+  "@hilLiveThinking": {
+    "description": "v61: the live line of a thread's turn while the agent reasons (then its first line)."
+  },
+  "runProcessNumbered": "Proceso {number}",
+  "@runProcessNumbered": {
+    "description": "Hoja v58: a background process whose command is not known, by its number in the sheet.",
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "hojaThreadsGroup": "Hilos",
+  "@hojaThreadsGroup": {
+    "description": "Hoja v58: the label of the threads group in the Trabajando sheet (shown uppercase with its count)."
+  },
+  "activityBackgroundLabel": "En segundo plano",
+  "workPillBackground": "{count, plural, =1{1 en segundo plano} other{{count} en segundo plano}}",
+  "@workPillBackground": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "cwpTitle": "Fondo del chat",
+  "@cwpTitle": {
+    "description": "Settings › Appearance: the row of the chat's own background photo."
+  },
+  "cwpSubtitle": "Una foto tuya bajo el chat. Se queda solo en este dispositivo.",
+  "@cwpSubtitle": {
+    "description": "Under «Chat background»: the photo is local and never uploaded."
+  },
+  "cwpChoose": "Elegir foto",
+  "@cwpChoose": {
+    "description": "Button: pick the chat photo (no photo yet)."
+  },
+  "cwpChange": "Cambiar",
+  "@cwpChange": {
+    "description": "Button: pick another chat photo."
+  },
+  "cwpRemove": "Quitar",
+  "@cwpRemove": {
+    "description": "Button: forget the chat photo."
+  },
+  "cwpStrengthTitle": "Intensidad",
+  "@cwpStrengthTitle": {
+    "description": "How much of the chat photo shows through (only with a photo)."
+  },
+  "cwpStrengthFaint": "Tenue",
+  "@cwpStrengthFaint": {
+    "description": "Chat photo strength: faint (12 % of the photo)."
+  },
+  "cwpStrengthMedium": "Media",
+  "@cwpStrengthMedium": {
+    "description": "Chat photo strength: medium (25 %)."
+  },
+  "cwpStrengthStrong": "Fuerte",
+  "@cwpStrengthStrong": {
+    "description": "Chat photo strength: strong (45 %)."
+  },
+  "cwpError": "No se pudo usar esa foto.",
+  "@cwpError": {
+    "description": "The picked chat photo could not be read or stored."
+  },
+  "l5StartupTitle": "Arranque de {agent} {version}",
+  "@l5StartupTitle": {
+    "description": "L5 (the owner 04-dic): the folded title of what an agent (Pi) says when its session opens, its loaded skills; e.g. «Arranque de Pi v1.7.0».",
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      },
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "l5StartupSkills": "{count, plural, =1{1 skill} other{{count} skills}}",
+  "@l5StartupSkills": {
+    "description": "L5: how many skills the agent loaded at start-up, after its title.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "l5OpenParent": "Abrir el chat padre",
+  "@l5OpenParent": {
+    "description": "L5 (the owner 04-dic, T3's «Open parent»): the first row of a helper's own chat, back to the chat of the agent that asked for it; followed by that agent's name."
+  },
+  "l5EarlierReasonings": "{count, plural, =1{1 razonamiento anterior} other{{count} razonamientos anteriores}}",
+  "@l5EarlierReasonings": {
+    "description": "L5 (the owner 04-dic): in a thread's chat, unfolded «Trabajó», the block holding the turn's reasonings before the last one (the last shows open).",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "l5ResumeNotice": "Este turno se cortó sin terminar y sin que nadie lo parara.",
+  "@l5ResumeNotice": {
+    "description": "L5 (the owner 04-dic, «Continuar tras reinicio»): under an agent's last turn in a thread's chat when it was cut without anyone stopping it (a restart or the server's turn time limit: the app does not know which, so it does not say)."
+  },
+  "l5ResumeAction": "Continuar",
+  "@l5ResumeAction": {
+    "description": "L5: the button that asks the agent of a cut turn to go on."
+  },
+  "l5ResumeMessage": "Tu turno anterior se cortó antes de terminar. Sigue donde lo dejaste.",
+  "@l5ResumeMessage": {
+    "description": "L5: the message the app sends to the agent of a cut turn (by itself with the setting on, or with «Continuar»); it names no cause."
+  },
+  "l5ResumeSettingTitle": "Continuar tras reinicio",
+  "@l5ResumeSettingTitle": {
+    "description": "L5: Settings › Chat y hilos, T3's «Continue after restart»."
+  },
+  "l5ResumeSettingBody": "Al reabrir un hilo cortado, pide al agente que siga, una vez.",
+  "@l5ResumeSettingBody": {
+    "description": "L5: what «Continuar tras reinicio» does, under its switch."
+  },
+  "slSectionUnread": "Sin leer",
+  "@slSectionUnread": {
+    "description": "el propietario 08-dic: Conversaciones, el bloque bajo EN VIVO con las no leídas (se pinta en mayúsculas: SIN LEER)."
+  },
+  "slUnreadBadge": "NUEVO",
+  "@slUnreadBadge": {
+    "description": "el propietario 09-dic: Conversaciones, la etiqueta de una conversación sin leer (maqueta: NUEVO). Corta, en mayúsculas."
+  },
+  "slPinnedRow": "Fijada",
+  "@slPinnedRow": {
+    "description": "el propietario 09-dic: Conversaciones, lo que oye un lector de pantalla en el alfiler de una conversación fijada."
+  },
+  "slQuickAll": "Todos",
+  "@slQuickAll": {
+    "description": "Conversaciones v3: el filtro de arriba que enseña todos los chats (Todos · Sin leer · Trabajando)."
+  },
+  "slQuickWorking": "Trabajando",
+  "@slQuickWorking": {
+    "description": "Conversaciones v3: el filtro de arriba con los chats que trabajan ahora."
+  },
+  "slStatusRead": "Leído",
+  "@slStatusRead": {
+    "description": "Conversaciones v3: estado a la derecha de la fila de un chat que terminó y ya abriste (con ✓). Corto."
+  },
+  "slRowFinished": "Terminó",
+  "@slRowFinished": {
+    "description": "Conversaciones v3: subtítulo gris de un chat en reposo cuyo último turno ya terminó."
+  },
+  "slRowNewReply": "Respuesta nueva",
+  "@slRowNewReply": {
+    "description": "Conversaciones v3: subtítulo gris de un chat que terminó y aún no abriste."
+  },
+  "l11Settled": "Terminados ({count})",
+  "@l11Settled": {
+    "description": "L11: Conversations list, the folded group at its foot (T3's «Settled»): chats the server closed more than a week ago.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "reviewNoticeDetailSubtitle": "Hecho por Hermes tras tu último turno",
+  "@reviewNoticeDetailSubtitle": {
+    "description": "Subtitle under the heading in the opened self-improvement review notice detail sheet (K2 variant A)."
+  },
+  "cmbThisThread": "Este hilo",
+  "@cmbThisThread": {
+    "description": "Cambios (m1472): filter segment, the changes of this thread only."
+  },
+  "cmbAllThreads": "Todos los hilos",
+  "@cmbAllThreads": {
+    "description": "Cambios (m1472): filter segment, the changes of every thread of the chat."
+  },
+  "cmbFilesChanged": "{count, plural, =1{1 archivo cambiado} other{{count} archivos cambiados}}",
+  "@cmbFilesChanged": {
+    "description": "Cambios (m1472): how many files changed, over the list with its totals.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "cmbSavedFiles": "{count, plural, =1{1 archivo guardado en la rama frente a {base}} other{{count} archivos guardados en la rama frente a {base}}}",
+  "@cmbSavedFiles": {
+    "description": "Cambios: the block under what is not saved yet, apart from it: the files the branch saved (committed) against its base branch (base, e.g. main). Never counted as changes.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "base": {
+        "type": "String"
+      }
+    }
+  },
+  "cmbSavedFilesNoBase": "{count, plural, =1{1 archivo guardado en la rama} other{{count} archivos guardados en la rama}}",
+  "@cmbSavedFilesNoBase": {
+    "description": "Cambios: cmbSavedFiles when the base branch is unknown or differs between threads.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "cmbAskAgent": "Pedir cambios al agente",
+  "@cmbAskAgent": {
+    "description": "Cambios (m1472): the one action; opens the thread to ask its agent for changes (the agent saves, nothing is saved here)."
+  },
+  "cmbThreadClean": "Este hilo no ha cambiado archivos",
+  "@cmbThreadClean": {
+    "description": "Cambios (m1472): empty state, the thread has not changed any file."
+  },
+  "cmbThreadCleanBody": "Cuando el agente toque algo, aparecerá aquí con lo que añadió y quitó.",
+  "@cmbThreadCleanBody": {
+    "description": "Cambios (m1472): under «Este hilo no ha cambiado archivos»."
+  },
+  "cmbAllClean": "Ningún hilo ha cambiado archivos",
+  "@cmbAllClean": {
+    "description": "Cambios (m1472): empty state of «Todos los hilos»."
+  },
+  "cmbNoGit": "Esta carpeta no usa git",
+  "@cmbNoGit": {
+    "description": "Cambios (m1472): empty state, the folder is not a git repository."
+  },
+  "cmbNoGitBody": "No hay historial de cambios que enseñar. Lo que el agente guarda aquí te lo cuenta en el chat.",
+  "@cmbNoGitBody": {
+    "description": "Cambios (m1472): under «Esta carpeta no usa git»."
+  },
+  "cmbPlaceFolder": "Carpeta «{folder}»",
+  "@cmbPlaceFolder": {
+    "description": "Cambios (m1472): under the title, the folder shown when no thread is.",
+    "placeholders": {
+      "folder": {
+        "type": "String"
+      }
+    }
+  },
+  "cmbPlaceBranch": "rama {branch}",
+  "@cmbPlaceBranch": {
+    "description": "Cambios (m1472): after the thread or folder, its branch.",
+    "placeholders": {
+      "branch": {
+        "type": "String"
+      }
+    }
+  },
+  "cphSwitchWhyReadOnly": "Sin conexión de escritura",
+  "@cphSwitchWhyReadOnly": {
+    "description": "Extensiones: under a switch that cannot be used, the connection is read-only."
+  },
+  "cphSwitchWhyChecking": "Comprobando el estado…",
+  "@cphSwitchWhyChecking": {
+    "description": "Extensiones: under a plugin switch while plugins.manage (which gives its key) has not answered."
+  },
+  "cphSwitchWhyNoKey": "Sin clave del servidor: no se puede cambiar aquí",
+  "@cphSwitchWhyNoKey": {
+    "description": "Extensiones: under a plugin switch whose canonical key the server did not give."
+  },
+  "cphSwitchWhyUnavailable": "No se puede cambiar desde aquí",
+  "@cphSwitchWhyUnavailable": {
+    "description": "Extensiones: under a skill or MCP switch the server gives no name for."
+  },
+  "cmbTabPrsCount": "Pull requests · {count}",
+  "@cmbTabPrsCount": {
+    "description": "Cambios del chat (m1474): GitHub/GitLab pull requests and issues of the chat's repo.",
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "cmbTabMrs": "Merge requests",
+  "@cmbTabMrs": {
+    "description": "Cambios del chat (m1474): GitHub/GitLab pull requests and issues of the chat's repo."
+  },
+  "cmbTabMrsCount": "Merge requests · {count}",
+  "@cmbTabMrsCount": {
+    "description": "Cambios del chat (m1474): GitHub/GitLab pull requests and issues of the chat's repo.",
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "cmbTabIssuesCount": "Issues · {count}",
+  "@cmbTabIssuesCount": {
+    "description": "Cambios del chat (m1474): GitHub/GitLab pull requests and issues of the chat's repo.",
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "cmbRepoOfChat": "{forge} · repo de este chat",
+  "@cmbRepoOfChat": {
+    "description": "Cambios del chat (m1474): GitHub/GitLab pull requests and issues of the chat's repo.",
+    "placeholders": {
+      "forge": {
+        "type": "String"
+      }
+    }
+  },
+  "cmbRepoFolderOfChat": "{forge} · carpeta del chat",
+  "@cmbRepoFolderOfChat": {
+    "description": "Cambios del chat (m1474): GitHub/GitLab pull requests and issues of the chat's repo.",
+    "placeholders": {
+      "forge": {
+        "type": "String"
+      }
+    }
+  },
+  "cmbRepoChange": "Cambiar ▾",
+  "@cmbRepoChange": {
+    "description": "Cambios del chat (m1474): GitHub/GitLab pull requests and issues of the chat's repo."
+  },
+  "cmbRepoPickTitle": "Elegir repositorio",
+  "@cmbRepoPickTitle": {
+    "description": "Cambios del chat (m1474): GitHub/GitLab pull requests and issues of the chat's repo."
+  },
+  "cmbRepoSearch": "Buscar repo…",
+  "@cmbRepoSearch": {
+    "description": "Cambios del chat (m1474): GitHub/GitLab pull requests and issues of the chat's repo."
+  },
+  "cmbRepoSectionChat": "De este chat",
+  "@cmbRepoSectionChat": {
+    "description": "Cambios del chat (m1474): GitHub/GitLab pull requests and issues of the chat's repo."
+  },
+  "cmbRepoSectionYours": "{forge} · tus repos",
+  "@cmbRepoSectionYours": {
+    "description": "Cambios del chat (m1474): GitHub/GitLab pull requests and issues of the chat's repo.",
+    "placeholders": {
+      "forge": {
+        "type": "String"
+      }
+    }
+  },
+  "cmbRepoNone": "Ningún repo",
+  "@cmbRepoNone": {
+    "description": "Cambios del chat (m1474): GitHub/GitLab pull requests and issues of the chat's repo."
+  },
+  "cmbRepoReadFailed": "No se pudieron leer tus repos.",
+  "@cmbRepoReadFailed": {
+    "description": "Cambios del chat (m1474): GitHub/GitLab pull requests and issues of the chat's repo."
+  },
+  "cmbForgeSignedOutTitle": "{forge} no está conectado",
+  "@cmbForgeSignedOutTitle": {
+    "description": "Cambios del chat (m1474): GitHub/GitLab pull requests and issues of the chat's repo.",
+    "placeholders": {
+      "forge": {
+        "type": "String"
+      }
+    }
+  },
+  "cmbForgeSignedOutBody": "Inicia sesión en Conectores para ver los pull requests e issues de este repo.",
+  "@cmbForgeSignedOutBody": {
+    "description": "Cambios del chat (m1474): GitHub/GitLab pull requests and issues of the chat's repo."
+  },
+  "cmbOpenConnectors": "Abrir Conectores",
+  "@cmbOpenConnectors": {
+    "description": "Cambios del chat (m1474): GitHub/GitLab pull requests and issues of the chat's repo."
+  },
+  "cmbWorkNothingPublished": "Nada se publica en {forge} sin que lo confirmes.",
+  "@cmbWorkNothingPublished": {
+    "description": "Cambios del chat (m1474): GitHub/GitLab pull requests and issues of the chat's repo.",
+    "placeholders": {
+      "forge": {
+        "type": "String"
+      }
+    }
+  },
+  "cmbWorkAskIssue": "Crea un hilo para trabajar en el issue {ref} de {repo}: {title} {url}",
+  "@cmbWorkAskIssue": {
+    "description": "Cambios del chat (m1474): «Trabajar» sends this to the chat so its agent creates the thread (the owner, 7 Dec).",
+    "placeholders": {
+      "ref": {
+        "type": "String"
+      },
+      "repo": {
+        "type": "String"
+      },
+      "title": {
+        "type": "String"
+      },
+      "url": {
+        "type": "String"
+      }
+    }
+  },
+  "cmbWorkAskPr": "Crea un hilo para trabajar en la {pr} {ref} de {repo}: {title} {url}",
+  "@cmbWorkAskPr": {
+    "description": "Cambios del chat (m1474): «Trabajar» sends this to the chat so its agent creates the thread (the owner, 7 Dec).",
+    "placeholders": {
+      "pr": {
+        "type": "String"
+      },
+      "ref": {
+        "type": "String"
+      },
+      "repo": {
+        "type": "String"
+      },
+      "title": {
+        "type": "String"
+      },
+      "url": {
+        "type": "String"
+      }
+    }
+  },
+  "cmbWorkAskNoPublish": "No publiques nada en {forge} sin que lo confirme.",
+  "@cmbWorkAskNoPublish": {
+    "description": "Cambios del chat (m1474): «Trabajar» sends this to the chat so its agent creates the thread (the owner, 7 Dec).",
+    "placeholders": {
+      "forge": {
+        "type": "String"
+      }
+    }
+  },
+  "cmbWorkAsked": "Pedido al agente del chat.",
+  "@cmbWorkAsked": {
+    "description": "Cambios del chat (m1474): «Trabajar» sends this to the chat so its agent creates the thread (the owner, 7 Dec)."
+  },
+  "cmbWorkAskFailed": "No se pudo enviar al chat.",
+  "@cmbWorkAskFailed": {
+    "description": "Cambios del chat (m1474): «Trabajar» sends this to the chat so its agent creates the thread (the owner, 7 Dec)."
+  },
+  "cmbWorkOnThisPr": "Trabajar en esta {pr}",
+  "@cmbWorkOnThisPr": {
+    "description": "Cambios del chat (m1474): GitHub/GitLab pull requests and issues of the chat's repo.",
+    "placeholders": {
+      "pr": {
+        "type": "String"
+      }
+    }
+  },
+  "cmbPrShort": "PR",
+  "@cmbPrShort": {
+    "description": "Cambios del chat (m1474): GitHub/GitLab pull requests and issues of the chat's repo."
+  },
+  "cmbMrShort": "MR",
+  "@cmbMrShort": {
+    "description": "Cambios del chat (m1474): GitHub/GitLab pull requests and issues of the chat's repo."
+  },
+  "cmbForgeSignedOutBodyMr": "Inicia sesión en Conectores para ver los merge requests e issues de este repo.",
+  "@cmbForgeSignedOutBodyMr": {
+    "description": "Cambios del chat (m1474): GitHub/GitLab pull requests and issues of the chat's repo."
+  },
+  "cmbRepoIssuesN": "{count, plural, =1{1 issue} other{{count} issues}}",
+  "@cmbRepoIssuesN": {
+    "description": "Cambios del chat (m1474): a repository's open items in «Elegir repositorio».",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "cmbRepoPrsN": "{count, plural, other{{count} PR}}",
+  "@cmbRepoPrsN": {
+    "description": "Cambios del chat (m1474): a repository's open items in «Elegir repositorio».",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "cmbRepoMrsN": "{count, plural, =1{1 merge request} other{{count} merge requests}}",
+  "@cmbRepoMrsN": {
+    "description": "Cambios del chat (m1474): a repository's open items in «Elegir repositorio».",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "cmbRepoNoIssues": "sin issues",
+  "@cmbRepoNoIssues": {
+    "description": "Cambios del chat (m1474): a repository's open items in «Elegir repositorio»."
+  },
+  "cmbForgeUnreachable": "No se pudo conectar con el plugin de agentes de este servidor.",
+  "@cmbForgeUnreachable": {
+    "description": "Cambios del chat (m1474): the agents plugin did not answer; shown with Retry."
+  },
+  "whatsNewTitle": "Novedades de esta versión",
+  "@whatsNewTitle": {
+    "description": "Novedades: título de la ventana y de su fila en Acerca de."
+  },
+  "whatsNewHeading": "Lo nuevo de Console {version}",
+  "@whatsNewHeading": {
+    "description": "Novedades: encabezado con el versionName (1.5.0).",
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "whatsNewIntro": "Console sigue siendo tu chat de Hermes de siempre. Lo nuevo es que desde él puedes poner a trabajar a los agentes de tu servidor y ver lo que hacen (cambios, git y PR) sin salir del móvil.",
+  "@whatsNewIntro": {
+    "description": "Novedades: introducción arriba de la lista: el objetivo de la versión y el enfoque de Console. «PR»: la PR de un hilo (hilTabPrs, hilPPrFilesOther)."
+  },
+  "whatsNewHowToTitle": "Cómo se usa",
+  "@whatsNewHowToTitle": {
+    "description": "Novedades: título del bloque bajo la introducción."
+  },
+  "whatsNewHowToBody": "Dile al chat «crea un hilo para esto», o elige un agente en «Hablar con» al abrir un chat nuevo. Es una vista previa: necesita en tu servidor el plugin console-agents con modo personal, que aún no está publicado, y no funciona por Gateway SSH.",
+  "@whatsNewHowToBody": {
+    "description": "Novedades: el bloque «Cómo se usa». «crea un hilo» es lo que manda «Trabajar» (cmbWorkAskIssue) y el bot lo crea con work_create; «Hablar con» = agtTalkTo. Condiciones del CHANGELOG 1.5.0: plugin con modo personal sin publicar, sin agentes por Gateway SSH."
+  },
+  "whatsNewTopicChat": "Chat",
+  "@whatsNewTopicChat": {
+    "description": "Novedades: tema."
+  },
+  "whatsNewTopicConversations": "Conversaciones",
+  "@whatsNewTopicConversations": {
+    "description": "Novedades: tema."
+  },
+  "whatsNewTopicChanges": "Cambios y GitHub",
+  "@whatsNewTopicChanges": {
+    "description": "Novedades: tema (panel de cambios y GitHub)."
+  },
+  "whatsNewTopicThreadsAgents": "Hilos y agentes",
+  "@whatsNewTopicThreadsAgents": {
+    "description": "Novedades: tema."
+  },
+  "whatsNewTopicNotifications": "Notificaciones",
+  "@whatsNewTopicNotifications": {
+    "description": "Novedades: tema."
+  },
+  "whatsNewTopicLook": "Aspecto",
+  "@whatsNewTopicLook": {
+    "description": "Novedades: tema."
+  },
+  "whatsNewTopicSettings": "Ajustes",
+  "@whatsNewTopicSettings": {
+    "description": "Novedades: tema."
+  },
+  "whatsNewFixesHeader": "Arreglos",
+  "@whatsNewFixesHeader": {
+    "description": "Novedades: sección de arreglos."
+  },
+  "whatsNewCommunityHeader": "Gracias a la comunidad",
+  "@whatsNewCommunityHeader": {
+    "description": "Novedades: sección de créditos a autores de PR e issues."
+  },
+  "whatsNewDone": "Entendido",
+  "@whatsNewDone": {
+    "description": "Novedades: botón que cierra la ventana."
+  },
+  "whatsNewFullLog": "Ver el registro completo",
+  "@whatsNewFullLog": {
+    "description": "Novedades: enlace al CHANGELOG completo."
+  },
+  "whatsNewCreditPr": "PR #{number}",
+  "@whatsNewCreditPr": {
+    "description": "Novedades: número de un pull request de GitHub.",
+    "placeholders": {
+      "number": {
+        "type": "String"
+      }
+    }
+  },
+  "whatsNewCreditIssue": "issue #{number}",
+  "@whatsNewCreditIssue": {
+    "description": "Novedades: número de una issue de GitHub.",
+    "placeholders": {
+      "number": {
+        "type": "String"
+      }
+    }
+  },
+  "whatsNew150ChatFolderBranch": "Antes del primer mensaje puedes elegir el proyecto, la carpeta o la rama de git del chat; después, desde sus ajustes.",
+  "@whatsNew150ChatFolderBranch": {
+    "description": "Novedades 1.5.0 (Chat): una frase."
+  },
+  "whatsNew150ChatFolderBranchTitle": "Carpeta y rama del chat",
+  "@whatsNew150ChatFolderBranchTitle": {
+    "description": "Novedades 1.5.0: título corto en negrita sobre whatsNew150ChatFolderBranch. Sin punto final."
+  },
+  "whatsNew150ChatBetweenMessages": "Elige si entre mensajes se ven las llamadas a herramientas y los cambios de memoria, para los chats nuevos o para uno en concreto.",
+  "@whatsNew150ChatBetweenMessages": {
+    "description": "Novedades 1.5.0 (Chat): una frase."
+  },
+  "whatsNew150ChatBetweenMessagesTitle": "Qué se ve entre mensajes",
+  "@whatsNew150ChatBetweenMessagesTitle": {
+    "description": "Novedades 1.5.0: título corto en negrita sobre whatsNew150ChatBetweenMessages. Sin punto final."
+  },
+  "whatsNew150ConversationsUnread": "«Sin leer» junta las conversaciones con respuestas nuevas, y puedes archivar varias a la vez.",
+  "@whatsNew150ConversationsUnread": {
+    "description": "Novedades 1.5.0 (Conversaciones): una frase. «Sin leer» = slSectionUnread."
+  },
+  "whatsNew150ConversationsUnreadTitle": "Sin leer y archivado en bloque",
+  "@whatsNew150ConversationsUnreadTitle": {
+    "description": "Novedades 1.5.0: título corto en negrita sobre whatsNew150ConversationsUnread. Sin punto final."
+  },
+  "whatsNew150ChangesLastTurn": "Enseña lo que cambió desde que empezó el último turno, como en Hermes Desktop.",
+  "@whatsNew150ChangesLastTurn": {
+    "description": "Novedades 1.5.0 (Cambios y GitHub): una frase bajo el título; no repite «Último turno», que ya va en el título."
+  },
+  "whatsNew150ChangesLastTurnTitle": "«Último turno» en Git",
+  "@whatsNew150ChangesLastTurnTitle": {
+    "description": "Novedades 1.5.0: título corto en negrita sobre whatsNew150ChangesLastTurn. Sin punto final."
+  },
+  "whatsNew150ThreadsRooms": "Crea desde el móvil salas en las que de dos a seis bots debaten un tema, con líder y propósito; retoma o descarta una discusión en pausa.",
+  "@whatsNew150ThreadsRooms": {
+    "description": "Novedades 1.5.0 (Hilos y agentes): una frase."
+  },
+  "whatsNew150ThreadsRoomsTitle": "Salas de bots",
+  "@whatsNew150ThreadsRoomsTitle": {
+    "description": "Novedades 1.5.0: título corto en negrita sobre whatsNew150ThreadsRooms. Sin punto final."
+  },
+  "whatsNew150ThreadsAgents": "En vista previa: encarga trabajo a Claude, Codex, OpenCode u otros agentes en tu servidor y síguelo desde Console, con el plugin console-agents.",
+  "@whatsNew150ThreadsAgents": {
+    "description": "Novedades 1.5.0 (Hilos y agentes): una frase. console-agents es el nombre del plugin."
+  },
+  "whatsNew150ThreadsAgentsTitle": "Agentes de tu servidor",
+  "@whatsNew150ThreadsAgentsTitle": {
+    "description": "Novedades 1.5.0: título corto en negrita sobre whatsNew150ThreadsAgents. Sin punto final."
+  },
+  "whatsNew150ThreadsProjects": "Ve juntos los proyectos de todos tus bots y elige qué bot lleva cada hilo nuevo.",
+  "@whatsNew150ThreadsProjects": {
+    "description": "Novedades 1.5.0 (Hilos y agentes): una frase."
+  },
+  "whatsNew150ThreadsProjectsTitle": "Todos tus proyectos",
+  "@whatsNew150ThreadsProjectsTitle": {
+    "description": "Novedades 1.5.0: título corto en negrita sobre whatsNew150ThreadsProjects. Sin punto final."
+  },
+  "whatsNew150NotificationsWholeMessage": "Con «Ocultar detalles de notificaciones» apagado, traen la respuesta entera al desplegarlas, sin código, claves ni contraseñas.",
+  "@whatsNew150NotificationsWholeMessage": {
+    "description": "Novedades 1.5.0 (Notificaciones): una frase (#233). El nombre del interruptor = secHideNotificationsTitle; por defecto está encendido."
+  },
+  "whatsNew150NotificationsWholeMessageTitle": "Notificaciones completas",
+  "@whatsNew150NotificationsWholeMessageTitle": {
+    "description": "Novedades 1.5.0: título corto en negrita sobre whatsNew150NotificationsWholeMessage. Sin punto final."
+  },
+  "whatsNew150LookNavigationBar": "Sigue el tema de la app en todas las pantallas.",
+  "@whatsNew150LookNavigationBar": {
+    "description": "Novedades 1.5.0 (Aspecto): una frase (#235) bajo el título; sujeto implícito: la barra."
+  },
+  "whatsNew150LookNavigationBarTitle": "Barra de navegación del sistema",
+  "@whatsNew150LookNavigationBarTitle": {
+    "description": "Novedades 1.5.0: título corto en negrita sobre whatsNew150LookNavigationBar. Sin punto final."
+  },
+  "whatsNew150SettingsGatewaySsh": "En la conexión manual: el chat y los datos del Dashboard viajan dentro de una sola conexión SSH, sin túnel.",
+  "@whatsNew150SettingsGatewaySsh": {
+    "description": "Novedades 1.5.0 (Ajustes): una frase bajo el título «Gateway SSH»; no lo repite."
+  },
+  "whatsNew150SettingsGatewaySshTitle": "Gateway SSH",
+  "@whatsNew150SettingsGatewaySshTitle": {
+    "description": "Novedades 1.5.0: título corto en negrita sobre whatsNew150SettingsGatewaySsh. Sin punto final."
+  },
+  "whatsNew150FixSignInAgain": "Si el Dashboard rechaza la sesión guardada, la app vuelve a entrar al momento.",
+  "@whatsNew150FixSignInAgain": {
+    "description": "Novedades 1.5.0 (Arreglos): una frase."
+  },
+  "whatsNew150FixLongCut": "Un corte largo ya no deja huecos en el chat ni impide enviar o parar.",
+  "@whatsNew150FixLongCut": {
+    "description": "Novedades 1.5.0 (Arreglos): una frase."
+  },
+  "whatsNew150FixReadingStays": "El texto que estás leyendo ya no se mueve cuando termina el turno.",
+  "@whatsNew150FixReadingStays": {
+    "description": "Novedades 1.5.0 (Arreglos): una frase."
+  },
+  "whatsNew150FixLockScreenPrivacy": "La pantalla de bloqueo ya no enseña el nombre del chat en aprobaciones y preguntas.",
+  "@whatsNew150FixLockScreenPrivacy": {
+    "description": "Novedades 1.5.0 (Arreglos): una frase."
+  },
+  "whatsNewCreditLinksOutside": "«Abrir los enlaces fuera»: los enlaces del chat, en el navegador del teléfono.",
+  "@whatsNewCreditLinksOutside": {
+    "description": "Novedades, créditos: aporte del PR #243 (cierra #242)."
+  },
+  "whatsNewCreditSwipeArchive": "«Deslizar para archivar» en la lista de conversaciones.",
+  "@whatsNewCreditSwipeArchive": {
+    "description": "Novedades, créditos: aporte del PR #244."
+  },
+  "whatsNewCreditArchivedDraft": "Una conversación archivada ya no vuelve a la lista como borrador.",
+  "@whatsNewCreditArchivedDraft": {
+    "description": "Novedades, créditos: aporte del PR #241."
+  },
+  "whatsNewCreditFalseUnconfirmed": "Se acabó el falso «mensaje no confirmado» después de enviar.",
+  "@whatsNewCreditFalseUnconfirmed": {
+    "description": "Novedades, créditos: aporte del PR #240 (cierra #239)."
+  },
+  "whatsNewCreditHideStop": "Un ajuste para quitar el botón Parar de la notificación de un turno en curso.",
+  "@whatsNewCreditHideStop": {
+    "description": "Novedades, créditos: aporte del PR #237 (cierra #236)."
+  },
+  "whatsNewCreditNotificationPreview": "Pidió ver el mensaje entero en las notificaciones.",
+  "@whatsNewCreditNotificationPreview": {
+    "description": "Novedades, créditos: issue #233 (lo pidió esta persona)."
+  },
+  "whatsNewCreditNavigationBar": "Avisó de que la barra de navegación no seguía el tema.",
+  "@whatsNewCreditNavigationBar": {
+    "description": "Novedades, créditos: issue #235 (lo avisó esta persona)."
+  },
+  "whatsNewCreditCronRoom": "Avisó de que los avisos programados en una sala salían como mensajes tuyos.",
+  "@whatsNewCreditCronRoom": {
+    "description": "Novedades, créditos: issue #238 (lo avisó esta persona)."
   }
 }

@@ -246,7 +246,7 @@ void main() {
         rpc: (m, p) => manage(m, p),
       );
       final row = find.byKey(
-        const ValueKey('cph-row-plugin:community:weather'),
+        const ValueKey('cph-row-plugin:installed:weather'),
       );
       expect(
         find.descendant(
@@ -264,7 +264,7 @@ void main() {
         tab: ExtensionsTab.plugins,
         rpc: (m, p) => manage(m, p, restart: true),
       );
-      const id = 'plugin:community:weather';
+      const id = 'plugin:installed:weather';
       await tester.tap(_switch(id));
       await tester.pumpAndSettle();
       expect(_on(tester, id), isFalse);
@@ -282,18 +282,18 @@ void main() {
           toggleError: TuiGatewayRpcError(m, 'refused', code: -32000),
         ),
       );
-      const id = 'plugin:community:weather';
+      const id = 'plugin:installed:weather';
       await tester.tap(_switch(id));
       await tester.pumpAndSettle();
       expect(_on(tester, id), isTrue);
-      expect(find.textContaining('No se pudo cambiar Weather'), findsOneWidget);
+      expect(find.textContaining('No se pudo cambiar weather'), findsOneWidget);
     });
 
     testWidgets('a plugin without a canonical key cannot be switched', (
       tester,
     ) async {
       await _pumpHub(tester, populatedServer(), tab: ExtensionsTab.plugins);
-      expect(_enabled(tester, 'plugin:community:weather'), isFalse);
+      expect(_enabled(tester, 'plugin:installed:weather'), isFalse);
     });
   });
 

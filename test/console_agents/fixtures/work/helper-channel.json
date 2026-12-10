@@ -1,0 +1,74 @@
+{
+  "about": "helpers.sock line protocol (§10.17) [P2]. One JSON object per line each way. The token names the session; only these two ops exist.",
+  "ops": [
+    "hello",
+    "delegate_task"
+  ],
+  "hello": {
+    "request": {
+      "token": "<per-session token>",
+      "op": "hello",
+      "args": {
+        "version": "1.2.0"
+      }
+    },
+    "response": {
+      "ok": true
+    }
+  },
+  "request": {
+    "token": "<per-session token>",
+    "op": "delegate_task",
+    "args": {
+      "action": "list"
+    }
+  },
+  "response": {
+    "ok": true,
+    "action": "list",
+    "count": 1,
+    "subagents": [
+      {
+        "subagent_id": "sa-0-1a2b3c4d",
+        "parent_id": null,
+        "depth": 0,
+        "goal": "Comprobar el cierre de sesión",
+        "delegation_id": "dlg-9f8e7d6c",
+        "model": null,
+        "started_at": 1795800111.0,
+        "status": "running",
+        "tool_count": 1,
+        "last_tool": "terminal",
+        "accepting_steer": true,
+        "child_session_id": "cas_He1perAAAAAAAAAAAAAAAA",
+        "root_session": "cas_C0deAAAAAAAAAAAAAAAAAA",
+        "origin": "requested",
+        "agent": "codex",
+        "name": "Codex",
+        "can_stop": true,
+        "duration_seconds": null,
+        "summary": null,
+        "input_tokens": null,
+        "output_tokens": null,
+        "total_tokens": null,
+        "cost_usd": null
+      }
+    ]
+  },
+  "refused": {
+    "request": {
+      "token": "<per-session token>",
+      "op": "approval.respond",
+      "args": {
+        "session": "cas_C0deAAAAAAAAAAAAAAAAAA",
+        "request_id": "apr_AAAAAAAAAAAAAAAAAAAAA7",
+        "choice": "once"
+      }
+    },
+    "response": {
+      "ok": false,
+      "error": "not an operation of the helper tool",
+      "reason": "refused"
+    }
+  }
+}

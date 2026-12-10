@@ -93,6 +93,81 @@ final class _InMemoryControlSink implements WebSocketSink {
 }
 
 void main() {
+  // The goal's subgoals: the server reads `args` only for subgoal.add
+  // (`text`) and subgoal.remove (1-based `index`); without args the key is
+  // left out. What it would refuse is refused here, before the wire.
+  test('subgoal.* sends its args, and refuses bad ones', () async {
+    final requests = <Map<String, dynamic>>[];
+    final client = TuiGatewayClient(
+      SavedConnection(
+        id: 'subgoal-contract',
+        label: 'Subgoal contract',
+        host: 'hermes.local',
+        port: 8642,
+        apiKey: 'test-only',
+      ),
+      dashboard: _ControlTicketDashboard(),
+      channelFactory: (_, _) => _InMemoryControlChannel(requests.add),
+    );
+    addTearDown(client.close);
+
+    await client.sendSessionControlAction(
+      'runtime-a',
+      'subgoal.add',
+      args: {'text': '  Probar la isla  '},
+    );
+    await client.sendSessionControlAction(
+      'runtime-a',
+      'subgoal.remove',
+      args: {'index': 2},
+    );
+    await client.sendSessionControlAction('runtime-a', 'subgoal.clear');
+    await client.sendSessionControlAction(
+      'runtime-a',
+      'goal.pause',
+      args: {'text': 'ignored'},
+    );
+
+    final sent = requests
+        .where((request) => request['method'] == 'session.control')
+        .map((request) => request['params'])
+        .toList(growable: false);
+    expect(sent, [
+      {
+        'session_id': 'runtime-a',
+        'action': 'subgoal.add',
+        'args': {'text': 'Probar la isla'},
+      },
+      {
+        'session_id': 'runtime-a',
+        'action': 'subgoal.remove',
+        'args': {'index': 2},
+      },
+      {'session_id': 'runtime-a', 'action': 'subgoal.clear'},
+      {'session_id': 'runtime-a', 'action': 'goal.pause'},
+    ]);
+
+    for (final (action, args) in <(String, Map<String, Object?>?)>[
+      ('subgoal.add', null),
+      ('subgoal.add', {'text': '   '}),
+      ('subgoal.add', {'text': 'x' * 501}),
+      ('subgoal.remove', null),
+      ('subgoal.remove', {'index': 0}),
+      ('subgoal.remove', {'index': '1'}),
+    ]) {
+      await expectLater(
+        client.sendSessionControlAction('runtime-a', action, args: args),
+        throwsArgumentError,
+        reason: '$action $args',
+      );
+    }
+    expect(
+      requests.where((request) => request['method'] == 'session.control'),
+      hasLength(4),
+      reason: 'nothing refused reached the wire',
+    );
+  });
+
   test('process.stop stays scoped on a shared client', () async {
     final requests = <Map<String, dynamic>>[];
     final client = TuiGatewayClient(

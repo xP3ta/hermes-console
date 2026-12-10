@@ -1,5 +1,5 @@
 {
-  "inputFingerprint": "13ad73cf0579c5c4f9e22f738854eb2def936ef0972079e6a2c7c016c9812611",
+  "inputFingerprint": "bb9b8a5aec53c7b073d1b3040b8864657fc16b6234ae6ca456b364c167fc565c",
   "status": "COMPLETE",
   "unresolvedComponents": [],
   "unresolvedSourceAssets": [
@@ -26,7 +26,8 @@
     "android/app/src/qa/res/drawable-nodpi/botw_sample_scout_failed.png",
     "android/app/src/qa/res/drawable-nodpi/botw_sample_scout_idle.png",
     "android/app/src/qa/res/drawable-nodpi/botw_sample_scout_needs.png",
-    "android/app/src/qa/res/drawable-nodpi/botw_sample_scout_working.png"
+    "android/app/src/qa/res/drawable-nodpi/botw_sample_scout_working.png",
+    "assets/agent_marks/antigravity.png"
   ],
   "variant": "fullRelease"
 }

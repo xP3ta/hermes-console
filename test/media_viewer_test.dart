@@ -161,7 +161,9 @@ void main() {
 
     expect(tester.widget<Text>(position).data, '2 of 3');
     expect(find.bySemanticsLabel('2 of 3'), findsOneWidget);
-    expect(find.text('b.png'), findsOneWidget);
+    // L6·3: the name is no longer a card over the picture; TalkBack still
+    // hears it on the stage.
+    expect(find.bySemanticsLabel(RegExp(r'^b\.png, PNG')), findsOneWidget);
     expect(find.byType(InteractiveViewer), findsOneWidget);
     expect(highlighted(tester, 1), isTrue);
     expect(highlighted(tester, 0), isFalse);
@@ -187,26 +189,19 @@ void main() {
     handle.dispose();
   });
 
-  testWidgets('Desktop\'s zoom bar: −, the scale and +, paging paused', (
-    tester,
-  ) async {
+  testWidgets('no zoom bar: double-tap zooms and pauses paging, second '
+      'double-tap resets', (tester) async {
     phone(tester);
     await open(tester, app([item('a.png'), item('b.png')]));
 
-    expect(find.text('100%'), findsOneWidget);
+    // Carril M: fuera el mando central − / +.
+    expect(find.byKey(const ValueKey('media-viewer-zoom')), findsNothing);
+    expect(find.byKey(const ValueKey('media-viewer-zoom-in')), findsNothing);
+    expect(find.byKey(const ValueKey('media-viewer-zoom-out')), findsNothing);
+    expect(find.byKey(const ValueKey('media-viewer-zoom-reset')), findsNothing);
     expect(physics(tester), isA<PageScrollPhysics>());
 
-    await tester.tap(find.byKey(const ValueKey('media-viewer-zoom-in')));
-    await tester.pump();
-    expect(find.text('125%'), findsOneWidget);
-    expect(physics(tester), isA<NeverScrollableScrollPhysics>());
-
-    await tester.tap(find.byKey(const ValueKey('media-viewer-zoom-reset')));
-    await tester.pump();
-    expect(find.text('100%'), findsOneWidget);
-    expect(physics(tester), isA<PageScrollPhysics>());
-
-    // R5C C-V4: decoded bounded until zoomed past 2×, then in full.
+    // R5C C-V4: decoded bounded initially.
     final pageImage = find.descendant(of: pages, matching: find.byType(Image));
     ImageProvider shown() => tester.widget<Image>(pageImage).image;
     final bounded = shown() as ResizeImage;
@@ -215,22 +210,19 @@ void main() {
     expect(bounded.width! & (bounded.width! - 1), 0);
     expect(bounded.height, lessThanOrEqualTo(4096));
     expect(bounded.policy, ResizeImagePolicy.fit);
-    for (var i = 0; i < 4; i++) {
-      await tester.tap(find.byKey(const ValueKey('media-viewer-zoom-in')));
-      await tester.pump();
-    }
-    expect(shown(), isA<FileImage>());
 
-    // Desktop's range ends at 800 %.
-    for (var i = 0; i < 12; i++) {
-      await tester.tap(find.byKey(const ValueKey('media-viewer-zoom-in')));
-      await tester.pump();
-    }
-    expect(find.text('800%'), findsOneWidget);
-    final zoomIn = tester.widget<IconButton>(
-      find.byKey(const ValueKey('media-viewer-zoom-in')),
-    );
-    expect(zoomIn.onPressed, isNull);
+    final center = tester.getCenter(find.byType(InteractiveViewer));
+    await tester.tapAt(center);
+    await tester.pump(const Duration(milliseconds: 60));
+    await tester.tapAt(center);
+    await tester.pumpAndSettle();
+    expect(physics(tester), isA<NeverScrollableScrollPhysics>());
+
+    await tester.tapAt(center);
+    await tester.pump(const Duration(milliseconds: 60));
+    await tester.tapAt(center);
+    await tester.pumpAndSettle();
+    expect(physics(tester), isA<PageScrollPhysics>());
   });
 
   testWidgets('a video is fetched only on Play, then plays', (tester) async {
@@ -391,10 +383,12 @@ void main() {
     expect(waits, hasLength(5));
   });
 
-  testWidgets('the sheet: handle, «n of N», the capsule and the details '
-      'card «PNG  1 × 1 px  70 B»', (tester) async {
+  testWidgets('the sheet: handle, «n of N», the capsule and, asked for, the '
+      'details card «PNG  1 × 1 px  70 B»', (tester) async {
     phone(tester);
     await open(tester, app([item('a.png'), item('b.png')]));
+    await tester.tap(find.byKey(const ValueKey('media-viewer-details-button')));
+    await tester.pumpAndSettle();
 
     expect(find.byKey(const ValueKey('media-viewer-handle')), findsOneWidget);
     expect(find.byKey(const ValueKey('media-viewer-copy')), findsOneWidget);
@@ -408,6 +402,53 @@ void main() {
     expect(meta.data, 'PNG  1 × 1 px  ${_png.length} B');
   });
 
+  // L6·3 (tanda 3): la tarjeta «PNG  1024 × 576 px  862 kB» robaba altura
+  // a la imagen en cada apertura. Ahora solo sale cuando se pide (botón
+  // Detalles), encima del escenario; la hoja apura los márgenes, y la barra
+  // va en el orden copiar · descargar · compartir.
+  testWidgets('the picture takes the sheet: no details card until asked, '
+      'thin margins, and the bar copy · download · share', (tester) async {
+    phone(tester);
+    await open(tester, app([item('a.png'), item('b.png')]));
+
+    expect(find.byKey(const ValueKey('media-viewer-info')), findsNothing);
+    expect(find.byKey(const ValueKey('media-viewer-meta')), findsNothing);
+
+    // 360 × 800: the stage is at least 560 dp tall and leaves at most 8 dp
+    // a side to the screen's edge.
+    final stage = tester.getRect(pages);
+    expect(stage.height, greaterThanOrEqualTo(560));
+    expect(stage.left, lessThanOrEqualTo(8));
+    expect(360 - stage.right, lessThanOrEqualTo(8));
+
+    double x(String key) => tester.getCenter(find.byKey(ValueKey(key))).dx;
+    expect(x('media-viewer-copy'), lessThan(x('media-viewer-save')));
+    expect(x('media-viewer-save'), lessThan(x('media-viewer-share')));
+    for (final key in [
+      'media-viewer-details-button',
+      'media-viewer-copy',
+      'media-viewer-save',
+      'media-viewer-share',
+    ]) {
+      final size = tester.getSize(find.byKey(ValueKey(key)));
+      expect(size.width, greaterThanOrEqualTo(48), reason: key);
+      expect(size.height, greaterThanOrEqualTo(48), reason: key);
+    }
+
+    // Asked for, the details float over the stage: it keeps its height.
+    await tester.tap(find.byKey(const ValueKey('media-viewer-details-button')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('media-viewer-info')), findsOneWidget);
+    expect(tester.getRect(pages), stage);
+    final meta = tester.widget<Text>(
+      find.byKey(const ValueKey('media-viewer-meta')),
+    );
+    expect(meta.data, 'PNG  1 × 1 px  ${_png.length} B');
+    await tester.tap(find.byKey(const ValueKey('media-viewer-details-button')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('media-viewer-info')), findsNothing);
+  });
+
   testWidgets('a picture without a name is «Image 1»', (tester) async {
     phone(tester);
     await open(
@@ -416,10 +457,12 @@ void main() {
         MediaViewerItem(kind: MediaViewerKind.image, file: fileNamed('x.png')),
       ]),
     );
+    await tester.tap(find.byKey(const ValueKey('media-viewer-details-button')));
+    await tester.pumpAndSettle();
     expect(find.text('Image 1'), findsOneWidget);
   });
 
-  testWidgets('the details card opens path, conversation and «Chat»; the '
+  testWidgets('the details button opens path, conversation and «Chat»; the '
       'chat opens with the viewer gone', (tester) async {
     phone(tester);
     final navigator = GlobalKey<NavigatorState>();
@@ -434,7 +477,7 @@ void main() {
 
     final details = find.byKey(const ValueKey('media-viewer-details'));
     expect(details, findsNothing);
-    await tester.tap(find.byKey(const ValueKey('media-viewer-title')));
+    await tester.tap(find.byKey(const ValueKey('media-viewer-details-button')));
     await tester.pumpAndSettle();
     expect(details, findsOneWidget);
     Finder inDetails(String text) =>
@@ -564,11 +607,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(MediaViewerScreen), findsNothing);
 
-    // Zoomed, the same drag pans the picture and the viewer stays.
+    // Zoomed (double-tap), the same drag pans the picture and the viewer stays.
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('media-viewer-zoom-in')));
-    await tester.pump();
+    final center = tester.getCenter(find.byType(InteractiveViewer));
+    await tester.tapAt(center);
+    await tester.pump(const Duration(milliseconds: 60));
+    await tester.tapAt(center);
+    await tester.pumpAndSettle();
     final pan = await tester.startGesture(const Offset(180, 400));
     await pan.moveBy(const Offset(0, 20));
     await tester.pump();
@@ -725,8 +771,20 @@ void main() {
       decoration('generated-image-viewer-safe-area').color,
       HermesChrome.of(colors).opaque,
     );
+    final capsule =
+        tester
+                .widget<DecoratedBox>(
+                  find
+                      .ancestor(
+                        of: find.byKey(const ValueKey('media-viewer-copy')),
+                        matching: find.byType(DecoratedBox),
+                      )
+                      .first,
+                )
+                .decoration
+            as BoxDecoration;
     expect(
-      decoration('media-viewer-zoom').color,
+      capsule.color,
       Color.alphaBlend(
         colors.textPrimary.withValues(alpha: .08),
         colors.surface,

@@ -21,6 +21,8 @@ import 'package:hermes_android/core/services/secure_storage.dart';
 import 'package:hermes_android/core/services/sftp_transfer_service.dart';
 import 'package:hermes_android/core/services/ssh_manager.dart';
 import 'package:hermes_android/core/services/ssh_session_service.dart';
+import 'package:hermes_android/core/widgets/floating_chat_header.dart';
+import 'package:hermes_android/l10n/app_localizations.dart';
 import 'package:hermes_android/main.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -161,6 +163,8 @@ void main() {
     bool locked = false,
     int sessionStatus = 200,
     GlobalKey? captureKey,
+    ColdStartStore? coldStartStore,
+    Map<String, Object?>? sessionRow,
   }) async {
     final prefs = await SharedPreferences.getInstance();
     if (locked) await prefs.setBool('app_lock_enabled', true);
@@ -172,15 +176,26 @@ void main() {
     final activeChats = ActiveChatService(
       attachDesktopRuntimeOnLoad: false,
       compressionRestoreStore: testCompressionRestoreStore(),
-      coldStartStore: storage == null ? null : ColdStartStore(storage: storage),
+      coldStartStore:
+          coldStartStore ??
+          (storage == null ? null : ColdStartStore(storage: storage)),
       defaultApiForTesting: (connection) => testApiClient(
         baseUrl: connection.baseUrl,
-        httpClient: MockClient(
-          (_) async => http.Response(
+        httpClient: MockClient((request) async {
+          if (sessionRow != null &&
+              sessionStatus == 200 &&
+              request.url.path.endsWith('/api/sessions/$_sessionId')) {
+            return http.Response(
+              jsonEncode({'session': sessionRow}),
+              200,
+              headers: {'content-type': 'application/json; charset=utf-8'},
+            );
+          }
+          return http.Response(
             sessionStatus == 404 ? '{"error":"not found"}' : '{}',
             sessionStatus,
-          ),
-        ),
+          );
+        }),
       ),
       defaultStoredMessageLoaderForTesting: (id, _) {
         reads.add(id);
@@ -641,6 +656,145 @@ void main() {
     final fresh = ColdStartStore(storage: storage);
     expect((await tester.runAsync(fresh.loadTails))!, isEmpty);
     expect(await tester.runAsync(() => fresh.routeFor(_connId)), isNull);
+    await tearDownApp(tester, app.chats);
+  });
+
+  // el propietario, 08-dic (APK 14083, Fold y Pixel): tras arrancar en frío, el chat
+  // que la app reabre sola enseñaba en la cabecera solo «En línea», sin su
+  // título, y no llegaba nunca. La ruta recordada solo guarda ids. Regla:
+  // el título del chat siempre se ve; sin título, el genérico, nunca vacío.
+  final headerTitle = find.byKey(const ValueKey('chat-header-title'));
+  String shownTitle(WidgetTester tester) =>
+      tester.widget<Text>(headerTitle).data ?? '';
+  const longTitle =
+      'Noticias de hoy #3: resumen de prensa internacional, economía, '
+      'tecnología y deportes del lunes';
+
+  /// The phone's width in dp: the Fold (1248 px at 2.8125) and ~600.
+  void viewWidth(WidgetTester tester, double width) {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = Size(width, 900);
+    addTearDown(tester.view.reset);
+  }
+
+  /// [title] is drawn: one line, between the two capsules, wide enough to
+  /// read (not cropped to nothing).
+  void expectTitleSeen(WidgetTester tester, String title) {
+    expect(headerTitle, findsOneWidget);
+    expect(shownTitle(tester), title);
+    final rect = tester.getRect(headerTitle);
+    final menu = tester.getRect(
+      find.byKey(const ValueKey('floating-header-capsule-start')),
+    );
+    final end = tester.getRect(
+      find.byKey(const ValueKey('floating-header-capsule-end')),
+    );
+    expect(rect.width, greaterThanOrEqualTo(ChatHeaderTitleRow.minTitleWidth));
+    expect(rect.left, greaterThanOrEqualTo(menu.right));
+    expect(rect.right, lessThanOrEqualTo(end.left));
+    expect(rect.height, greaterThan(0));
+  }
+
+  /// The previous process also kept Home's recents with [title] for the
+  /// remembered chat; this one decrypts them before runApp, as
+  /// `primeHomeRecents` does.
+  Future<ColdStartStore> primedRecents(
+    WidgetTester tester,
+    MemoryColdStartStorage storage,
+    String title,
+  ) async {
+    await tester.runAsync(
+      () => ColdStartStore(storage: storage).saveRecents(
+        connectionId: _connId,
+        profile: 'default',
+        sessions: [
+          Session(
+            id: _sessionId,
+            title: title,
+            model: '',
+            source: 'api_server',
+            messageCount: 2,
+            isActive: false,
+            preview: 'pregunta anterior',
+            startedAt: 0,
+          ),
+        ],
+      ),
+    );
+    final primed = ColdStartStore(storage: storage);
+    await primed.loadRecents(connectionId: _connId, profile: 'default');
+    return primed;
+  }
+
+  for (final width in const [444.0, 600.0]) {
+    testWidgets('@${width.toInt()} the reopened chat shows its title from the '
+        'recents the bootstrap primed, a long one too', (tester) async {
+      viewWidth(tester, width);
+      final storage = (await tester.runAsync(previousRun))!;
+      final app = await pumpApp(
+        tester,
+        storage: storage,
+        coldStartStore: await primedRecents(tester, storage, longTitle),
+        network: (_) => Completer<List<Map<String, dynamic>>>().future,
+      );
+      expect(await msUntil(tester, find.byType(ChatScreen)), isNotNull);
+      await tester.pump(const Duration(milliseconds: 100));
+      expectTitleSeen(tester, longTitle);
+      await tearDownApp(tester, app.chats);
+    });
+
+    testWidgets('@${width.toInt()} without a saved row nor a titled server '
+        'row the reopened chat says the generic title, never nothing', (
+      tester,
+    ) async {
+      viewWidth(tester, width);
+      final storage = (await tester.runAsync(previousRun))!;
+      final app = await pumpApp(tester, storage: storage);
+      expect(await msUntil(tester, find.byType(ChatScreen)), isNotNull);
+      final generic = Strings.of(tester.element(find.byType(ChatScreen)))
+          .i18n1215Conversation;
+      expect(generic, isNotEmpty);
+      await tester.pump(const Duration(milliseconds: 100));
+      expectTitleSeen(tester, generic);
+      // The transcript and the session row are read: still the generic.
+      await tester.pump(_networkLatency);
+      await tester.pump(const Duration(seconds: 2));
+      expectTitleSeen(tester, generic);
+      await tearDownApp(tester, app.chats);
+    });
+  }
+
+  testWidgets('without a saved row the reopened chat takes the title the '
+      'server row has (App Lock, another profile, an older chat)', (
+    tester,
+  ) async {
+    viewWidth(tester, 444);
+    final storage = (await tester.runAsync(previousRun))!;
+    final app = await pumpApp(
+      tester,
+      storage: storage,
+      sessionRow: {
+        'id': _sessionId,
+        'title': 'Noticias de hoy #3',
+        'source': 'api_server',
+        'message_count': 2,
+        'started_at': 0,
+      },
+    );
+    expect(await msUntil(tester, find.byType(ChatScreen)), isNotNull);
+    final titled = await msUntil(
+      tester,
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is Text &&
+            widget.key == const ValueKey('chat-header-title') &&
+            widget.data == 'Noticias de hoy #3',
+      ),
+      limit: const Duration(seconds: 6),
+    );
+    expect(titled, isNotNull, reason: 'header: «${shownTitle(tester)}»');
+    expectTitleSeen(tester, 'Noticias de hoy #3');
     await tearDownApp(tester, app.chats);
   });
 }

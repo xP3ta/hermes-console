@@ -25,7 +25,6 @@ import 'package:hermes_android/core/services/tui_gateway_client.dart';
 import 'package:hermes_android/core/services/turn_outbox_store.dart';
 import 'package:hermes_android/main.dart';
 import 'support/test_api_client.dart';
-import 'package:hermes_android/core/design/hicons.dart';
 
 ScrollPosition _primaryVerticalScrollPosition(
   WidgetTester tester,
@@ -435,32 +434,7 @@ void main() {
       findsOneWidget,
       reason: 'el scroll nativo no alcanzó la cabecera virtualizada',
     );
-    expect(find.byIcon(HIcons.keyboard_arrow_down), findsOneWidget);
-    // QA 9493: the single jump sits at the row's end, clear of the centred
-    // notch (it used to be centred).
-    expect(
-      tester.getCenter(find.byIcon(HIcons.keyboard_arrow_down)).dx,
-      greaterThan(tester.getRect(guardedList).center.dx + 60),
-      reason: 'el único salto queda al final de la fila, libre de la muesca',
-    );
-    final jumpRect = tester.getRect(find.byIcon(HIcons.keyboard_arrow_down));
-    // The transcript runs under the floating bottom group: the composer's
-    // top edge is the group's top.
-    final composerEdge = tester
-        .getRect(find.byKey(const ValueKey('chat-bottom-bars')))
-        .top;
-    expect(
-      jumpRect.bottom,
-      lessThanOrEqualTo(composerEdge),
-      reason: 'el salto debe fundirse dentro del borde inferior del chat',
-    );
-    // The jump sits right above the composer's edge (Vistas v3: no notch
-    // tab between them any more).
-    expect(
-      jumpRect.top,
-      greaterThan(composerEdge - 56),
-      reason: 'el salto no debe abrir una franja separada sobre el compositor',
-    );
+    _expectAwayFromEnd(position, 'leyendo la cabecera virtualizada');
     for (var burst = 0; burst < 12; burst++) {
       final dy = burst.isEven ? -720.0 : 720.0;
       await tester.fling(guardedList, Offset(0, dy), 7000);
@@ -508,16 +482,9 @@ void main() {
     gateway.emit('message.delta', {'text': 'Comienzo de la respuesta. '});
     await tester.pump(const Duration(milliseconds: 20));
     expect(chat.isStreaming, isTrue);
-    final hiddenJump = find.byKey(const ValueKey('scroll-to-bottom-hidden'));
-    expect(hiddenJump, findsOneWidget);
-    // The fade keeps one key for both states (so it can animate); the
-    // state key sits on the button inside it.
-    final jumpFade = find.byKey(const ValueKey('chat-scroll-to-bottom-fade'));
-    expect(tester.widget<AnimatedOpacity>(jumpFade).opacity, 0);
     expect(
-      tester.getSize(hiddenJump),
-      const Size(48, 48),
-      reason: 'oculto o visible, el salto conserva tamaño y no abre una franja',
+      initialPosition.pixels,
+      lessThanOrEqualTo(initialPosition.minScrollExtent + _nearEnd),
     );
     final positionBeforeFreeze = _primaryVerticalScrollPosition(
       tester,
@@ -543,14 +510,6 @@ void main() {
     final freezeGesture = await tester.startGesture(guardRect.center);
     await tester.pump();
 
-    expect(hiddenJump, findsOneWidget);
-    expect(
-      tester.widget<AnimatedOpacity>(jumpFade).opacity,
-      0,
-      reason:
-          'tocar el chat en el fondo congela el seguimiento sin enseñar una '
-          'flecha que no lleva a ninguna parte',
-    );
     expect(
       tester.getSize(find.byType(ChatScrollInteractionGuard)).height,
       viewportHeightBeforeButton,
@@ -577,9 +536,9 @@ void main() {
       reason: 'la respuesta debe crecer bajo el dedo antes de soltar',
     );
     expect(
-      find.byKey(const ValueKey('scroll-to-bottom-hidden')),
-      findsOneWidget,
-      reason: 'la flecha debe seguir oculta mientras el viewport está al final',
+      positionBeforeFreeze.pixels,
+      lessThanOrEqualTo(positionBeforeFreeze.minScrollExtent + _nearEnd),
+      reason: 'el viewport debe seguir al final',
     );
     expect(
       tester.getTopLeft(heldFinder).dy,
@@ -596,10 +555,6 @@ void main() {
     });
     await tester.pump(const Duration(milliseconds: 160));
     expect(position.pixels, closeTo(position.minScrollExtent, 1));
-    expect(
-      find.byKey(const ValueKey('scroll-to-bottom-hidden')),
-      findsOneWidget,
-    );
     position = _primaryVerticalScrollPosition(tester, scrollableFinder);
 
     // Dejamos margen en ambos sentidos para que las 30 inversiones no choquen
@@ -622,10 +577,9 @@ void main() {
         'text': 'fragmento ${reversal + 1} durante la inversión. ',
       });
       await tester.pump(const Duration(milliseconds: 16));
-      expect(
-        find.byIcon(HIcons.keyboard_arrow_down),
-        findsOneWidget,
-        reason: 'el delta ${reversal + 1} reactivó el seguimiento',
+      _expectAwayFromEnd(
+        position,
+        'el delta ${reversal + 1} reactivó el seguimiento',
       );
     }
     await gesture.up();
@@ -678,7 +632,7 @@ void main() {
       closeTo(readerTopAfterReversals, 1),
       reason: 'los deltas posteriores movieron el texto bajo el lector',
     );
-    expect(find.byIcon(HIcons.keyboard_arrow_down), findsOneWidget);
+    _expectAwayFromEnd(position, 'tras las inversiones');
     expect(tester.takeException(), isNull);
 
     gateway.emit('message.complete', {'text': chat.assistantContent});
@@ -735,7 +689,6 @@ void main() {
       closeTo(position.minScrollExtent, 1),
       reason: 'un toque quieto en el fondo no es leer el historial',
     );
-    expect(find.byKey(const ValueKey('scroll-to-bottom-hidden')), findsOne);
 
     // Reading history: a still tap must leave the reader where they are.
     position.jumpTo(240);
@@ -755,7 +708,7 @@ void main() {
       greaterThanOrEqualTo(readerOffset - 1),
       reason: 'tocar mientras se lee no devuelve al fondo',
     );
-    expect(find.byIcon(HIcons.keyboard_arrow_down), findsOneWidget);
+    _expectAwayFromEnd(position, 'leyendo el historial');
 
     gateway.emit('message.complete', {'text': chat.assistantContent});
     for (var frame = 0; frame < 200 && chat.isStreaming; frame++) {
@@ -917,4 +870,17 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 20));
   });
+}
+
+/// The chat counts a reader within this of the end as at the end
+/// (`_isNearBottom`): the old jump button showed past it.
+const double _nearEnd = 100;
+
+/// The reader is away from the end: the old button showed.
+void _expectAwayFromEnd(ScrollPosition position, String reason) {
+  expect(
+    position.pixels,
+    greaterThan(position.minScrollExtent + _nearEnd),
+    reason: reason,
+  );
 }

@@ -219,4 +219,14 @@ const Map<String, String> notifDe = {
   // German name joins preserve the caller-supplied conjunction.
   "joinNamesPair": "{first} {conjunction} {second}",
   "joinNamesHead": "{first}, {second}",
+  "hilNeedApproval": "Fragt um Erlaubnis",
+  "hilNeedSignedOut": "Anmeldung fehlt",
+  "hilNeedProposal": "Wartet auf dein OK",
+  "hilNeedHostKey": "Rechner noch nicht bestätigt",
+  "hilNeedLimit": "In der Warteschlange: wartet auf Platz",
+  "workNeedSignedOut": "{who} ist nicht angemeldet",
+  "workNeedHostKey": "Prüfe den Fingerabdruck von {host}",
+  "workNeedProposal": "{bot} schlägt „{title}“ vor",
+  "workNeedProposalAny": "Ein Thread wartet auf deine Bestätigung",
+  "workNeedHelper": "{by} {agent} als Helfer starten lassen?",
 };

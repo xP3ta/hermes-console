@@ -355,6 +355,20 @@ final class WebhookDraft {
     if (secret != null) 'secret': secret,
   };
 
+  /// The same draft keeping [script] (a re-create must not drop it).
+  WebhookDraft withScript(String script) => WebhookDraft._(
+    name: name,
+    description: description,
+    events: events,
+    prompt: prompt,
+    script: _boundedText(script, max: 12000),
+    skills: skills,
+    deliver: deliver,
+    deliverOnly: deliverOnly,
+    deliverChatId: deliverChatId,
+    secret: secret,
+  );
+
   @override
   String toString() =>
       'WebhookDraft($name, events: ${events.length}, hasSecret: ${secret != null})';
@@ -551,4 +565,58 @@ Uri? _safeDisplayUri(Object? raw) {
     return null;
   }
   return uri;
+}
+
+/// What an edit of [before] changes, in the shape of the plugin's
+/// `webhooks.update.changes` (PROTOCOL §10.19): only the fields that differ.
+/// Name, secret, script, profile, schedule and on/off are never edited here.
+Map<String, dynamic> webhookEditChanges(
+  WebhookRoute before,
+  WebhookDraft after,
+) {
+  bool sameList(List<String> a, List<String> b) =>
+      a.length == b.length &&
+      [for (var i = 0; i < a.length; i++) a[i] == b[i]].every((same) => same);
+  return {
+    if (after.description != before.description)
+      'description': after.description,
+    if (!sameList(after.events, before.events)) 'events': after.events,
+    if (after.prompt != before.prompt) 'prompt': after.prompt,
+    if (!sameList(after.skills, before.skills)) 'skills': after.skills,
+    if (after.deliver != before.deliver) 'deliver': after.deliver,
+    if (after.deliverOnly != before.deliverOnly)
+      'deliver_only': after.deliverOnly,
+    if (after.deliverChatId != null) 'deliver_chat_id': after.deliverChatId,
+  };
+}
+
+/// Editing a webhook without changing its secret: the Console Agents plugin's
+/// `webhooks.update` (Hermes' own routes only re-create, which mints a new
+/// secret and breaks the sender's signature). Optional: without it, «Edit» is
+/// a re-create the owner confirms.
+abstract interface class HermesWebhookEditor {
+  /// The server announces `webhooks_update`.
+  Future<bool> keepsSecret();
+
+  /// Throws [WebhookEditConflict] when it changed meanwhile, and
+  /// [WebhookEditRefused] with the server's reason otherwise.
+  Future<WebhookRoute> updateWebhook(String name, Map<String, dynamic> changes);
+}
+
+/// The webhook changed at the same time (`busy`): read it again.
+final class WebhookEditConflict implements Exception {
+  const WebhookEditConflict();
+}
+
+/// The server refused the edit; [message] says why, as the server wrote it.
+final class WebhookEditRefused implements Exception {
+  const WebhookEditRefused(this.message, {this.gone = false});
+
+  final String message;
+
+  /// The webhook no longer exists.
+  final bool gone;
+
+  @override
+  String toString() => 'WebhookEditRefused';
 }

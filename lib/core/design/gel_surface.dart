@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
 import '../theme/app_theme.dart';
+import 'hermes_contrast.dart';
 import 'tokens.dart';
 
 /// The gel-glass of the buttons ("cristal plastilina"): the one primitive
@@ -23,7 +24,7 @@ import 'tokens.dart';
 /// own translucent [paintFill] when none is) so the look is the same with
 /// the blur off. Nothing animates at rest: a press compresses the gel by 4 %
 /// and slides the sheen, without interpolation when the system reduces
-/// motion. High contrast leaves the plain piece, without sheen or rims.
+/// motion. The system's high contrast changes nothing (HermesContrast).
 enum HermesGelTone { glass, accent }
 
 class HermesGelSurface extends StatefulWidget {
@@ -104,10 +105,13 @@ class _HermesGelSurfaceState extends State<HermesGelSurface> {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).hermes;
     final gel = HermesGel.of(colors);
-    // Only these two aspects: a gel on the chat foot must not rebuild on
-    // every keyboard frame (the view insets).
+    // Only this aspect: a gel on the chat foot must not rebuild on every
+    // keyboard frame (the view insets).
     final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    final flat = MediaQuery.maybeHighContrastOf(context) ?? false;
+    // Flat by token (solido-1459): no sheen, rims or glow on any phone.
+    // The app's high-contrast decision (HermesContrast: never, the same
+    // look on every phone) would ask for the same plain piece.
+    final flat = HermesGel.solid || HermesContrast.isHigh(context);
     final own = widget.pressed == null && widget.pressable;
     final pressed = (widget.pressed ?? _pressed) && widget.enabled;
     final accent = widget.tone == HermesGelTone.accent
@@ -123,7 +127,8 @@ class _HermesGelSurfaceState extends State<HermesGelSurface> {
         inset: widget.inset,
         foreground: false,
         accent: accent,
-        far: far,
+        // Solid: the accent itself, without its 135 degree gradient.
+        far: HermesGel.solid ? accent : far,
         fill: widget.paintFill ? gel.glassFill : null,
       ),
       foregroundPainter: _GelPainter(

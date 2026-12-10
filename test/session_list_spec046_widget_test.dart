@@ -15,7 +15,6 @@ import 'package:hermes_android/core/services/session_deletion.dart';
 import 'package:hermes_android/core/services/session_repository.dart';
 import 'package:hermes_android/core/services/tui_gateway_client.dart';
 import 'package:hermes_android/core/theme/app_theme.dart';
-import 'package:hermes_android/core/widgets/session_row_stop_control.dart';
 import 'package:hermes_android/l10n/app_localizations.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -222,6 +221,7 @@ void main() {
     await tester.pumpWidget(
       _host(
         SessionListScreen(
+          clockOverride: _listNow,
           connection: _connection(),
           connManager: await _manager(),
           clientOverride: gateway,
@@ -281,6 +281,7 @@ void main() {
     await tester.pumpWidget(
       _host(
         SessionListScreen(
+          clockOverride: _listNow,
           connection: _connection(),
           connManager: await _manager(),
           clientOverride: gateway,
@@ -340,6 +341,7 @@ void main() {
       await tester.pumpWidget(
         _host(
           SessionListScreen(
+            clockOverride: _listNow,
             connection: _connection(),
             connManager: await _manager(),
             clientOverride: gateway,
@@ -446,6 +448,7 @@ void main() {
       await tester.pumpWidget(
         _host(
           SessionListScreen(
+            clockOverride: _listNow,
             connection: _connection(),
             connManager: await _manager(),
             clientOverride: gateway,
@@ -538,6 +541,7 @@ void main() {
     await tester.pumpWidget(
       _host(
         SessionListScreen(
+          clockOverride: _listNow,
           connection: _connection(),
           connManager: await _manager(),
           clientOverride: gateway,
@@ -638,6 +642,7 @@ void main() {
     await tester.pumpWidget(
       _host(
         SessionListScreen(
+          clockOverride: _listNow,
           connection: _connection(),
           connManager: await _manager(),
           clientOverride: gateway,
@@ -723,6 +728,7 @@ void main() {
           child: child!,
         ),
         home: SessionListScreen(
+          clockOverride: _listNow,
           connection: _connection(),
           connManager: await _manager(),
           clientOverride: gateway,
@@ -780,6 +786,7 @@ void main() {
     await tester.pumpWidget(
       _host(
         SessionListScreen(
+          clockOverride: _listNow,
           connection: _connection(),
           connManager: await _manager(),
           clientOverride: gateway,
@@ -832,6 +839,7 @@ void main() {
     await tester.pumpWidget(
       _host(
         SessionListScreen(
+          clockOverride: _listNow,
           connection: _connection(),
           connManager: await _manager(),
           clientOverride: gateway,
@@ -906,6 +914,7 @@ void main() {
     await tester.pumpWidget(
       _host(
         SessionListScreen(
+          clockOverride: _listNow,
           connection: _connection(),
           connManager: await _manager(),
           clientOverride: gateway,
@@ -952,6 +961,7 @@ void main() {
     await tester.pumpWidget(
       _host(
         SessionListScreen(
+          clockOverride: _listNow,
           connection: _connection(),
           connManager: await _manager(),
           clientOverride: gateway,
@@ -998,6 +1008,7 @@ void main() {
     await tester.pumpWidget(
       _host(
         SessionListScreen(
+          clockOverride: _listNow,
           connection: _connection(),
           connManager: await _manager(),
           clientOverride: gateway,
@@ -1044,6 +1055,7 @@ void main() {
     await tester.pumpWidget(
       _host(
         SessionListScreen(
+          clockOverride: _listNow,
           connection: _connection(),
           connManager: await _manager(),
           clientOverride: gateway,
@@ -1112,6 +1124,7 @@ void main() {
       await tester.pumpWidget(
         _host(
           SessionListScreen(
+            clockOverride: _listNow,
             connection: _connection(),
             connManager: await _manager(),
             clientOverride: gateway,
@@ -1233,6 +1246,7 @@ void main() {
     await tester.pumpWidget(
       _host(
         SessionListScreen(
+          clockOverride: _listNow,
           connection: _connection(),
           connManager: await _manager(),
           clientOverride: gateway,
@@ -1298,7 +1312,7 @@ void main() {
       );
       expect(aggregate.isActive(_connectionId, 'default', id), isFalse);
     }
-    expect(find.byType(SessionRowStopControl), findsNothing);
+    expect(find.byKey(const ValueKey('session-row-stop')), findsNothing);
     // Empty roster after recovery too.
     rosterRows = const [];
     events.addError(StateError('flap'));
@@ -1306,7 +1320,7 @@ void main() {
     for (var i = 0; i < 8; i++) {
       await tester.pump(const Duration(seconds: 1));
     }
-    expect(find.byType(SessionRowStopControl), findsNothing);
+    expect(find.byKey(const ValueKey('session-row-stop')), findsNothing);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 61));
   });
@@ -1353,6 +1367,7 @@ void main() {
     await tester.pumpWidget(
       _host(
         SessionListScreen(
+          clockOverride: _listNow,
           connection: _connection(),
           connManager: await _manager(),
           clientOverride: _gateway(sessionsHttp()),
@@ -1429,6 +1444,7 @@ void main() {
     await tester.pumpWidget(
       _host(
         SessionListScreen(
+          clockOverride: _listNow,
           connection: _connection(),
           connManager: await _manager(),
           clientOverride: _gateway(sessionsHttp()),
@@ -1483,6 +1499,7 @@ void main() {
     await tester.pumpWidget(
       _host(
         SessionListScreen(
+          clockOverride: _listNow,
           connection: _connection(),
           connManager: await _manager(),
           clientOverride: _gateway(sessionsHttp()),
@@ -1530,6 +1547,7 @@ void main() {
     await tester.pumpWidget(
       _host(
         SessionListScreen(
+          clockOverride: _listNow,
           connection: _connection(),
           connManager: await _manager(),
           clientOverride: _gateway(sessionsHttp()),
@@ -1629,6 +1647,7 @@ void main() {
             child: child!,
           ),
           home: SessionListScreen(
+            clockOverride: _listNow,
             connection: _connection(),
             connManager: await _manager(),
             clientOverride: gateway,
@@ -1671,6 +1690,7 @@ void main() {
     await tester.pumpWidget(
       _host(
         SessionListScreen(
+          clockOverride: _listNow,
           connection: _connection(),
           connManager: await _manager(),
           clientOverride: gateway,
@@ -1740,6 +1760,7 @@ void main() {
       await tester.pumpWidget(
         _host(
           SessionListScreen(
+            clockOverride: _listNow,
             connection: _connection(),
             connManager: await _manager(),
             clientOverride: gateway,
@@ -1801,6 +1822,7 @@ void main() {
       await tester.pumpWidget(
         _host(
           SessionListScreen(
+            clockOverride: _listNow,
             connection: _connection(),
             connManager: await _manager(),
             clientOverride: gateway,
@@ -1904,6 +1926,7 @@ void main() {
       await tester.pumpWidget(
         _host(
           SessionListScreen(
+            clockOverride: _listNow,
             connection: connection,
             connManager: await _manager(),
             clientOverride: gateway,
@@ -2049,6 +2072,7 @@ void main() {
       await tester.pumpWidget(
         _host(
           SessionListScreen(
+            clockOverride: _listNow,
             connection: connection,
             connManager: await _manager(),
             clientOverride: gateway,
@@ -2139,6 +2163,7 @@ void main() {
       await tester.pumpWidget(
         _host(
           SessionListScreen(
+            clockOverride: _listNow,
             connection: _connection(),
             connManager: await _manager(),
             clientOverride: gateway,
@@ -2216,6 +2241,7 @@ void main() {
     await tester.pumpWidget(
       _host(
         SessionListScreen(
+          clockOverride: _listNow,
           connection: _connection(),
           connManager: await _manager(),
           clientOverride: gateway,
@@ -2292,6 +2318,7 @@ void main() {
     await tester.pumpWidget(
       _host(
         SessionListScreen(
+          clockOverride: _listNow,
           connection: _connection(),
           connManager: await _manager(),
           clientOverride: gateway,
@@ -2322,3 +2349,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 }
+
+/// L11: the list's clock at its fixtures' time. Closed chats older than a
+/// week on that clock fold into «Terminados»; these rows are recent there.
+DateTime _listNow() => DateTime.fromMillisecondsSinceEpoch(1784500600 * 1000);

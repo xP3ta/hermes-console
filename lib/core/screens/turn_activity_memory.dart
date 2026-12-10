@@ -1,4 +1,5 @@
 import '../models/activity_snapshot.dart' show isInternalActivityLabel;
+import '../models/subagent_activity.dart' show SubagentActivity;
 import '../services/session_reconciler.dart'
     show assistantActivityTraceKey, normalizeAssistantActivityTrace;
 import '../utils/chat_turn.dart';
@@ -46,15 +47,51 @@ class TurnActivityMemory {
     }
   }
 
+  /// L9 (as T3): the delegated children of a turn, as last seen while it
+  /// ran, so its finished answer keeps their cards under «Trabajó ›».
+  /// In memory only, like the count; never carried to another turn.
+  static const subagentsKey = '_activity_subagents';
+  final Map<int, List<SubagentActivity>> _subagentsByTurn = {};
+
+  /// The roster of [turnRevision] as it is now; an empty one never erases
+  /// what was seen.
+  void observeSubagents(int turnRevision, List<SubagentActivity> subagents) {
+    if (subagents.isEmpty) return;
+    _subagentsByTurn[turnRevision] = List.unmodifiable(subagents);
+    while (_subagentsByTurn.length > capacity) {
+      _subagentsByTurn.remove(_subagentsByTurn.keys.first);
+    }
+  }
+
+  /// After its turn: the children already seen in [turnRevision] take
+  /// their live version from [roster] (a child that ends after the turn,
+  /// or keeps working in the background), until all of them are terminal.
+  /// Never adds a child the turn did not have.
+  void settleSubagents(int turnRevision, List<SubagentActivity> roster) {
+    final seen = _subagentsByTurn[turnRevision];
+    if (seen == null || seen.every((a) => a.isTerminal)) return;
+    final live = {for (final a in roster) a.key: a};
+    final next = [for (final a in seen) live[a.key] ?? a];
+    final changed = [
+      for (var i = 0; i < seen.length; i++) !identical(seen[i], next[i]),
+    ].contains(true);
+    if (changed) _subagentsByTurn[turnRevision] = List.unmodifiable(next);
+  }
+
   Map<String, dynamic> withDelegates(
     Map<String, dynamic> row,
     int turnRevision,
   ) {
     final count = _delegatedByTurn[turnRevision] ?? 0;
-    if (count <= (row[delegatedCountKey] as int? ?? 0)) return row;
+    final subagents = _subagentsByTurn[turnRevision];
+    final moreCount = count > (row[delegatedCountKey] as int? ?? 0);
+    final newRoster =
+        subagents != null && !identical(subagents, row[subagentsKey]);
+    if (!moreCount && !newRoster) return row;
     return Map<String, dynamic>.unmodifiable({
       ...row,
-      delegatedCountKey: count,
+      if (moreCount) delegatedCountKey: count,
+      if (newRoster) subagentsKey: subagents,
     });
   }
 
@@ -88,6 +125,14 @@ class TurnActivityMemory {
       row = Map<String, dynamic>.unmodifiable({
         ...row,
         delegatedCountKey: known.row[delegatedCountKey],
+      });
+    }
+    if (known != null &&
+        known.row[subagentsKey] != null &&
+        row[subagentsKey] == null) {
+      row = Map<String, dynamic>.unmodifiable({
+        ...row,
+        subagentsKey: known.row[subagentsKey],
       });
     }
     var result = row;

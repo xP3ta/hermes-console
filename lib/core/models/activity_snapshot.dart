@@ -77,10 +77,36 @@ final class ActivityStep {
 
   /// The command in full for the live row («uname -a»), masked; null for a
   /// step that is not a command or whose command is not safe to show.
-  String? get commandLine => kind == ActivityStepKind.tool &&
+  String? get commandLine =>
+      kind == ActivityStepKind.tool &&
           _commandDetailTool(_detailTool(label)) &&
           _detail != null
       ? maskedCommandLine(_detail)
+      : null;
+
+  /// This step ended with [status] (and [duration]): the same step with its
+  /// original detail kept. Rebuilding it from [detail] would keep only the
+  /// projection (a command's executable), and its [fullCommandLine] with
+  /// it (L5). [title] is not carried, as the rebuilt steps never did.
+  ActivityStep ended(ActivityStepStatus status, {Duration? duration}) =>
+      ActivityStep(
+        id: id,
+        kind: kind,
+        label: label,
+        status: status,
+        detail: _detail,
+        startedAt: startedAt,
+        duration: duration,
+        text: text,
+      );
+
+  /// [commandLine] without its one-line cap, for a step opened to be read
+  /// (a thread's tool row, L5): the same masking, null when not safe.
+  String? get fullCommandLine =>
+      kind == ActivityStepKind.tool &&
+          _commandDetailTool(_detailTool(label)) &&
+          _detail != null
+      ? maskedCommandLine(_detail, max: _fullCommandChars)
       : null;
 
   final DateTime? startedAt;
@@ -215,7 +241,7 @@ String? _detailFile(String value) {
   return _cap(name);
 }
 
-/// A skill's namespace: a plugin's (`omh:web-research`) or a category's
+/// A skill's namespace: a plugin's (`kit:web-research`) or a category's
 /// (`research:current-news`), as Hermes resolves `namespace:name`
 /// (`agent/skill_utils.py` `is_valid_namespace`). Narrower than the server's
 /// grammar on purpose: it starts with a letter and has at least two
@@ -284,7 +310,9 @@ String? _maskDisplayToken(String token) {
     }
     return token;
   }
-  final assignment = RegExp(r'^([A-Za-z_][A-Za-z0-9_]*)=(.*)$').firstMatch(token);
+  final assignment = RegExp(
+    r'^([A-Za-z_][A-Za-z0-9_]*)=(.*)$',
+  ).firstMatch(token);
   if (assignment != null && assignment.group(2)!.isNotEmpty) {
     return '${assignment.group(1)}=•••';
   }
@@ -302,6 +330,10 @@ String? _maskDisplayLine(String line) {
   return out.join(' ');
 }
 
+/// The longest command [maskedCommandLine] reads, and so the cap of
+/// [ActivityStep.fullCommandLine].
+const int _fullCommandChars = 4096;
+
 /// The command the user can read in the live row, «uname -a» or «ls /tmp».
 ///
 /// Complete (the approved v4 video) but never a secret: the first line only;
@@ -311,7 +343,7 @@ String? _maskDisplayLine(String line) {
 /// executable alone. URL queries and `NAME=value` values are masked. The
 /// executable is shown by name, never by absolute path.
 String? maskedCommandLine(String raw, {int max = 64}) {
-  if (raw.length > 4096) return null;
+  if (raw.length > _fullCommandChars) return null;
   final first = raw.split(RegExp(r'[\r\n]')).first.trim();
   if (first.isEmpty || _detailControls.hasMatch(first)) return null;
   if (_secretLike.hasMatch(first) || _credentialShape.hasMatch(first)) {
@@ -435,28 +467,29 @@ String? activityToolDetail(String tool, Object? args) {
 /// The tools that write the agent's persistent memory (or user profile), by
 /// canonical name (lowercase, words joined by `_`). The ONE place to extend
 /// when another memory tool shows up: `memory` is Hermes' own; `omh_remember`
-/// is the OMH plugin's save/recall tool (shown as «Omh Remember»).
+/// is the memory plugin's save/recall tool.
 const Set<String> memoryToolNames = {'memory', 'omh_remember'};
 
-/// The OMH plugin's save/recall tool, which answers with `status` rather
+/// The memory plugin's save/recall tool, which answers with `status` rather
 /// than `success`.
-const String omhRememberTool = 'omh_remember';
+const String pluginRememberTool = 'omh_remember';
 
 final RegExp _toolNameBreaks = RegExp(r'[\s\-.]+');
 
-/// `Omh Remember`, `omh-remember` and `omh_remember` are the same tool.
+/// Spelling variants of the plugin's tool name (title-cased, hyphenated)
+/// are the same tool as `omh_remember`.
 String canonicalMemoryToolName(String label) =>
     label.trim().toLowerCase().replaceAll(_toolNameBreaks, '_');
 
 bool isMemoryTool(String label) =>
     memoryToolNames.contains(canonicalMemoryToolName(label));
 
-bool _isOmhRemember(String tool) =>
-    canonicalMemoryToolName(tool) == omhRememberTool;
+bool _isPluginRemember(String tool) =>
+    canonicalMemoryToolName(tool) == pluginRememberTool;
 
-/// OMH `status` values that mean the record is now stored. `pending_review`
-/// (queued), `refused` and `error` are NOT stored.
-const Set<String> _omhLandedStatuses = {
+/// The plugin's `status` values that mean the record is now stored.
+/// `pending_review` (queued), `refused` and `error` are NOT stored.
+const Set<String> _pluginLandedStatuses = {
   'remembered',
   'corrected',
   'already_remembered',
@@ -508,7 +541,7 @@ final class MemoryWrite {
   final bool landed;
 
   /// The result said, in so many words, that nothing was stored (`success:
-  /// false`, an OMH `refused`/`error`). Not set while a write is merely
+  /// false`, a plugin `refused`/`error`). Not set while a write is merely
   /// queued for approval, nor when there was no parsable result.
   final bool rejected;
 
@@ -550,7 +583,7 @@ final class MemoryWrite {
     if (!isMemoryTool(tool)) return null;
     final record = _memoryRecord(args);
     if (record == null) return null;
-    if (_isOmhRemember(tool)) {
+    if (_isPluginRemember(tool)) {
       // `recall` only reads; a save with `replaces` updates a record.
       final act = (record['action'] ?? 'save').toString().trim().toLowerCase();
       if (act != 'save') return null;
@@ -607,7 +640,7 @@ final class MemoryWrite {
   static MemoryWrite? settle(MemoryWrite? call, Object? result) {
     final record = _memoryRecord(result);
     if (record == null) return call;
-    if (_isOmhResult(record)) {
+    if (_isPluginRememberResult(record)) {
       // A recall reads; it never earns a write.
       if (record['action'] == 'recall') return call;
       final replaced =
@@ -682,8 +715,8 @@ Map? _memoryRecord(Object? raw) {
 
 /// An `omh_remember` answer: it carries `status` (and its plugin/schema
 /// marks) instead of `success`.
-bool _isOmhResult(Map record) =>
-    record['plugin_tool'] == omhRememberTool ||
+bool _isPluginRememberResult(Map record) =>
+    record['plugin_tool'] == pluginRememberTool ||
     (record['schema_version'] is String &&
         (record['schema_version'] as String).startsWith('omh_memory_') &&
         !record.containsKey('success'));
@@ -693,9 +726,9 @@ bool _isOmhResult(Map record) =>
 bool memoryResultLanded(Object? result) {
   final record = _memoryRecord(result);
   if (record == null) return false;
-  if (_isOmhResult(record)) {
+  if (_isPluginRememberResult(record)) {
     return record['action'] != 'recall' &&
-        _omhLandedStatuses.contains(record['status']);
+        _pluginLandedStatuses.contains(record['status']);
   }
   return record['success'] == true &&
       record['staged'] != true &&
@@ -729,6 +762,7 @@ final class ActivitySnapshot {
     this.passiveRemote = false,
     this.liveReasoning,
     this.subagentsAbsentConfirmed = const {},
+    this.goalOutlivedStop = false,
   });
 
   static const ActivitySnapshot idle = ActivitySnapshot();
@@ -739,6 +773,11 @@ final class ActivitySnapshot {
   /// nombra, sin fila viva ni terminal: «no activos», resultado no
   /// disponible. Solo el agregado de ocupación deja de contarlas.
   final Set<SubagentActivityKey> subagentsAbsentConfirmed;
+
+  /// The reader stopped only the turn and the goal stayed active on the
+  /// server: it does nothing until the next message. Never while a turn
+  /// runs here or on another surface.
+  final bool goalOutlivedStop;
 
   /// Las tareas se enseñan mientras hay un turno vivo, también de otra
   /// superficie; por defecto, el mismo [turnActive].
@@ -789,7 +828,43 @@ final class ActivitySnapshot {
   bool get showTasks => hasTasks && (tasksActive ?? turnActive);
 
   int get backgroundCount =>
-      processes.length + schedules.length + (goal == null ? 0 : 1);
+      processes.length + liveSchedules.length + (liveGoal == null ? 0 : 1);
+
+  /// The goal while it works (active, waiting). One that ended (done,
+  /// completed, cancelled, failed, cleared) or is paused is not background
+  /// work: it is not counted (owner, Fold, APK 14051).
+  SessionActivityGoal? get liveGoal =>
+      goal != null && sessionGoalWorks(goal!.status) ? goal : null;
+
+  /// The goal paused («En espera»): listed, with its Reanudar, but neither
+  /// counted nor busy.
+  SessionActivityGoal? get pausedGoal =>
+      goal != null && goal!.status.trim().toLowerCase() == 'paused'
+      ? goal
+      : null;
+
+  /// The goal that ended and waits to be cleared on the server.
+  SessionActivityGoal? get endedGoal =>
+      goal != null && sessionGoalEnded(goal!.status) ? goal : null;
+
+  /// Loops and heartbeats that still run; one that ended waits to be
+  /// cleared ([endedSchedules]) and is not counted.
+  List<SessionActivitySchedule> get liveSchedules =>
+      schedules.where((it) => sessionScheduleRuns(it.status)).toList();
+
+  /// Loops and heartbeats that ended and wait to be cleared.
+  List<SessionActivitySchedule> get endedSchedules =>
+      schedules.where((it) => sessionScheduleEnded(it.status)).toList();
+
+  /// What rests here without working: the goal paused, the goal and the
+  /// loops that ended. It is shown (with its Reanudar or its Limpiar) but
+  /// never counted as background work nor made to look busy.
+  int get restingCount =>
+      (pausedGoal == null ? 0 : 1) +
+      (endedGoal == null ? 0 : 1) +
+      endedSchedules.length;
+
+  bool get hasRestingWork => restingCount > 0;
 
   int get subagentLive => subagents
       .where((a) => !a.isTerminal && a.phase != SubagentActivityPhase.unknown)
@@ -843,7 +918,8 @@ final class ActivitySnapshot {
           subagentGenericCount == other.subagentGenericCount &&
           passiveRemote == other.passiveRemote &&
           liveReasoning == other.liveReasoning &&
-          setEquals(subagentsAbsentConfirmed, other.subagentsAbsentConfirmed);
+          setEquals(subagentsAbsentConfirmed, other.subagentsAbsentConfirmed) &&
+          goalOutlivedStop == other.goalOutlivedStop;
 
   @override
   int get hashCode => Object.hashAll([
@@ -867,6 +943,7 @@ final class ActivitySnapshot {
     passiveRemote,
     liveReasoning,
     Object.hashAllUnordered(subagentsAbsentConfirmed),
+    goalOutlivedStop,
   ]);
 
   ActivitySnapshot withTasksActive(bool value) => ActivitySnapshot(
@@ -890,6 +967,7 @@ final class ActivitySnapshot {
     passiveRemote: passiveRemote,
     liveReasoning: liveReasoning,
     subagentsAbsentConfirmed: subagentsAbsentConfirmed,
+    goalOutlivedStop: goalOutlivedStop,
   );
 
   ActivitySnapshot copyWith({
@@ -922,6 +1000,7 @@ final class ActivitySnapshot {
     passiveRemote: passiveRemote,
     liveReasoning: liveReasoning,
     subagentsAbsentConfirmed: subagentsAbsentConfirmed,
+    goalOutlivedStop: goalOutlivedStop,
   );
 
   static const ActivitySteps noSteps = (

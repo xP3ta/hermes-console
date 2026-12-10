@@ -1,6 +1,7 @@
 import 'package:hermes_android/core/design/hicons.dart';
 
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -27,6 +28,7 @@ import '../../theme/app_theme.dart';
 import '../../utils/server_path.dart';
 import '../artifact_viewer/artifact_viewer_screen.dart';
 import '../../design/edges.dart';
+import '../../design/tokens.dart' show HermesRadius, HermesSpace, HermesType;
 import '../hermes_app_bar.dart';
 import '../hermes_notice.dart';
 import '../hermes_ui.dart' show HermesPanel;
@@ -347,9 +349,117 @@ class _ProjectFilesBrowserState extends State<ProjectFilesBrowser> {
   bool _busy = false;
   final GlobalKey _addAnchor = GlobalKey();
 
+  /// The picker's branch badges of the listing on screen, each folder
+  /// read once per visit: a folder opened again is asked again.
+  final Map<String, Future<String?>> _branches = {};
+
+  /// In the folder picker, the branch of [path] when it is a repository's
+  /// root (Desktop's `desktopGitRoot`); only for the first
+  /// [projectPickerBadgeLimit] entries, two reads each.
+  Widget? _branchBadge(String path, int index) {
+    final controller = widget.controller;
+    final git = controller.gateway;
+    if (!controller.pickFolders ||
+        git is! HermesProjectFolderGitGateway ||
+        index >= projectPickerBadgeLimit) {
+      return null;
+    }
+    final folderGit = git as HermesProjectFolderGitGateway;
+    return _FolderBranchBadge(
+      key: ValueKey('pf-git-badge-$path'),
+      branch: _branches[path] ??= _askBranch(folderGit, path),
+    );
+  }
+
+  /// Branch reads of this listing waiting for a slot; at most
+  /// [projectPickerBadgeReads] of them run at once (each is a `git status`
+  /// on the server).
+  final Queue<(String, Completer<String?>)> _badgeWaiting = Queue();
+  int _badgeRunning = 0;
+
+  /// The listing the queue reads: bumped when another folder opens (also
+  /// one still loading, empty or with files only) and when the picker
+  /// closes. A read of an older listing neither holds a slot of this one
+  /// nor stops it with a late 404.
+  int _badgeListing = 0;
+  String? _badgePath;
+  bool _badgeClosed = false;
+
+  /// A route of the badge is missing in this listing: no other folder of
+  /// it is asked.
+  bool _badgeUnsupported = false;
+
+  void _onBrowse() {
+    final path = widget.controller.path;
+    if (path == _badgePath) return;
+    _badgePath = path;
+    _newBadgeListing();
+  }
+
+  void _newBadgeListing() {
+    _badgeListing++;
+    _badgeRunning = 0;
+    _badgeUnsupported = false;
+    while (_badgeWaiting.isNotEmpty) {
+      _badgeWaiting.removeFirst().$2.complete(null);
+    }
+    _branches.clear();
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_onBrowse);
+    _badgeClosed = true;
+    _newBadgeListing();
+    super.dispose();
+  }
+
+  Future<String?> _askBranch(HermesProjectFolderGitGateway git, String path) {
+    final answer = Completer<String?>();
+    _badgeWaiting.add((path, answer));
+    _nextBadges(git);
+    return answer.future;
+  }
+
+  void _nextBadges(HermesProjectFolderGitGateway git) {
+    if (_badgeClosed) return;
+    while (_badgeRunning < projectPickerBadgeReads &&
+        _badgeWaiting.isNotEmpty) {
+      final (path, answer) = _badgeWaiting.removeFirst();
+      if (_badgeUnsupported) {
+        answer.complete(null);
+        continue;
+      }
+      _badgeRunning++;
+      final listing = _badgeListing;
+      bool current() => listing == _badgeListing && !_badgeClosed;
+      git
+          .projectFolderBranch(path)
+          .then(
+            answer.complete,
+            onError: (Object error) {
+              if (current() &&
+                  error is DesktopControlFailure &&
+                  error.kind == DesktopControlFailureKind.unsupported) {
+                _badgeUnsupported = true;
+              }
+              answer.complete(null);
+            },
+          )
+          .whenComplete(() {
+            // A read of an older listing gave its slot back already.
+            if (!current()) return;
+            _badgeRunning--;
+            _nextBadges(git);
+          });
+    }
+  }
+
   @override
   void initState() {
     super.initState();
+    _badgePath = widget.controller.path;
+    widget.controller.addListener(_onBrowse);
     // Listing starts after this frame: notifying mid-build would mark the
     // enclosing builders dirty while the tree is still building.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -389,8 +499,9 @@ class _ProjectFilesBrowserState extends State<ProjectFilesBrowser> {
 
   void _snack(String text, {HermesNoticeKind? kind}) {
     if (!mounted) return;
-    HermesNotice.of(context)
-        .showSnackBar(SnackBar(content: Text(text)), kind: kind);
+    HermesNotice.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(text)), kind: kind);
   }
 
   Future<void> _openFile(ProjectFsEntry entry) async {
@@ -892,7 +1003,7 @@ class _ProjectFilesBrowserState extends State<ProjectFilesBrowser> {
         HermesListGroup(
           showSurface: widget.showListSurface,
           children: [
-            for (final entry in listing.entries)
+            for (final (index, entry) in listing.entries.indexed)
               HermesListRow(
                 key: ValueKey('pf1215-fs-entry-${entry.path}'),
                 leading: Icon(
@@ -906,6 +1017,9 @@ class _ProjectFilesBrowserState extends State<ProjectFilesBrowser> {
                 ),
                 title: entry.name,
                 showChevron: entry.isDirectory && !deletable,
+                // The branch pill is added before the chevron, never
+                // instead of it.
+                chevronAfterTrailing: controller.pickFolders,
                 trailing: _opening == entry.path
                     ? const SizedBox.square(
                         dimension: 18,
@@ -918,6 +1032,8 @@ class _ProjectFilesBrowserState extends State<ProjectFilesBrowser> {
                         onPressed: (anchor) =>
                             unawaited(_openEntryMenu(entry, anchor)),
                       )
+                    : entry.isDirectory
+                    ? _branchBadge(entry.path, index)
                     : null,
                 muted: controller.pickFolders && !entry.isDirectory,
                 onTap: entry.isDirectory
@@ -1230,6 +1346,65 @@ class _EditableTextViewerState extends State<_EditableTextViewer> {
           : null,
     );
   }
+}
+
+/// Folders of one listing the picker asks the branch of.
+const int projectPickerBadgeLimit = 48;
+
+/// Branch reads of the picker running at once.
+const int projectPickerBadgeReads = 4;
+
+/// A folder's branch in the picker: a pill once the server said the
+/// folder is a repository's root; nothing otherwise.
+class _FolderBranchBadge extends StatelessWidget {
+  const _FolderBranchBadge({required this.branch, super.key});
+
+  final Future<String?> branch;
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<String?>(
+    future: branch,
+    builder: (context, snapshot) {
+      final name = snapshot.data;
+      if (name == null || name.isEmpty) return const SizedBox.shrink();
+      final colors = Theme.of(context).hermes;
+      return ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 150),
+        child: Container(
+          padding: const EdgeInsets.symmetric(
+            horizontal: HermesSpace.x2,
+            vertical: HermesSpace.x1,
+          ),
+          decoration: BoxDecoration(
+            color: colors.surfaceVariant,
+            borderRadius: BorderRadius.circular(HermesRadius.tag),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                HIcons.call_split_rounded,
+                size: 14,
+                color: colors.textSecondary,
+              ),
+              const SizedBox(width: HermesSpace.x1),
+              Flexible(
+                child: Text(
+                  name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: HermesType.support.copyWith(
+                    color: colors.textPrimary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
 }
 
 /// Picks a folder on the Hermes host, never on the phone: Desktop's remote

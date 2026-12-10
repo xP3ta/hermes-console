@@ -162,9 +162,12 @@ class HermesFloatingSurface extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final chrome = HermesChrome.ofContext(context);
+    // Solid (L3): a lifted window is a surface like the rest, its fill and
+    // its hairline, without the glow, the rim of light or the deep shadow.
+    final glassy = lifted && !HermesChrome.solid;
     // Lifted, the rim of light is painted over the edge instead.
     final outlined = shape.copyWith(
-      side: lifted ? BorderSide.none : BorderSide(color: chrome.line),
+      side: glassy ? BorderSide.none : BorderSide(color: chrome.line),
     );
     Widget content = Padding(padding: padding, child: child);
     if (onTap != null || onLongPress != null) {
@@ -195,7 +198,7 @@ class HermesFloatingSurface extends StatelessWidget {
       child: IconTheme.merge(
         data: IconThemeData(color: chrome.ink),
         child: _withGlow(
-          lifted,
+          glassy,
           chrome.dark,
           text == null
               ? DefaultTextStyle.merge(
@@ -224,9 +227,14 @@ class HermesFloatingSurface extends StatelessWidget {
         shape: shape,
         shadows: !shadow || glass != null
             ? const []
-            : lifted
+            : glassy
             ? _depth(chrome)
-            : chrome.shadow,
+            // solido-1459: what floats over the chat (header, pills) has no
+            // shadow; a modal surface (menu, sheet, dialog) keeps its own
+            // (none while solid, L3: HermesChrome.shadow).
+            : modal
+            ? chrome.shadow
+            : HermesChrome.floatingShadow,
       ),
       child: body,
     );
@@ -315,7 +323,7 @@ class _RoundShadow extends StatelessWidget {
       child: DecoratedBox(
         decoration: ShapeDecoration(
           shape: const CircleBorder(),
-          shadows: glass == null ? chrome.shadow : const [],
+          shadows: glass == null ? HermesChrome.floatingShadow : const [],
         ),
       ),
     );

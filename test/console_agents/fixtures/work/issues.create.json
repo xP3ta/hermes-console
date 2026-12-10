@@ -1,0 +1,23 @@
+{
+  "method": "issues.create",
+  "request": {
+    "jsonrpc": "2.0",
+    "id": 41,
+    "method": "issues.create",
+    "params": {
+      "folder": "/home/me/work/tienda",
+      "source": "github",
+      "title": "Exportar a Excel falla con 0 pedidos",
+      "body": "Pasos…",
+      "confirm": true
+    }
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 41,
+    "result": {
+      "number": 43,
+      "url": "https://github.com/acme/tienda/issues/43"
+    }
+  }
+}

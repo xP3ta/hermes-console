@@ -369,4 +369,66 @@ void main() {
       await tunnels.closeAll();
     });
   });
+
+  // Android integration (28 Nov): reading a new server key and then trusting
+  // it ended in «Timed out (host/port unreachable)»: the 20 s of the tunnel
+  // (15 s of the terminal) counted the time the dialog was open.
+  group('the clock stops while the server key is read', () {
+    test('a slow «Trust» is not a timeout', () async {
+      final rig = TunnelRig()
+        ..prompt = const SshHostKeyPrompt(
+          type: 'ssh-ed25519',
+          fingerprint: 'SHA256:new',
+          isNew: true,
+          changed: false,
+        );
+      final tunnels = rig.tunnels(
+        limits: const TunnelLimits(
+          connectTimeout: Duration(milliseconds: 60),
+          forwardTimeout: Duration(milliseconds: 80),
+          halfCloseGrace: Duration(milliseconds: 80),
+        ),
+      );
+      final port = await tunnels.open(
+        fakeSpec(),
+        onHostKey: (_) async {
+          await Future<void>.delayed(const Duration(milliseconds: 250));
+          return true;
+        },
+      );
+      expect(port, isNotNull);
+      expect(rig.hostKeyAnswers, [true]);
+      await tunnels.closeAll();
+    });
+
+    test('outside the dialog the limit still holds', () async {
+      final clock = HostKeyClock(const Duration(milliseconds: 40));
+      await expectLater(
+        clock.guard(Completer<void>().future),
+        throwsA(isA<TimeoutException>()),
+      );
+    });
+
+    test('the limit starts again, whole, after the answer', () async {
+      final clock = HostKeyClock(const Duration(milliseconds: 60));
+      final decide = clock.wrap((_) async {
+        await Future<void>.delayed(const Duration(milliseconds: 150));
+        return true;
+      });
+      final work = () async {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        await decide(
+          const SshHostKeyPrompt(
+            type: 'ssh-ed25519',
+            fingerprint: 'SHA256:x',
+            isNew: true,
+            changed: false,
+          ),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 30));
+        return 'up';
+      }();
+      expect(await clock.guard(work), 'up');
+    });
+  });
 }

@@ -15,7 +15,7 @@ import 'package:flutter/rendering.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../theme/soft_tokens.dart';
-import '../../design/tokens.dart' show HermesSpace;
+import '../../design/tokens.dart' show HermesChrome, HermesSpace;
 import '../../widgets/hermes_app_bar.dart';
 import 'home_board_catalog.dart';
 import 'home_board_data.dart';
@@ -31,6 +31,10 @@ abstract final class HomeBoardMotion {
   static const holdSlop = 9.0;
   static const reflow = Duration(milliseconds: 210);
   static const wiggleDegrees = 0.55;
+
+  /// How much closer to a card that already was under it a lifted widget
+  /// has to come before they swap ([HomeBoardViewState]).
+  static const liftSlack = 24.0;
 
   /// Opacity of a card's content while the board is edited.
   static const editContent = 0.6;
@@ -88,6 +92,35 @@ final class HomeBoardGeometry {
   };
 
   double get height => plan.rows * rowHeight + (plan.rows - 1) * _gap;
+
+  /// Where each widget of [HomeBoardPlan.placed] is painted while the board
+  /// is used. A card that is [shorter] than its place (id to height) gives
+  /// the rest to the widgets under it, which move up: column by column, so
+  /// one that also sits under a full card stays where it is.
+  List<Rect> compacted(Map<String, double> shorter) {
+    final rects = [for (final slot in plan.slots) rectOf(slot)];
+    if (shorter.isEmpty) return rects;
+    final saved = List.filled(columns, 0.0);
+    final order = [for (var i = 0; i < rects.length; i++) i]
+      ..sort((a, b) => plan.slots[a].row.compareTo(plan.slots[b].row));
+    for (final i in order) {
+      final slot = plan.slots[i];
+      final under = saved.sublist(slot.col, slot.col + slot.cols);
+      final shift = under.reduce(math.min);
+      final full = rects[i];
+      final height = math.min(
+        full.height,
+        shorter[plan.placed[i].id] ?? full.height,
+      );
+      rects[i] = Rect.fromLTWH(full.left, full.top - shift, full.width, height);
+      saved.fillRange(
+        slot.col,
+        slot.col + slot.cols,
+        shift + full.height - height,
+      );
+    }
+    return rects;
+  }
 }
 
 class HomeBoardView extends StatefulWidget {
@@ -145,6 +178,13 @@ class HomeBoardViewState extends State<HomeBoardView>
   Offset _grab = Offset.zero;
   List<String>? _order;
   String? _lastSwap;
+
+  /// Where each widget was painted by the last build, in board coordinates.
+  Map<String, Rect> _painted = const {};
+
+  /// Where the finger lifted a widget that was painted out of its cell
+  /// (moved up under a shorter card); null for one lifted from its cell.
+  Offset? _liftedAt;
 
   /// The widget whose size control is open.
   String? _sizingId;
@@ -238,7 +278,10 @@ class HomeBoardViewState extends State<HomeBoardView>
       setEditing(true);
     }
     final local = _toBoard(global);
-    final rect = _geometry?.rect(id);
+    final cell = _geometry?.rect(id);
+    // It is lifted from where it is seen, so it stays under the finger.
+    final rect = _painted[id] ?? cell;
+    _liftedAt = rect?.topLeft == cell?.topLeft ? null : global;
     setState(() {
       _pressedId = null;
       _sizingId = null;
@@ -269,13 +312,29 @@ class HomeBoardViewState extends State<HomeBoardView>
       return;
     }
     final own = geometry.rect(id);
-    final center =
-        local - _grab + (own?.size.center(Offset.zero) ?? Offset.zero);
+    final toCenter = (own?.size.center(Offset.zero) ?? Offset.zero) - _grab;
+    final center = local + toCenter;
+    // The cells opened under a widget that had moved up: what is under it
+    // since then swaps only once it is dragged towards it.
+    final lifted = switch (_liftedAt) {
+      final at? => _toBoard(at),
+      null => null,
+    };
+    bool underSinceLift(Rect rect) {
+      if (lifted == null) return false;
+      final from = lifted + toCenter;
+      return rect.contains(from) &&
+          (center - rect.center).distance >
+              (from - rect.center).distance - HomeBoardMotion.liftSlack;
+    }
+
     String? target;
     for (final other in geometry.plan.placed) {
       if (other.id == id) continue;
       final rect = geometry.rect(other.id);
-      if (rect != null && rect.deflate(8).contains(center)) {
+      if (rect != null &&
+          rect.deflate(8).contains(center) &&
+          !underSinceLift(rect)) {
         target = other.id;
         break;
       }
@@ -598,10 +657,23 @@ class HomeBoardViewState extends State<HomeBoardView>
         if (plan.placed[i].id == dragId) i,
     ];
     final shown = plan.shown;
+    // In edit mode every card shows its whole cell: that is what is dragged
+    // and resized.
+    final rects = geometry.compacted({
+      if (!_editing)
+        for (final (i, item) in shown.indexed)
+          item.id: ?homeWidgetContentHeight(
+            context,
+            item,
+            widget.data,
+            geometry.rectOf(plan.slots[i]).height,
+          ),
+    });
+    _painted = {for (final (i, item) in shown.indexed) item.id: rects[i]};
     for (final i in order) {
       final item = shown[i];
       final dragging = item.id == dragId;
-      var rect = geometry.rectOf(plan.slots[i]);
+      var rect = rects[i];
       if (dragging) {
         final local = _toBoard(_dragGlobal);
         if (local != null) rect = (local - _grab) & rect.size;
@@ -786,14 +858,10 @@ class HomeBoardViewState extends State<HomeBoardView>
                 shape: RoundedRectangleBorder(
                   borderRadius: HomeCard.radiusOf(context),
                 ),
+                // Arrastrada, flota: la sombra del chrome (ninguna en
+                // sólido, L3b); la levanta la escala.
                 shadows: dragging
-                    ? const [
-                        BoxShadow(
-                          color: Color(0x2E000000),
-                          blurRadius: 24,
-                          offset: Offset(0, 10),
-                        ),
-                      ]
+                    ? HermesChrome.ofContext(context).shadow
                     : const [],
               ),
               child: content,

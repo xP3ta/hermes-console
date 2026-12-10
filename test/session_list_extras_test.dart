@@ -41,6 +41,7 @@ Map<String, dynamic> _row(
   String? profile,
   int tokens = 0,
   double? cost,
+  bool ended = true,
 }) {
   final last = active.millisecondsSinceEpoch ~/ 1000;
   final start =
@@ -57,7 +58,7 @@ Map<String, dynamic> _row(
     'message_count': 2,
     'is_active': false,
     'started_at': start,
-    'ended_at': last,
+    if (ended) 'ended_at': last,
     'last_active': last,
     'archived': false,
     'cwd': ?cwd,
@@ -694,8 +695,8 @@ void main() {
       ], clock: () => at(2026, 10, 14, 5));
       await _pumpUntil(tester, find.text('De madrugada'));
       final s = strings(tester);
-      expect(find.text(s.sesDateYesterday.toUpperCase()), findsOneWidget);
-      expect(find.text(s.sesDateToday.toUpperCase()), findsNothing);
+      expect(find.text(s.sesDateYesterday), findsOneWidget);
+      expect(find.text(s.sesDateToday), findsNothing);
     });
 
     testWidgets('02:00 seen from 03:00 still shares the human day: today', (
@@ -706,21 +707,26 @@ void main() {
       ], clock: () => at(2026, 10, 14, 3));
       await _pumpUntil(tester, find.text('De madrugada'));
       final s = strings(tester);
-      expect(find.text(s.sesDateToday.toUpperCase()), findsOneWidget);
-      expect(find.text(s.sesDateYesterday.toUpperCase()), findsNothing);
+      expect(find.text(s.sesDateToday), findsOneWidget);
+      expect(find.text(s.sesDateYesterday), findsNothing);
     });
 
     testWidgets('weeks, months and years get their own sections', (
       tester,
     ) async {
+      // L11: open chats. Closed ones older than a week fold into
+      // «Terminados» at the foot, out of the dated sections.
       await pump(height: 7000, tester, [
-        _row('r1', title: 'Hoy mismo', active: at(2026, 10, 14, 9)),
-        _row('r2', title: 'Ayer', active: at(2026, 10, 13)),
-        _row('r3', title: 'Lunes', active: at(2026, 10, 12)),
-        _row('r4', title: 'Semana pasada', active: at(2026, 10, 7)),
-        _row('r5', title: 'Principios de mes', active: at(2026, 10, 2)),
-        _row('r6', title: 'En septiembre', active: at(2026, 9, 20)),
-        _row('r7', title: 'El año pasado', active: at(2025, 12, 20)),
+        for (final (id, title, active) in [
+          ('r1', 'Hoy mismo', at(2026, 10, 14, 9)),
+          ('r2', 'Ayer', at(2026, 10, 13)),
+          ('r3', 'Lunes', at(2026, 10, 12)),
+          ('r4', 'Semana pasada', at(2026, 10, 7)),
+          ('r5', 'Principios de mes', at(2026, 10, 2)),
+          ('r6', 'En septiembre', at(2026, 9, 20)),
+          ('r7', 'El año pasado', at(2025, 12, 20)),
+        ])
+          _row(id, title: title, active: active, ended: false),
       ]);
       await _pumpUntil(tester, find.text('Hoy mismo'));
       final s = strings(tester);
@@ -733,7 +739,18 @@ void main() {
         'Septiembre',
         'Diciembre de 2025',
       ]) {
-        expect(find.text(label.toUpperCase()), findsOneWidget, reason: label);
+        // v3: the header as it is written; a row's age may say the same
+        // word («Ayer»), so the header is looked up as a header.
+        expect(
+          find.descendant(
+            of: find.byWidgetPredicate(
+              (w) => w is Semantics && w.properties.header == true,
+            ),
+            matching: find.text(label),
+          ),
+          findsOneWidget,
+          reason: label,
+        );
       }
     });
   });
@@ -803,7 +820,7 @@ void main() {
       await chooseSort(tester, s.se1215SortTokens);
       expect(top(tester, 'Barata'), lessThan(top(tester, 'Intermedia')));
       expect(top(tester, 'Intermedia'), lessThan(top(tester, 'Cara')));
-      expect(find.text(s.sesDateToday.toUpperCase()), findsNothing);
+      expect(find.text(s.sesDateToday), findsNothing);
     });
 
     testWidgets('the choice survives reopening the screen', (tester) async {

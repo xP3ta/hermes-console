@@ -1,13 +1,15 @@
 // The "Apple light" pass of groups, panels and cards where the glass layer
 // is not worn: a SOLID body derived from the page (HermesBoxFill: lifted
-// towards white on a light page, mixed with white on a dark one), a soft
-// shadow on a light page and generous radii. Outlined profiles stay flat.
+// towards white on a light page, mixed with white on a dark one), on a light
+// page a contact shadow and the box's contour (solid, L3b: the wide shadow
+// was the glass's depth), and generous radii. Outlined profiles stay flat.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/design/tokens.dart';
 import 'package:hermes_android/core/theme/app_theme.dart';
 import 'package:hermes_android/core/theme/box_fill.dart';
 import 'package:hermes_android/core/theme/glass_look.dart';
+import 'package:hermes_android/core/theme/lines.dart';
 import 'package:hermes_android/core/theme/theme_contrast.dart';
 import 'package:hermes_android/core/widgets/hermes_ui.dart';
 
@@ -43,8 +45,8 @@ void main() {
   setUp(() => GlassLookPrefs.debugUse(GlassLookPrefs.inMemory(GlassLevel.off)));
   tearDown(() => GlassLookPrefs.debugUse(null));
 
-  testWidgets('a group on a light page: white body, soft shadow, generous '
-      'radius, no hard border', (tester) async {
+  testWidgets('a group on a light page: white body, contact shadow and the '
+      'box contour (solid, L3b), generous radius', (tester) async {
     await _pump(
       tester,
       'classic',
@@ -54,8 +56,16 @@ void main() {
     final theme = AppTheme.fromId('classic');
     expect(decoration.color, HermesBoxFill.of(theme.hermes).group);
     expect(decoration.color!.a, 1);
+    // A contact shadow only: nothing wider than the box shadows (L3b).
     expect(decoration.boxShadow, isNotEmpty);
-    expect(decoration.border, isNull);
+    for (final shadow in decoration.boxShadow!) {
+      expect(shadow.blurRadius, lessThanOrEqualTo(HermesGel.boxShadowBlurMax));
+    }
+    // The contour of a box against the page cuts the body out instead.
+    expect(
+      (decoration.border! as Border).top.color,
+      HermesLines.of(theme.hermes).contourOn(decoration.color!),
+    );
     expect(_radius(decoration), greaterThanOrEqualTo(HermesRadius.row));
     // The ink reads better on the new body than on the tint it replaces.
     final colors = theme.hermes;
@@ -80,6 +90,10 @@ void main() {
     expect(decoration.boxShadow, isNotEmpty);
     final colors = AppTheme.fromId('classic').hermes;
     expect(decoration.color, HermesBoxFill.of(colors).group);
+    expect(
+      (decoration.border! as Border).top.color,
+      HermesLines.of(colors).contourOn(decoration.color!),
+    );
   });
 
   testWidgets('a card on a light page: solid body, softer hairline, no shadow '
@@ -120,20 +134,23 @@ void main() {
     expect(decoration.boxShadow, isNull);
   });
 
-  testWidgets('high contrast: the group is the same solid body, light too', (
+  // r150-contraste (the owner): the same look on every phone. The system's high
+  // contrast (Android's moderate contrast_level=0.5 arrives as it) used to
+  // drop the soft light (no contact shadow); now the light page keeps it,
+  // exactly as without high contrast.
+  testWidgets('high contrast: the same soft light, contact shadow kept', (
     tester,
   ) async {
-    await _pump(
-      tester,
-      'classic',
-      const HermesGroup(children: [SizedBox(height: 40)]),
-      highContrast: true,
-    );
+    const group = HermesGroup(children: [SizedBox(height: 40)]);
+    await _pump(tester, 'classic', group);
+    final normal = _decoration(tester, HermesGroup);
+    expect(normal.boxShadow, isNotEmpty);
+    await _pump(tester, 'classic', group, highContrast: true);
     final decoration = _decoration(tester, HermesGroup);
     final colors = AppTheme.fromId('classic').hermes;
     expect(decoration.color, HermesBoxFill.of(colors).group);
     expect(decoration.color!.a, 1);
-    expect(decoration.boxShadow, isNull);
+    expect(decoration.boxShadow, normal.boxShadow);
   });
 
   test('every light preset: the soft body is not darker than the old tint', () {

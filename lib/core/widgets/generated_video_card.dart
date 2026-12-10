@@ -12,6 +12,7 @@ import '../theme/app_theme.dart';
 import '../theme/motion.dart';
 import 'accessible_fade.dart';
 import 'attachment_card.dart' show saveMediaToGallery, shareMediaFile;
+import 'themed_system_bars.dart';
 import 'video_player_controls.dart';
 
 /// Inline, non-autoplaying player for generated videos cached in app-private
@@ -589,12 +590,15 @@ class _GeneratedVideoViewerState extends State<_GeneratedVideoViewer> {
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _close();
       },
-      child: Scaffold(
-        backgroundColor: Colors.black,
-        body: SafeArea(
-          child: KeyedSubtree(
-            key: const ValueKey<String>('generated-video-viewer-safe-area'),
-            child: body,
+      // A black viewer in any theme: a black navigation bar under it.
+      child: SystemBarsOverDark(
+        child: Scaffold(
+          backgroundColor: Colors.black,
+          body: SafeArea(
+            child: KeyedSubtree(
+              key: const ValueKey<String>('generated-video-viewer-safe-area'),
+              child: body,
+            ),
           ),
         ),
       ),

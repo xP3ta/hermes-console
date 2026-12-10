@@ -156,6 +156,20 @@ void main() {
     'i18n131AiWebhooksNeedRestart',
     'i18n131AiWebhooksTab',
     'i18n131AiWebhooksUnavailable',
+    'i18n131AiR2EditConflict',
+    'i18n131AiR2EditFailed',
+    'i18n131AiR2EditFormTitle',
+    'i18n131AiR2EditGone',
+    'i18n131AiR2EditKeepsSecret',
+    'i18n131AiR2EditNewSecret',
+    'i18n131AiR2EditNothing',
+    'i18n131AiR2EditRecreateAction',
+    'i18n131AiR2EditRecreateBody',
+    'i18n131AiR2EditRecreateTitle',
+    'i18n131AiR2EditRefused',
+    'i18n131AiR2EditWebhook',
+    'i18n131AiR2SaveChanges',
+    'i18n131AiR2WebhookUpdated',
   };
   const languages = ['es', 'en', 'pt', 'de', 'fr', 'it', 'ja', 'ko', 'zh'];
   for (final lang in languages) {

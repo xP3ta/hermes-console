@@ -1,0 +1,79 @@
+{
+  "tool": "work_send",
+  "toolset": "console-work",
+  "schema": {
+    "name": "work_send",
+    "description": "Call this to give an instruction to the coding agents of a work thread you created. Plain text for the agent; it never answers a permission card.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "work",
+        "text"
+      ],
+      "properties": {
+        "work": {
+          "type": "string",
+          "pattern": "^wrk_[A-Za-z0-9_-]{22}$"
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 8000
+        },
+        "to": {
+          "type": "string",
+          "enum": [
+            "code",
+            "review"
+          ]
+        },
+        "when": {
+          "type": "string",
+          "enum": [
+            "now",
+            "after"
+          ],
+          "default": "after"
+        }
+      }
+    }
+  },
+  "call": {
+    "work": "wrk_Lg1nF1xAAAAAAAAAAAAAAA",
+    "text": "Usa 7 días exactos.",
+    "when": "after"
+  },
+  "result": {
+    "ok": true,
+    "delivered": "queued"
+  },
+  "refused": [
+    {
+      "call": {
+        "work": "wrk_Lg1nF1xAAAAAAAAAAAAAAA",
+        "text": "once"
+      },
+      "result": {
+        "ok": true,
+        "delivered": "queued"
+      }
+    },
+    {
+      "call": {
+        "work": "wrk_St0ppedAAAAAAAAAAAAAAA",
+        "text": "sigue"
+      },
+      "result": {
+        "ok": false,
+        "error": "the person stopped this thread; only they can start it again, in Console",
+        "reason": "stopped"
+      }
+    }
+  ],
+  "fallback": {
+    "ok": false,
+    "error": "Console Agents is not reachable from here",
+    "reason": "unavailable"
+  },
+  "notes": "fallback = answer when the tool cannot reach the plugin (§10.12). A refused 'once' in work_send shows the text is only text for the agent; the approval stays open."
+}

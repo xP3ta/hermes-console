@@ -11,12 +11,15 @@ import 'package:hermes_android/core/screens/artifacts_screen.dart';
 import 'package:hermes_android/core/services/app_error_log.dart';
 import 'package:hermes_android/core/services/connection_manager.dart';
 import 'package:hermes_android/core/services/global_artifacts.dart';
+import 'package:hermes_android/core/services/link_opening_prefs.dart';
 import 'package:hermes_android/core/theme/app_theme.dart';
 import 'package:hermes_android/core/widgets/hermes_drawer.dart';
 import 'package:hermes_android/l10n/app_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher_platform_interface/url_launcher_platform_interface.dart';
 
 import 'support/fake_global_artifacts_source.dart';
+import 'support/fake_webview_platform.dart';
 import 'support/malformed_artifact_rows.dart';
 
 final _connection = SavedConnection(
@@ -113,8 +116,8 @@ void main() {
       find.byKey(const ValueKey('artifacts-progress-text')),
     );
     expect(progress.properties.liveRegion, isTrue);
-    // Never more than one page in flight.
-    expect(source.pages, ['s0@0']);
+    // Four conversations at a time, one page each (lentitud 14079).
+    expect(source.pages, ['s0@0', 's1@0', 's2@0', 's3@0']);
 
     source.gate = null;
     gate.complete();
@@ -319,14 +322,14 @@ void main() {
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
-    expect(source.pages, ['s0@0']);
+    expect(source.pages, ['s0@0', 's1@0', 's2@0', 's3@0']);
 
     navigator.currentState!.pop();
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
     gate.complete();
     await _settle(tester);
-    expect(source.pages, ['s0@0']);
+    expect(source.pages, ['s0@0', 's1@0', 's2@0', 's3@0']);
     expect(find.text('home'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -501,5 +504,93 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
     expect(find.byType(ArtifactsScreen), findsOneWidget);
     semantics.dispose();
+  });
+
+  testWidgets('mantener pulsado un enlace lo abre en el otro navegador', (
+    tester,
+  ) async {
+    _phone(tester);
+    SharedPreferences.setMockInitialValues({});
+    await LinkOpeningPrefs.load();
+    addTearDown(() => LinkOpeningPrefs.debugUse(null));
+    final previous = UrlLauncherPlatform.instance;
+    final launcher = FakeUrlLauncher();
+    UrlLauncherPlatform.instance = launcher;
+    addTearDown(() => UrlLauncherPlatform.instance = previous);
+    final semantics = tester.ensureSemantics();
+    final source = FakeGlobalArtifactsSource(
+      [fakeArtifactSession('b', at: 1000)],
+      {
+        'b': [
+          {
+            'role': 'assistant',
+            'content': 'Mira https://example.com/docs/guia',
+            'timestamp': 1000,
+          },
+        ],
+      },
+    );
+    final harness = _Harness(source);
+    await tester.pumpWidget(harness.app());
+    await _settle(tester);
+
+    final link = find.byKey(
+      const ValueKey('sa1215-item-b:https://example.com/docs/guia'),
+    );
+    await tester.scrollUntilVisible(link, 300, scrollable: _list);
+    await tester.longPress(link);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(launcher.launches, [
+      (
+        'https://example.com/docs/guia',
+        PreferredLaunchMode.externalApplication,
+      ),
+    ]);
+    semantics.dispose();
+  });
+
+  // PR #243 sobre 1.5.0: con «Abrir los enlaces fuera» encendido, el TOQUE
+  // en una fila de enlace de Artefactos va al navegador del teléfono.
+  testWidgets('con «Abrir los enlaces fuera», tocar un enlace lo abre fuera', (
+    tester,
+  ) async {
+    _phone(tester);
+    SharedPreferences.setMockInitialValues({LinkOpeningPrefs.key: true});
+    await LinkOpeningPrefs.load();
+    addTearDown(() => LinkOpeningPrefs.debugUse(null));
+    final previous = UrlLauncherPlatform.instance;
+    final launcher = FakeUrlLauncher();
+    UrlLauncherPlatform.instance = launcher;
+    addTearDown(() => UrlLauncherPlatform.instance = previous);
+    final source = FakeGlobalArtifactsSource(
+      [fakeArtifactSession('b', at: 1000)],
+      {
+        'b': [
+          {
+            'role': 'assistant',
+            'content': 'Mira https://example.com/docs/guia',
+            'timestamp': 1000,
+          },
+        ],
+      },
+    );
+    final harness = _Harness(source);
+    await tester.pumpWidget(harness.app());
+    await _settle(tester);
+
+    final link = find.byKey(
+      const ValueKey('sa1215-item-b:https://example.com/docs/guia'),
+    );
+    await tester.scrollUntilVisible(link, 300, scrollable: _list);
+    await tester.tap(link);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(launcher.launches, [
+      (
+        'https://example.com/docs/guia',
+        PreferredLaunchMode.externalApplication,
+      ),
+    ]);
   });
 }

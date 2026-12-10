@@ -1,0 +1,146 @@
+{
+  "method": "work.send",
+  "request": {
+    "jsonrpc": "2.0",
+    "id": 11,
+    "method": "work.send",
+    "params": {
+      "work": "wrk_Lg1nF1xAAAAAAAAAAAAAAA",
+      "text": "Usa 7 días exactos, no 168 horas.",
+      "when": "after",
+      "id": "b17"
+    }
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 11,
+    "result": {
+      "session": "cas_C0deAAAAAAAAAAAAAAAAAA",
+      "delivered": "queued"
+    }
+  },
+  "notes": "when:'now' answers delivered 'now' (native steer: Claude Code, Codex; or no turn running), 'restart' (Stop then send) or 'queued' (after_only: ACP agents). §10.19: `attachments` (≤ 10 ids from attachments.prepare, feature `work_attachments`); `text` may then be empty. A picture (PNG/JPEG/GIF/WebP) ≤ 5 MiB also goes as the agent's own image input; every other file is named in the message by its saved copy's path.",
+  "examples": [
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 62,
+        "method": "work.send",
+        "params": {
+          "work": "wrk_Lg1nF1xAAAAAAAAAAAAAAA",
+          "text": "Prueba también cerrar en dos aparatos.",
+          "to": "sa-0-1a2b3c4d",
+          "when": "after",
+          "id": "b18"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 62,
+        "result": {
+          "session": "cas_He1perAAAAAAAAAAAAAAAA",
+          "subagent_id": "sa-0-1a2b3c4d",
+          "delivered": "queued"
+        }
+      }
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 64,
+        "method": "work.send",
+        "params": {
+          "work": "wrk_Lg1nF1xAAAAAAAAAAAAAAA",
+          "text": "Mejor usa la API nueva.",
+          "when": "now",
+          "id": "b20"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 64,
+        "result": {
+          "session": "cas_C0deAAAAAAAAAAAAAAAAAA",
+          "delivered": "now"
+        }
+      }
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 74,
+        "method": "work.send",
+        "params": {
+          "work": "wrk_Lg1nF1xAAAAAAAAAAAAAAA",
+          "text": "Mira el error de la captura y el log.",
+          "attachments": [
+            "att_Pic0AAAAAAAAAAAAAAAAAA",
+            "att_LogsAAAAAAAAAAAAAAAAAA"
+          ],
+          "when": "after",
+          "id": "b30"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 74,
+        "result": {
+          "session": "cas_C0deAAAAAAAAAAAAAAAAAA",
+          "delivered": "now"
+        }
+      }
+    }
+  ],
+  "errors": [
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 63,
+        "method": "work.send",
+        "params": {
+          "work": "wrk_Lg1nF1xAAAAAAAAAAAAAAA",
+          "text": "Añade otra.",
+          "to": "toolu_01EscribirPruebas0002",
+          "id": "b19"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 63,
+        "error": {
+          "code": -32000,
+          "message": "Claude Code does not take messages for its own sub-agent",
+          "data": {
+            "reason": "unsupported_child",
+            "parent": "cas_C0deAAAAAAAAAAAAAAAAAA"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 75,
+        "method": "work.send",
+        "params": {
+          "work": "wrk_Lg1nF1xAAAAAAAAAAAAAAA",
+          "text": "otra vez",
+          "attachments": [
+            "att_Pic0AAAAAAAAAAAAAAAAAA"
+          ]
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 75,
+        "error": {
+          "code": -32000,
+          "message": "no such attachment (sent already, dropped, or older than a day)",
+          "data": {
+            "reason": "not_found"
+          }
+        }
+      }
+    }
+  ]
+}

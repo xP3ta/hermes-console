@@ -502,6 +502,7 @@ class _SshTerminalScreenState extends State<SshTerminalScreen>
         return;
       }
     }
+    if (!mounted) return;
     await _connect();
   }
 
@@ -584,7 +585,10 @@ class _SshTerminalScreenState extends State<SshTerminalScreen>
     });
     final session = await _svc.connect(
       widget.connection.id,
-      onHostKey: (p) => showSshHostKeyDialog(context, p),
+      // A screen that left cannot ask: the new key is not trusted.
+      onHostKey: (p) => mounted
+          ? showSshHostKeyDialog(context, p)
+          : Future<bool>.value(false),
     );
     if (!mounted) return;
     if (previousEnd == SshSessionEnd.connectionLost) {

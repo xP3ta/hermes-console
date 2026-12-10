@@ -1,3 +1,4 @@
+import '../services/screen_read_timing.dart';
 import 'package:hermes_android/core/design/hicons.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -14,6 +15,7 @@ import '../widgets/form_page.dart';
 import '../widgets/hermes_notice.dart';
 import '../widgets/instance_kind_picker.dart';
 import '../widgets/room_mirror_avatar.dart';
+import '../models/hosted_group_context.dart';
 import '../models/hosted_groups.dart';
 import '../models/room_member_status.dart';
 import '../models/kanban.dart';
@@ -26,10 +28,14 @@ import '../services/cold_start_store.dart';
 import '../services/chat_draft_store.dart';
 import '../services/connection_manager.dart';
 import '../bots/data/room_member_live.dart';
+import '../console_agents/ui/work/work_nesting.dart' show WorkBotNeeds;
 import '../bots/data/room_member_prompts.dart';
 import '../bots/state/attention.dart';
 import '../bots/ui/room/room_dictation.dart';
 import '../bots/ui/room/room_gateway.dart';
+import '../bots/ui/room/room_create_roster.dart';
+import '../bots/ui/room/room_team_settings_sheet.dart'
+    show newRoomContextEventId;
 import '../bots/ui/room/room_launcher.dart';
 import '../bots/ui/room/room_prefs.dart';
 import '../bots/ui/room/room_screen.dart';
@@ -43,10 +49,13 @@ import '../bots/ui/roster/dots_home_view.dart';
 import '../bots/ui/bot_screen_access.dart';
 import '../bots/ui/roster/roster_actions.dart';
 import '../bots/ui/roster/roster_model.dart';
+import '../bots/state/bot_birth.dart';
+import '../bots/state/bot_chat_registry.dart';
 import '../bots/state/bot_chat_target.dart';
 import '../services/shared_gateway_pool.dart';
 import '../services/mission_control_repository.dart';
 import '../services/mission_snapshot_cache.dart';
+import '../services/screen_snapshots.dart';
 import '../services/mission_snapshot_prewarm.dart';
 import '../services/mission_bot_chat_store.dart';
 import '../services/mission_organization_store.dart';
@@ -294,6 +303,9 @@ class _MissionControlScreenState extends State<MissionControlScreen>
   late final MissionProfileAvatarCache? _profileAvatarCache;
   late final MissionOrganizationStoreContract _organizationStore;
   late final MissionBotChatStore _botChatStore;
+
+  /// The bot whose Bot Chat is being created right now.
+  String? _bornBot;
   SharedGatewayLease? _profileAssetsLease;
 
   /// Which bots have a desktop (null with an injected gateway).
@@ -307,6 +319,15 @@ class _MissionControlScreenState extends State<MissionControlScreen>
   Object? _loadFailure;
   bool _loading = true;
   bool _refreshing = false;
+
+  /// The names of the last roster read on this instance and profile, kept
+  /// on the phone ([ScreenSnapshots]): painted while the first read of a
+  /// relaunched process is pending. Names only: what each bot is doing,
+  /// its rooms and approvals stay memory only ([MissionSnapshotCache]).
+  List<_KeptBot>? _keptBots;
+
+  String get _keptProfile =>
+      widget.connManager.activeProfileFor(widget.connection.id);
 
   /// The running refresh is a quiet revalidation (see [_load]).
   bool _quietRefresh = false;
@@ -350,6 +371,9 @@ class _MissionControlScreenState extends State<MissionControlScreen>
   @override
   void initState() {
     super.initState();
+    // `[lecturas]`: every way in (menu, Home cards, dock, notifications,
+    // a restored tab) starts this screen's load; the menu's mark is reused.
+    ScreenReadTiming.opened('missionControl', owner: this);
     _live.add(this);
     _pendingTarget = widget.initialOpenTarget;
     _surfaceCoordinator = ChatSurfaceCoordinator(routeOwner: widget);
@@ -408,6 +432,8 @@ class _MissionControlScreenState extends State<MissionControlScreen>
       // Open the target from the cached snapshot on the first frame instead
       // of showing Mission Control while the refresh is in flight.
       _scheduleInitialOpen(cached);
+    } else {
+      _showKeptBots();
     }
     unawaited(
       MissionSnapshotPrewarm.markOpened(
@@ -1003,6 +1029,46 @@ class _MissionControlScreenState extends State<MissionControlScreen>
 
   /// [quiet] keeps the header spinner off for a background revalidation of
   /// what is already on screen; [_refreshing] still blocks overlapping reads.
+  /// [_keptBots] at once when this process holds them, else from storage
+  /// while nothing was read yet.
+  void _showKeptBots() {
+    final kept = ScreenSnapshots.peek(
+      _keptRoster,
+      widget.connection,
+      _keptProfile,
+    );
+    if (kept != null) {
+      _keptBots = kept;
+      return;
+    }
+    final profile = _keptProfile;
+    unawaited(
+      ScreenSnapshots.load(_keptRoster, widget.connection, profile).then((
+        kept,
+      ) {
+        if (kept == null ||
+            !mounted ||
+            _snapshot != null ||
+            !_loading ||
+            profile != _keptProfile) {
+          return;
+        }
+        setState(() => _keptBots = kept);
+      }),
+    );
+  }
+
+  /// Keeps the names of [snapshot]'s roster, when it read one.
+  void _keepBots(MissionBackendSnapshot snapshot) {
+    if (snapshot.profilesCapability != MissionCapabilityState.available) {
+      return;
+    }
+    ScreenSnapshots.save(_keptRoster, widget.connection, _keptProfile, [
+      for (final profile in snapshot.profiles)
+        (name: profile.name, label: profile.visibleName),
+    ]);
+  }
+
   Future<void> _load({
     bool refresh = false,
     bool quiet = false,
@@ -1048,7 +1114,9 @@ class _MissionControlScreenState extends State<MissionControlScreen>
         _snapshot = snapshot;
         _loading = false;
         _refreshing = false;
+        _keptBots = null;
       });
+      _keepBots(incoming);
       _ticksSinceFullLoad = 0;
       _liveChangeDirty = false;
       _activityPainted = _showsActivity();
@@ -1085,6 +1153,9 @@ class _MissionControlScreenState extends State<MissionControlScreen>
         _loadFailure = error;
         _loading = false;
         _refreshing = false;
+        // Kept names are no proof the server answers: the failure shows
+        // as before.
+        _keptBots = null;
       });
     }
   }
@@ -1239,6 +1310,16 @@ class _MissionControlScreenState extends State<MissionControlScreen>
               canDisband:
                   enabled &&
                   (capabilities?.supports(GroupMethod.disband) ?? false),
+              canEditTeam:
+                  enabled &&
+                  (capabilities?.supports(GroupMethod.context) ?? false),
+              canContinue:
+                  enabled &&
+                  (capabilities?.supports(GroupMethod.continueDiscussion) ??
+                      false),
+              canDiscard:
+                  enabled &&
+                  (capabilities?.supports(GroupMethod.discard) ?? false),
               onSend: (text, attempt) => _kickRoomWatchAfter(
                 _mutateHostedGroup(
                   rooms[index],
@@ -1772,50 +1853,71 @@ class _MissionControlScreenState extends State<MissionControlScreen>
   }
 
   /// Opens the agent's canonical Bot Chat, writable like any other chat.
+  /// [bornChatId] is the one just created with a new bot.
   Future<void> _openChat(
     MissionAgent agent, {
     MissionControlOpenTarget? openTarget,
+    String? bornChatId,
   }) async {
-    // Console-local pins are a retired compatibility tier: retire them
-    // best-effort so no later build can resurrect a stale pointer.
-    if (!widget.connection.readOnly) {
-      try {
-        await _botChatStore.clear(
-          connectionId: widget.connection.id,
-          profile: agent.profile.name,
-        );
-      } catch (error) {
-        debugPrint(
-          'Mission Control: could not retire the local Bot Chat pin '
-          'for ${agent.profile.name}: $error',
-        );
-      }
-    }
-    AgentProfileSessionSummary? titleRow;
-    if (agent.profile.canonicalBotChatSessionId == null) {
+    if (_bornBot == agent.profile.name) return;
+    // Desktop's resolution (`canonical-chat.ts` findExistingCanonicalChat):
+    // the exact title lookup, a probe of the roster's pointer when it comes
+    // back empty, and never a new chat when the registry cannot be confirmed.
+    // The local pin counts only on a gateway that cannot title a session.
+    var target = BotChatTarget.create();
+    if (bornChatId == null) {
       final lookup =
           widget.botChatTitleLookup ??
           (_profileAssetsGateway is BotChatTitleLookup
               ? _profileAssetsGateway as BotChatTitleLookup
               : null);
-      if (lookup != null) {
+      final probe = switch (lookup) {
+        final BotChatRegistryProbe p => p,
+        _ => null,
+      };
+      final readOnly = widget.connection.readOnly;
+      final BotChatResolution resolved;
+      try {
+        resolved = await resolveCanonicalBotChat(
+          agent.profile,
+          lookup: lookup,
+          probe: probe,
+          legacyPin: readOnly
+              ? null
+              : () => _botChatStore.load(
+                  widget.connection.id,
+                  agent.profile.name,
+                ),
+        );
+      } on BotChatRegistryUnconfirmed catch (error) {
+        // Fail closed: creating now could fork an existing canonical row.
+        debugPrint(
+          'Mission Control: Bot Chat registry not confirmed for '
+          '${agent.profile.name}: ${error.cause}',
+        );
+        _showBotChatPinUnavailable();
+        return;
+      }
+      target = resolved.target;
+      if (resolved.retirePin && !readOnly) {
         try {
-          titleRow = await lookup.findBotChatByTitle(agent.profile.name);
-        } catch (error) {
-          // Fail closed: creating now could fork an existing canonical row.
-          debugPrint(
-            'Mission Control: Bot Chat registry lookup failed for '
-            '${agent.profile.name}: $error',
+          await _botChatStore.clear(
+            connectionId: widget.connection.id,
+            profile: agent.profile.name,
           );
-          _showBotChatPinUnavailable();
-          return;
+        } catch (error) {
+          debugPrint(
+            'Mission Control: could not retire the local Bot Chat pin '
+            'for ${agent.profile.name}: $error',
+          );
         }
       }
     }
     if (!mounted) return;
-    final target = resolveBotChatTarget(agent.profile, titleLookup: titleRow);
-    final pinnedId = target.sessionId;
-    final source = target.source;
+    final pinnedId = bornChatId ?? target.sessionId;
+    final source = bornChatId == null
+        ? target.chatSource
+        : 'bot-mode-canonical';
     final session = Session(
       id: 'mob-bot-${agent.profile.name}',
       lineageRootId: pinnedId,
@@ -2453,6 +2555,7 @@ class _MissionControlScreenState extends State<MissionControlScreen>
         profiles = await remote.listProfiles();
       }
       if (!mounted) return;
+      var legacy = false;
       // Same create flow as Profiles: a bot is a profile.
       final created = await openCreateProfile(
         context,
@@ -2464,6 +2567,7 @@ class _MissionControlScreenState extends State<MissionControlScreen>
         modelOptionsLoader: target.id == widget.connection.id
             ? widget.modelOptionsLoader
             : null,
+        onLegacyCreate: () => legacy = true,
       );
       if (!mounted || created == null) return;
       if (remote != null) {
@@ -2494,19 +2598,69 @@ class _MissionControlScreenState extends State<MissionControlScreen>
         );
         return;
       }
+      // Desktop's New Agent only: a new bot of this server introduces itself
+      // in its Bot Chat. Not one made on another server or via the Dashboard.
+      final Object gateway = widget.botCreateGateway ?? _profileAssetsGateway;
+      var needsModel = false;
+      String? bornChatId;
+      if (!legacy && gateway is HermesBotIntroGateway) {
+        final intro = Strings.of(context).botIntroKickoff;
+        // A tap on the new row meanwhile must not open a second Bot Chat.
+        _bornBot = created;
+        // The check and the intro take seconds: say what is happening.
+        final preparing = HermesNotice.of(context).show(
+          message: Strings.of(context).botIntroPreparing(created),
+          noticeKey: const ValueKey('bot-birth-progress'),
+          priority: HermesNoticePriority.high,
+          sticky: true,
+        );
+        try {
+          needsModel = await newBotNeedsModel(gateway, created);
+          bornChatId = await introduceNewBot(
+            gateway,
+            profile: created,
+            kickoff: !needsModel,
+            intro: intro,
+            // A gateway that could not title it: the local pin is the only
+            // way the next opening finds this chat (bot_chat_registry).
+            untitled: widget.connection.readOnly
+                ? null
+                : (stored) => _botChatStore.save(
+                    connectionId: widget.connection.id,
+                    profile: created,
+                    sessionId: stored,
+                  ),
+          );
+        } finally {
+          _bornBot = null;
+          preparing?.dismiss();
+        }
+        if (!mounted) return;
+      }
       await _load(refresh: true);
       if (!mounted) return;
-      HermesNotice.of(context).showSnackBar(
-        SnackBar(
-          content: Text(MissionControlCopy.of(context).agentCreated(created)),
-        ),
-        kind: HermesNoticeKind.success,
-      );
+      final createdText = MissionControlCopy.of(context).agentCreated(created);
+      if (needsModel) {
+        // As Desktop's: it stays over the chat that opens next.
+        HermesNotice.of(context).show(
+          title: createdText,
+          message: Strings.of(context).botIntroNeedsModel,
+          kind: HermesNoticeKind.warning,
+          priority: HermesNoticePriority.high,
+          sticky: true,
+          showDismiss: true,
+        );
+      } else {
+        HermesNotice.of(context).showSnackBar(
+          SnackBar(content: Text(createdText)),
+          kind: HermesNoticeKind.success,
+        );
+      }
       final freshSnapshot = _snapshot;
       if (freshSnapshot == null) return;
       for (final agent in _projection(freshSnapshot).agents) {
         if (agent.profile.name == created) {
-          await _openChat(agent);
+          await _openChat(agent, bornChatId: bornChatId);
           return;
         }
       }
@@ -3086,7 +3240,10 @@ class _MissionControlScreenState extends State<MissionControlScreen>
       builder: (dialogContext) => _HostedGroupCreateDialog(
         copy: MissionControlCopy.of(dialogContext),
         connectionId: widget.connection.id,
-        profiles: snapshot.profiles,
+        // Only the bots Hermes says may sit in a room (`seatable_profiles`,
+        // 0.23.4), else every bot (ccode `seatableBots`).
+        profiles: seatableRoomProfiles(snapshot.profiles, capabilities),
+        withTeam: capabilities.supports(GroupMethod.context),
         initialProfile: initialProfile,
         loadPeers:
             _profileAssetsGateway is BotRoomLinkGateway &&
@@ -3116,6 +3273,8 @@ class _MissionControlScreenState extends State<MissionControlScreen>
       if (created.disbanded) return;
       if (draft.peers.isNotEmpty) await _attachRoomPeers(created, draft.peers);
       if (!mounted) return;
+      await _applyCreatedRoomTeam(created, draft.team);
+      if (!mounted) return;
       // The create response acknowledges the mutation, but groups.list/state is
       // the authority for membership, revision, and lifecycle. Never project an
       // optimistic local Room as though it were the shared hosted Room.
@@ -3130,6 +3289,62 @@ class _MissionControlScreenState extends State<MissionControlScreen>
           content: Text(MissionControlCopy.of(context).hostedActionFailed),
         ),
         kind: HermesNoticeKind.error,
+      );
+    }
+  }
+
+  /// The team settings asked for in the create form, right after
+  /// `groups.create` (ccode `client.ts::roomCreate`): only when a purpose or
+  /// a lead was asked for. The room stays made whatever happens here; a
+  /// refusal, a Hermes without `groups.context` or a lead it cannot keep is
+  /// said, never undone.
+  Future<void> _applyCreatedRoomTeam(
+    HostedGroupRoom created,
+    RoomCreateTeam team,
+  ) async {
+    if (!team.wanted) return;
+    final s = Strings.of(context);
+    void notKept() => HermesNotice.of(context).showSnackBar(
+      SnackBar(content: Text(s.roomCtxCreatedWithoutSettings)),
+      kind: HermesNoticeKind.warning,
+    );
+    final capabilities = _snapshot?.hostedGroups.capabilities;
+    if (widget.connection.readOnly ||
+        capabilities == null ||
+        !capabilities.supports(GroupMethod.context)) {
+      notKept();
+      return;
+    }
+    final plan = roomCreateContextPlan(team, created);
+    if (plan == null) return;
+    if (!plan.empty) {
+      try {
+        await pooledRoomSetTeam(
+          widget.connection,
+          roomId: created.roomId,
+          edit: (
+            eventId: newRoomContextEventId(),
+            purpose: plan.purpose,
+            notes: '',
+            routing: plan.routing,
+            leadMemberId: plan.leadMemberId,
+          ),
+        );
+      } catch (error) {
+        debugPrint(
+          'Mission Control: room settings after create failed '
+          '(${error.runtimeType})',
+        );
+        if (mounted) notKept();
+        return;
+      }
+    }
+    // ccode `roomCreate`: a lead asked for where Hermes cannot route is
+    // said, not dropped silently.
+    if (plan.leadDropped && mounted) {
+      HermesNotice.of(context).showSnackBar(
+        SnackBar(content: Text(s.roomCtxErrNoRouting)),
+        kind: HermesNoticeKind.warning,
       );
     }
   }
@@ -3609,6 +3824,13 @@ class _MissionControlScreenState extends State<MissionControlScreen>
   }
 
   Widget _buildBody(MissionControlCopy copy) {
+    final keptBots = _keptBots;
+    if (_loading &&
+        _snapshot == null &&
+        keptBots != null &&
+        keptBots.isNotEmpty) {
+      return _KeptBotsList(bots: keptBots);
+    }
     if (_loading && _snapshot == null) {
       return _CenteredState(
         icon: HIcons.hub_outlined,
@@ -3660,38 +3882,44 @@ class _MissionControlScreenState extends State<MissionControlScreen>
             ),
           ),
         Expanded(
-          child: _BotsTab(
-            // With a notice above it the roster ends at its own edge.
-            underHeader:
-                _loadFailure == null &&
-                unavailableSources.isEmpty &&
-                projection.missingProfileCount == 0 &&
-                projection.unattributedSessionCount == 0,
-            prefs: widget.connManager.prefs,
-            connectionId: widget.connection.id,
-            snapshot: snapshot,
-            projection: projection,
-            copy: copy,
-            avatarCache: _profileAvatarCache,
-            searchOpen: _rosterSearchOpen,
-            onOpenChat: (agent) => unawaited(_openProfileHub(agent)),
-            onBotActions: (entry) => unawaited(_openRosterActions(entry)),
-            screenAccess: _screenAccess,
-            onOpenScreen: _screenAccess == null
-                ? null
-                : (entry) => unawaited(_openBotScreen(entry.profile)),
-            onOpenRoom: (entry) => unawaited(_openRosterRoom(entry)),
-            onRoomActions: (entry) => unawaited(_openRoomActions(entry)),
-            onAttention:
-                projection.approvals.isNotEmpty || projection.blockedCount > 0
-                ? () => unawaited(_openAttention())
-                : null,
-            attentionSummary: copy.attentionSummary(
-              projection.approvals.length,
-              projection.blockedCount,
+          child: WorkBotNeeds(
+            connection: widget.connection,
+            builder: (context, threadNeeds, openThreads) => _BotsTab(
+              threadNeeds: threadNeeds,
+              onThreadNeeds: (entry) =>
+                  openThreads(Session.profileOwner(entry.profile.name)),
+              // With a notice above it the roster ends at its own edge.
+              underHeader:
+                  _loadFailure == null &&
+                  unavailableSources.isEmpty &&
+                  projection.missingProfileCount == 0 &&
+                  projection.unattributedSessionCount == 0,
+              prefs: widget.connManager.prefs,
+              connectionId: widget.connection.id,
+              snapshot: snapshot,
+              projection: projection,
+              copy: copy,
+              avatarCache: _profileAvatarCache,
+              searchOpen: _rosterSearchOpen,
+              onOpenChat: (agent) => unawaited(_openProfileHub(agent)),
+              onBotActions: (entry) => unawaited(_openRosterActions(entry)),
+              screenAccess: _screenAccess,
+              onOpenScreen: _screenAccess == null
+                  ? null
+                  : (entry) => unawaited(_openBotScreen(entry.profile)),
+              onOpenRoom: (entry) => unawaited(_openRosterRoom(entry)),
+              onRoomActions: (entry) => unawaited(_openRoomActions(entry)),
+              onAttention:
+                  projection.approvals.isNotEmpty || projection.blockedCount > 0
+                  ? () => unawaited(_openAttention())
+                  : null,
+              attentionSummary: copy.attentionSummary(
+                projection.approvals.length,
+                projection.blockedCount,
+              ),
+              onCreateAgent: _canCreateBot ? _createAgentFromMission : null,
+              onRefresh: _pullRefresh,
             ),
-            onCreateAgent: _canCreateBot ? _createAgentFromMission : null,
-            onRefresh: _pullRefresh,
           ),
         ),
       ],
@@ -3738,10 +3966,14 @@ final class _HostedGroupDraft {
   final List<HostedGroupCreateMember> members;
 
   final List<_RoomPeerCandidate> peers;
+
+  /// Lead and purpose asked for, sent after `groups.create`.
+  final RoomCreateTeam team;
   const _HostedGroupDraft({
     required this.name,
     required this.members,
     this.peers = const [],
+    this.team = RoomCreateTeam.none,
   });
 }
 
@@ -3753,6 +3985,10 @@ class _HostedGroupCreateDialog extends StatefulWidget {
   final MissionProfileAvatarCache? avatarCache;
   final Future<List<_RoomPeerCandidate>> Function()? loadPeers;
 
+  /// The gateway lists `groups.context`: who leads and what the room is for
+  /// can be asked for here (ccode `NewRoomDialog`).
+  final bool withTeam;
+
   const _HostedGroupCreateDialog({
     required this.copy,
     required this.connectionId,
@@ -3760,6 +3996,7 @@ class _HostedGroupCreateDialog extends StatefulWidget {
     required this.avatarCache,
     this.loadPeers,
     this.initialProfile,
+    this.withTeam = false,
   });
 
   @override
@@ -3773,6 +4010,10 @@ class _HostedGroupCreateDialogState extends State<_HostedGroupCreateDialog> {
   final Set<String> _selected = {};
   List<_RoomPeerCandidate>? _peers;
   final Set<String> _selectedPeers = {};
+  final TextEditingController _purpose = TextEditingController();
+
+  /// Profile of the picked lead; null: everyone answers.
+  String? _lead;
   bool _peersLoading = false;
   Future<void> _readPeers() async {
     setState(() => _peersLoading = true);
@@ -3811,8 +4052,23 @@ class _HostedGroupCreateDialogState extends State<_HostedGroupCreateDialog> {
   void dispose() {
     _name.dispose();
     _filter.dispose();
+    _purpose.dispose();
     super.dispose();
   }
+
+  int get _seatCount => _selected.length + _selectedPeers.length;
+
+  /// The name a room left unnamed gets: its members' names (Desktop
+  /// `create-dialog.tsx` placeholder, ccode `defaultRoomName`).
+  String get _fallbackName => defaultRoomName([
+    for (final profile in widget.profiles)
+      if (_selected.contains(profile.name)) profile.botListName,
+    for (final peer in _peers ?? <_RoomPeerCandidate>[])
+      if (_selectedPeers.contains(peer.key)) peer.profile.botListName,
+  ]);
+
+  bool get _purposeTooLong =>
+      normalizeRoomPurpose(_purpose.text).runes.length > roomPurposeMaxChars;
 
   /// Solo filtra lo que se PINTA. `_submit` sigue recorriendo
   /// `widget.profiles`, así que un bot ya elegido que el filtro esconda sigue
@@ -3830,8 +4086,11 @@ class _HostedGroupCreateDialogState extends State<_HostedGroupCreateDialog> {
   }
 
   void _submit() {
-    final name = _name.text.trim();
-    if (name.isEmpty || (_selected.isEmpty && _selectedPeers.isEmpty)) return;
+    final typed = _name.text.trim();
+    final name = typed.isEmpty ? _fallbackName : typed;
+    if (name.isEmpty || !roomMemberCountOk(_seatCount) || _purposeTooLong) {
+      return;
+    }
     final members = <HostedGroupCreateMember>[
       for (final profile in widget.profiles)
         if (_selected.contains(profile.name))
@@ -3867,6 +4126,12 @@ class _HostedGroupCreateDialogState extends State<_HostedGroupCreateDialog> {
         name: name,
         members: List.unmodifiable(members),
         peers: peers,
+        team: widget.withTeam
+            ? RoomCreateTeam(
+                leadProfile: _selected.contains(_lead) ? _lead : null,
+                purpose: _purpose.text,
+              )
+            : RoomCreateTeam.none,
       ),
     );
   }
@@ -3874,7 +4139,9 @@ class _HostedGroupCreateDialogState extends State<_HostedGroupCreateDialog> {
   void _toggle(String profileName) => setState(() {
     if (_selected.contains(profileName)) {
       _selected.remove(profileName);
-    } else {
+      // A lead who is no longer in the room is no lead.
+      if (_lead == profileName) _lead = null;
+    } else if (_seatCount < roomCreateMaxMembers) {
       _selected.add(profileName);
     }
   });
@@ -3884,9 +4151,12 @@ class _HostedGroupCreateDialogState extends State<_HostedGroupCreateDialog> {
     final colors = Theme.of(context).hermes;
     final extra = _RoomsAreaCopy.of(context);
     final visibleProfiles = _visibleProfiles;
+    final s = Strings.of(context);
+    final fallbackName = _fallbackName;
     final canSubmit =
-        _name.text.trim().isNotEmpty &&
-        (_selected.isNotEmpty || _selectedPeers.isNotEmpty);
+        (_name.text.trim().isNotEmpty || fallbackName.isNotEmpty) &&
+        roomMemberCountOk(_seatCount) &&
+        !_purposeTooLong;
     // A full-screen page (owner: create windows were tiny with a mini
     // scroll). The Scaffold takes the keyboard inset once and the member
     // list shares the single page scroll, so nothing is squashed when the
@@ -3918,7 +4188,11 @@ class _HostedGroupCreateDialogState extends State<_HostedGroupCreateDialog> {
           maxLength: 200,
           textInputAction: TextInputAction.done,
           onSubmitted: (_) => FocusScope.of(context).unfocus(),
-          decoration: InputDecoration(labelText: widget.copy.sharedRoomName),
+          decoration: InputDecoration(
+            labelText: widget.copy.sharedRoomName,
+            // Left empty, the room takes its members' names.
+            hintText: fallbackName.isEmpty ? null : fallbackName,
+          ),
           onChanged: (_) => setState(() {}),
         ),
         const SizedBox(height: 18),
@@ -3966,6 +4240,30 @@ class _HostedGroupCreateDialogState extends State<_HostedGroupCreateDialog> {
           extra: extra,
           onRemove: _toggle,
         ),
+        // ccode `rooms.new.fewBots`: fewer than two bots may sit in a room
+        // and no other connection can lend one.
+        if (widget.profiles.length < roomCreateMinMembers &&
+            widget.loadPeers == null) ...[
+          const SizedBox(height: 8),
+          Text(
+            s.roomCreateFewBots,
+            key: const ValueKey('mission-hosted-create-few-bots'),
+            style: TextStyle(
+              fontSize: HermesType.supportSize,
+              color: colors.warning,
+            ),
+          ),
+        ] else if (_seatCount > 0 && !roomMemberCountOk(_seatCount)) ...[
+          const SizedBox(height: 8),
+          Text(
+            s.roomCreateMembersRange,
+            key: const ValueKey('mission-hosted-create-members-range'),
+            style: TextStyle(
+              fontSize: HermesType.supportSize,
+              color: colors.textSecondary,
+            ),
+          ),
+        ],
         if (_canFilter) ...[
           const SizedBox(height: 12),
           TextField(
@@ -4026,15 +4324,74 @@ class _HostedGroupCreateDialogState extends State<_HostedGroupCreateDialog> {
               value: _selectedPeers.contains(peer.key),
               onChanged: (v) => setState(() {
                 if (v == true) {
-                  _selectedPeers.add(peer.key);
+                  if (_seatCount < roomCreateMaxMembers) {
+                    _selectedPeers.add(peer.key);
+                  }
                 } else {
                   _selectedPeers.remove(peer.key);
                 }
               }),
             ),
         ],
+        if (widget.withTeam) ..._teamFields(s, colors),
       ],
     );
+  }
+
+  /// Who answers (everyone or a picked bot as lead; ccode offers no `auto`
+  /// at creation) and what the room is for, sent after `groups.create`.
+  List<Widget> _teamFields(Strings s, HermesThemeColors colors) {
+    final chosen = [
+      for (final profile in widget.profiles)
+        if (_selected.contains(profile.name)) profile,
+    ];
+    final lead = _selected.contains(_lead) ? _lead : null;
+    Widget option(String? value, String label) => RadioListTile<String?>(
+      key: ValueKey('mission-hosted-create-route-${value ?? 'everyone'}'),
+      value: value,
+      // ignore: deprecated_member_use
+      groupValue: lead,
+      contentPadding: EdgeInsets.zero,
+      dense: true,
+      title: Text(label),
+      // ignore: deprecated_member_use
+      onChanged: (next) => setState(() => _lead = next),
+    );
+    return [
+      const SizedBox(height: 18),
+      Text(
+        s.roomCtxRouting,
+        style: TextStyle(
+          fontSize: HermesType.valueSize,
+          fontWeight: FontWeight.w600,
+          color: colors.textSecondary,
+        ),
+      ),
+      option(null, s.roomCtxRoutingEveryone),
+      for (final profile in chosen)
+        option(profile.name, s.roomCtxRoutingLead(profile.botListName)),
+      Text(
+        lead == null ? s.roomCtxEveryoneHint : s.roomCtxLeadHint,
+        style: TextStyle(
+          fontSize: HermesType.supportSize,
+          color: colors.textSecondary,
+        ),
+      ),
+      const SizedBox(height: 12),
+      TextField(
+        key: const ValueKey('mission-hosted-create-purpose'),
+        controller: _purpose,
+        minLines: 1,
+        maxLines: 3,
+        maxLength: roomPurposeMaxChars,
+        decoration: InputDecoration(
+          labelText: s.roomCtxPurpose,
+          hintText: s.roomCtxPurposeHint,
+          errorText: _purposeTooLong ? s.roomCtxErrPurpose : null,
+        ),
+        onChanged: (_) => setState(() {}),
+      ),
+    ];
   }
 }
 
@@ -4456,8 +4813,12 @@ class _BotsTab extends StatefulWidget {
   final String? attentionSummary;
   final VoidCallback? onCreateAgent;
   final Future<void> Function() onRefresh;
+  final Map<String, int> threadNeeds;
+  final ValueChanged<BotRosterEntry>? onThreadNeeds;
 
   const _BotsTab({
+    this.threadNeeds = const {},
+    this.onThreadNeeds,
     this.underHeader = false,
     required this.prefs,
     required this.connectionId,
@@ -4538,11 +4899,13 @@ class _BotsTabState extends State<_BotsTab> {
   List<RoomRosterEntry> _rooms() {
     final snapshot = widget.snapshot;
     final hosted = snapshot.hostedGroups;
+    final prefs = SharedPreferencesRoomPrefs(widget.prefs);
     return RoomRosterEntry.build(
       hosted: hosted,
       attention: _attention,
       localProfiles: {for (final p in snapshot.profiles) p.name: p},
       identityFor: snapshot.roomIdentity,
+      seenSeqFor: (room) => prefs.acksFor(room).seenSeq,
     );
   }
 
@@ -4554,6 +4917,8 @@ class _BotsTabState extends State<_BotsTab> {
         MissionCapabilityState.unsupported;
     return DotsHomeView(
       bots: unsupported ? const [] : _bots(),
+      threadNeeds: widget.threadNeeds,
+      onThreadNeeds: widget.onThreadNeeds,
       rooms: _rooms(),
       avatarCache: widget.avatarCache,
       searchOpen: widget.searchOpen,
@@ -4625,6 +4990,12 @@ class _HostedRoomWorkspace extends StatefulWidget {
   final bool canStop;
   final bool canDisband;
 
+  /// `groups.context`, `groups.continue` and `groups.discard` are listed
+  /// (Hermes 0.23.4). They go over the pooled socket, as approvals do.
+  final bool canEditTeam;
+  final bool canContinue;
+  final bool canDiscard;
+
   final Future<HostedGroupWorkspaceReadback> Function(
     String text,
     HostedGroupSendAttempt attempt,
@@ -4664,6 +5035,9 @@ class _HostedRoomWorkspace extends StatefulWidget {
     required this.canRename,
     required this.canStop,
     required this.canDisband,
+    this.canEditTeam = false,
+    this.canContinue = false,
+    this.canDiscard = false,
     required this.onSend,
     required this.onRename,
     required this.onStop,
@@ -4768,6 +5142,33 @@ class _HostedRoomWorkspaceState extends State<_HostedRoomWorkspace> {
                 choice: choice,
               )
             : null,
+        onReadTeam: connection == null
+            ? null
+            : () => pooledRoomTeamRead(
+                connection,
+                roomId: widget.room.roomId,
+              ),
+        onSetTeam: writable && widget.canEditTeam
+            ? (edit) => pooledRoomSetTeam(
+                connection,
+                roomId: widget.room.roomId,
+                edit: edit,
+              )
+            : null,
+        onContinue: writable && widget.canContinue
+            ? (discussion) => pooledRoomContinue(
+                connection,
+                roomId: widget.room.roomId,
+                discussionEventId: discussion,
+              )
+            : null,
+        onDiscard: writable && widget.canDiscard
+            ? (attempt) => pooledRoomDiscard(
+                connection,
+                roomId: widget.room.roomId,
+                attempt: attempt,
+              )
+            : null,
       ),
       capabilities: RoomCapabilities(
         canSend: widget.canSend,
@@ -4784,6 +5185,9 @@ class _HostedRoomWorkspaceState extends State<_HostedRoomWorkspace> {
         // No capability RPC declares `session.compress` yet, so the room
         // Compress history row stays hidden until the server publishes one.
         canCompressMembers: false,
+        canEditTeam: writable && widget.canEditTeam,
+        canContinue: writable && widget.canContinue,
+        canDiscard: writable && widget.canDiscard,
       ),
       // Member questions/approvals the room projection does not carry, read
       // from each member's own session on the pooled socket.
@@ -5264,6 +5668,88 @@ class _InlineNotice extends StatelessWidget {
           Expanded(child: Text(text, style: const TextStyle(fontSize: 12))),
         ],
       ),
+    );
+  }
+}
+
+/// One bot of the kept roster: its name and the name it shows.
+typedef _KeptBot = ({String name, String label});
+
+/// How Bots keeps the last roster read ([ScreenSnapshots]): names only,
+/// at most 200, never a status, a session or a room.
+const _keptRoster = ScreenSnapshotKind<List<_KeptBot>>(
+  'bots_roster',
+  encode: _encodeKeptBots,
+  decode: _decodeKeptBots,
+  maxBytes: 32 * 1024,
+);
+
+Object? _encodeKeptBots(List<_KeptBot> bots) => [
+  for (final bot in bots.take(200))
+    {
+      'name': bot.name.length > 64 ? bot.name.substring(0, 64) : bot.name,
+      'label': bot.label.length > 120 ? bot.label.substring(0, 120) : bot.label,
+    },
+];
+
+List<_KeptBot>? _decodeKeptBots(Object? json) {
+  if (json is! List) return null;
+  final bots = <_KeptBot>[];
+  for (final row in json.take(200)) {
+    if (row is! Map) return null;
+    final name = row['name'];
+    final label = row['label'];
+    if (name is! String || label is! String || name.isEmpty) return null;
+    bots.add((name: name, label: label.isEmpty ? name : label));
+  }
+  return bots;
+}
+
+/// The kept roster while the first read is pending: names under a thin
+/// progress line, nothing to tap (no status is known yet, so none is
+/// shown: an idle face would claim «free» without proof).
+class _KeptBotsList extends StatelessWidget {
+  const _KeptBotsList({required this.bots});
+
+  final List<_KeptBot> bots;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).hermes;
+    return Column(
+      key: const ValueKey('mission-kept-roster'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const LinearProgressIndicator(minHeight: 2),
+        Expanded(
+          child: ListView.builder(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            itemCount: bots.length,
+            itemBuilder: (context, index) {
+              final bot = bots[index];
+              return ListTile(
+                key: ValueKey('mission-kept-bot-${bot.name}'),
+                enabled: false,
+                leading: CircleAvatar(
+                  radius: 16,
+                  backgroundColor: colors.surfaceVariant,
+                  child: Text(
+                    bot.label.isEmpty
+                        ? '?'
+                        : bot.label.characters.first.toUpperCase(),
+                    style: TextStyle(color: colors.textSecondary),
+                  ),
+                ),
+                title: Text(
+                  bot.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 }

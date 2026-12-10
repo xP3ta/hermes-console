@@ -257,17 +257,22 @@ class SharedGatewayPool {
     }
   }
 
-  /// Retires the shared socket of [connection] after its saved endpoint or
-  /// credentials changed (the pool key is the id, which an edit keeps): the
-  /// next [acquire] dials the connection as it is now. Whoever still rides
-  /// the old socket keeps it until they let go; it then closes at once.
+  /// Retires the shared observer socket of [connection] after its saved
+  /// endpoint or credentials changed: the next [acquire] dials the
+  /// connection as it is now. [connection] is the edited one, whose key no
+  /// longer matches the old socket, so every observer socket of its id
+  /// goes. Whoever still rides the old socket keeps it until they let go;
+  /// it then closes at once. Chat sockets are left to [retireChatSockets].
   void retire(SavedConnection connection) {
-    final key = _keyFor(connection);
-    final entry = _entries.remove(key);
-    if (entry == null) return;
-    entry.linger?.cancel();
-    entry.linger = null;
-    if (entry.refs <= 0) unawaited(entry.client.close());
+    for (final item in _entries.entries.toList()) {
+      final entry = item.value;
+      if (item.key.endsWith(_chatLane)) continue;
+      if (entry.connectionId != connection.id) continue;
+      _entries.remove(item.key);
+      entry.linger?.cancel();
+      entry.linger = null;
+      if (entry.refs <= 0) unawaited(entry.client.close());
+    }
   }
 
   /// Retires every chat socket after a credential change (Dashboard secret
@@ -380,9 +385,18 @@ class SharedGatewayPool {
   }
 
   /// La identidad incluye todo lo que cambia el destino o las credenciales:
-  /// una conexión editada nunca reutiliza el socket anterior.
-  static String _keyFor(SavedConnection c) =>
-      Object.hash(c.id, c.baseUrl, c.apiKey, c.kind, c.readOnly).toString();
+  /// una conexión editada nunca reutiliza el socket anterior. El socket va
+  /// a la dirección efectiva del Dashboard (`/api/ws`) con su autenticación.
+  static String _keyFor(SavedConnection c) => Object.hash(
+    c.id,
+    c.baseUrl,
+    c.apiKey,
+    c.kind,
+    c.readOnly,
+    c.effectiveDashboardUrl,
+    c.dashboardAuthMode,
+    c.sshGateway,
+  ).toString();
 }
 
 class _PoolEntry {

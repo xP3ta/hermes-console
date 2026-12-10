@@ -1,14 +1,14 @@
 {
  "source": {
   "repository": "https://github.com/NousResearch/hermes-agent",
-  "checkout_commit": "caafe5389ae585ef77387a962aee05b1bcf17029",
+  "checkout_commit": "8fc0374447313e276f6b9a2764bfc750190c966a",
   "files": {
-   "apps/shared/src/gateway-contract.openrpc.json": "6190457161ead7c0db74ddfdbe4e0ad708c30b21",
-   "gateway/hosted_room_discussion.py": "e09f4b7c47f10de996b0437113793f4f2c933a5e",
-   "gateway/hosted_room_lead.py": "0923b450be42e9de77676404ca8305f0211b0b0c",
-   "gateway/hosted_room_router.py": "caab69a83a4e7699725c38bcc35b443e5f3138bd",
-   "gateway/hosted_rooms.py": "e09f4b7c47f10de996b0437113793f4f2c933a5e",
-   "session_rules/hosted_attachments.py": "5bf7658044cb48e2cf966694483f389a0b7978ac"
+   "apps/shared/src/gateway-contract.openrpc.json": "09136943b6de42e616dae03d37416482c55105e8",
+   "gateway/hosted_room_discussion.py": "6ab98934d1e3f9a294d2c0b77dc4bfb8f1372fc9",
+   "gateway/hosted_room_lead.py": "6ab98934d1e3f9a294d2c0b77dc4bfb8f1372fc9",
+   "gateway/hosted_room_router.py": "6ab98934d1e3f9a294d2c0b77dc4bfb8f1372fc9",
+   "gateway/hosted_rooms.py": "6ab98934d1e3f9a294d2c0b77dc4bfb8f1372fc9",
+   "session_rules/hosted_attachments.py": "6ab98934d1e3f9a294d2c0b77dc4bfb8f1372fc9"
   },
   "license": "MIT (Copyright (c) 2025 Nous Research)",
   "generator": "tool/contract/extract_room_contract.py"
@@ -16,6 +16,12 @@
  "methods": {
   "groups.capabilities": {
    "$ref": "#/components/schemas/GroupsCapabilitiesResult"
+  },
+  "groups.context": {
+   "$ref": "#/components/schemas/GroupsContextResult"
+  },
+  "groups.continue": {
+   "$ref": "#/components/schemas/GroupsContinueResult"
   },
   "groups.create": {
    "$ref": "#/components/schemas/GroupsCreateResult"
@@ -101,6 +107,41 @@
     "max_log_limit"
    ],
    "title": "GroupsCapabilitiesResult",
+   "type": "object"
+  },
+  "GroupsContextResult": {
+   "additionalProperties": false,
+   "properties": {
+    "context": {
+     "$ref": "#/components/schemas/RoomContext"
+    },
+    "event": {
+     "$ref": "#/components/schemas/RoomEvent"
+    }
+   },
+   "required": [
+    "context",
+    "event"
+   ],
+   "title": "GroupsContextResult",
+   "type": "object"
+  },
+  "GroupsContinueResult": {
+   "additionalProperties": false,
+   "properties": {
+    "continued": {
+     "default": true,
+     "title": "Continued",
+     "type": "boolean"
+    },
+    "event": {
+     "$ref": "#/components/schemas/RoomEvent"
+    }
+   },
+   "required": [
+    "event"
+   ],
+   "title": "GroupsContinueResult",
    "type": "object"
   },
   "GroupsCreateResult": {

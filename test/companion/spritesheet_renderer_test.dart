@@ -106,6 +106,22 @@ void _expectFirstFrame(List<int> frames) {
 }
 
 void main() {
+  // The suite paints every spritesheet still (flutter_test_config.dart,
+  // debugSpritesheetRenderersStill); this file tests the frames themselves.
+  setUp(() => debugSpritesheetRenderersStill = false);
+  tearDown(() => debugSpritesheetRenderersStill = true);
+
+  testWidgets('with the suite switch on, a pet paints its still frame and '
+      'arms no frame timer', (tester) async {
+    debugSpritesheetRenderersStill = true;
+    final frames = <int>[];
+    await tester.pumpWidget(_host(onFrameChanged: frames.add));
+    frames.clear();
+    await tester.pump(const Duration(seconds: 2));
+    expect(frames, isEmpty, reason: 'no frame advances');
+    await tester.pumpAndSettle();
+  });
+
   TestWidgetsFlutterBinding.ensureInitialized();
 
   setUpAll(() async {

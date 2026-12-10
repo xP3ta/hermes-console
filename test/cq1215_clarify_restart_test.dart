@@ -310,7 +310,7 @@ void main() {
   });
 
   test('a viewer that reattaches to a working turn after a socket drop '
-      'is observing a running turn, not connecting', () async {
+      'follows it again, not connecting', () async {
     gateway.resumeResult = (_) => {
       'session_id': 'live-s',
       'stored_session_id': 'stored-1',
@@ -335,9 +335,13 @@ void main() {
       timeout: const Duration(seconds: 20),
     );
     await _waitUntil(() => chat.transportStatus.isConnected);
-    // Still unbound (the turn has not ended), but the transport is back.
-    expect(chat.state, ChatPipelineState.connecting);
-    expect(chat.observesRemoteTurnAfterReconnect, isTrue);
+    // The resume attached the new socket (Hermes 0.23.4
+    // session_lifecycle.py:961-978; Desktop use-route-resume.ts:200-205):
+    // the viewer follows the running turn again instead of waiting unbound.
+    await _waitUntil(() => chat.desktopRuntimeSessionId == 'live-s');
+    expect(chat.isStreaming, isTrue);
+    expect(chat.state, isNot(ChatPipelineState.connecting));
+    expect(chat.observesRemoteTurnAfterReconnect, isFalse);
   });
 
   // External review of da30cd0: a reconnected viewer may say it watches a

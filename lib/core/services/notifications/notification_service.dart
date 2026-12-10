@@ -9,11 +9,13 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:ui';
 
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../utils/markdown_clipboard.dart';
+import '../../utils/silent_reply.dart';
 import '../../widgets/bot_face_identity.dart';
 import '../bot_mention_roster.dart';
 import '../bot_roster_store.dart' show BotRosterRegistry, agentNameFor;
@@ -27,12 +29,15 @@ import 'cron_notice_policy.dart';
 import 'notification_delivery_coordinator.dart';
 import 'notification_delivery_store.dart';
 import 'notification_mute_store.dart';
+import 'notification_event_ledger.dart';
+import 'followed_reply.dart';
 import 'notification_payload_seal.dart';
 import 'notification_preview.dart';
 import 'live_turn_check.dart';
 import 'live_turn_notifications.dart';
 import 'notification_strings.dart';
 import 'session_attention.dart';
+import 'work_need_notices.dart';
 
 /// Tipos de evento que pueden notificar (cada uno con su toggle).
 enum NotificationKind { approval, run, reply, test, localAgent, goal }
@@ -99,6 +104,13 @@ class NotificationOpen {
   final String? downloadUri;
   final String? downloadName;
 
+  /// A thread («Hilos») to open.
+  final String? workId;
+
+  /// An agent's conversation that belongs to no thread: the server's list of
+  /// agent conversations opens.
+  final String? agentSessionId;
+
   const NotificationOpen({
     required this.connId,
     this.sessionId = '',
@@ -113,6 +125,8 @@ class NotificationOpen {
     this.boardId,
     this.downloadUri,
     this.downloadName,
+    this.workId,
+    this.agentSessionId,
   });
 
   String toPayload({String? base}) =>
@@ -138,6 +152,9 @@ class NotificationOpen {
       'dl': downloadUri,
       'dln': downloadName ?? '',
     },
+    if (workId != null && workId!.isNotEmpty) 'wid': workId,
+    if (agentSessionId != null && agentSessionId!.isNotEmpty)
+      'cas': agentSessionId,
     if (base != null && base.isNotEmpty) 'base': base,
   };
 
@@ -195,6 +212,19 @@ class NotificationOpen {
         return null;
       }
       if (download.isEmpty && downloadName.isNotEmpty) return null;
+      final rawWork = m['wid'];
+      final rawAgentSession = m['cas'];
+      if ((rawWork != null && rawWork is! String) ||
+          (rawAgentSession != null && rawAgentSession is! String)) {
+        return null;
+      }
+      final workId = rawWork as String? ?? '';
+      final agentSessionId = rawAgentSession as String? ?? '';
+      if ((workId.isNotEmpty && !_typedDestinationId.hasMatch(workId)) ||
+          (agentSessionId.isNotEmpty &&
+              !_typedDestinationId.hasMatch(agentSessionId))) {
+        return null;
+      }
       final primaryDestinations = <bool>[
         requestId.isNotEmpty,
         requestId.isEmpty && runId.isNotEmpty,
@@ -202,6 +232,8 @@ class NotificationOpen {
         jobId.isNotEmpty,
         requestId.isEmpty && runId.isEmpty && sid.isNotEmpty,
         download.isNotEmpty,
+        workId.isNotEmpty,
+        agentSessionId.isNotEmpty,
       ].where((present) => present).length;
       if (primaryDestinations != 1 ||
           (requestId.isNotEmpty && runId.isEmpty && sid.isEmpty) ||
@@ -227,6 +259,8 @@ class NotificationOpen {
         boardId: taskId.isNotEmpty && boardId.isNotEmpty ? boardId : null,
         downloadUri: download.isNotEmpty ? download : null,
         downloadName: download.isNotEmpty ? downloadName : null,
+        workId: workId.isNotEmpty ? workId : null,
+        agentSessionId: agentSessionId.isNotEmpty ? agentSessionId : null,
       );
     } catch (e) {
       // The exception text of a parse error quotes the payload it choked on
@@ -258,11 +292,16 @@ class InAppNotice {
   /// la notificación del sistema).
   final NotificationOpen open;
 
+  /// Set on a notice of something that can stop waiting (a need of
+  /// Hilos): [NotificationService.inAppRetired] then names it.
+  final String? retireKey;
+
   const InAppNotice({
     required this.kind,
     required this.title,
     required this.body,
     required this.open,
+    this.retireKey,
   });
 }
 
@@ -485,7 +524,47 @@ class NotificationService
   /// inline ya lo muestra → NO duplicamos con una notificación del sistema.
   /// Null = no hay ningún chat en pantalla (home, ajustes, otra pestaña…).
   String? get visibleSessionId => visibleSession.value;
-  set visibleSessionId(String? value) => visibleSession.value = value;
+  set visibleSessionId(String? value) {
+    _visibleChat = null;
+    _visibleChatRoute = null;
+    visibleSession.value = value;
+  }
+
+  (String, String, String)? _visibleChat;
+  Object? _visibleChatRoute;
+
+  void markVisibleChat(
+    Object route,
+    String connId,
+    String profile,
+    String sessionId,
+  ) {
+    _visibleChat = (connId, _noticeProfile(profile), sessionId);
+    _visibleChatRoute = route;
+    visibleSession.value = sessionId;
+  }
+
+  void clearVisibleChat(Object route) {
+    if (identical(_visibleChatRoute, route)) visibleSessionId = null;
+  }
+
+  static String _noticeProfile(String profile) =>
+      profile.trim().isEmpty ? 'default' : profile.trim();
+
+  bool _readingChat(String connId, String profile, String sessionId) =>
+      appInForeground &&
+      (_visibleChat == null
+          ? visibleSessionId == sessionId
+          : _visibleChat == (connId, _noticeProfile(profile), sessionId));
+
+  bool _followedReplyAllowed(String connId, String profile, String sessionId) {
+    if (appInForeground && _chatReadSync?.isAppLocked == true) return false;
+    return switch (followedReplyMode) {
+      FollowedReplyMode.always => true,
+      FollowedReplyMode.away => !_readingChat(connId, profile, sessionId),
+      FollowedReplyMode.never => false,
+    };
+  }
 
   /// Observable form of [visibleSessionId]; GPT-Live ends its session when the
   /// chat that owns it stops being the visible one.
@@ -581,6 +660,7 @@ class NotificationService
   LiveTurnNotifications _newLiveTurns() => LiveTurnNotifications(
     sink: _rich,
     strings: () => NotifL10n.of(_prefs),
+    hideStopAction: () => hideStopAction,
     whoFor: (turn) => _agentName(turn.connId, turn.profile),
     iconFor: (turn) => _richFace(
       turn.connId,
@@ -640,9 +720,18 @@ class NotificationService
   /// [sessionId] is over:
   /// its live row leaves the tray even though the chat's socket, cut in the
   /// background, never reported the end. See [LiveTurnNotifications.settle].
-  Future<void> liveTurnEnded(String sessionId, {int? endedAtMs}) async {
-    await _liveTurns.settle(sessionId, endedAtMs: endedAtMs);
+  Future<bool> liveTurnEnded(
+    String sessionId, {
+    int? endedAtMs,
+    ReplyNoticeTurn? expectedTurn,
+  }) async {
+    final withdrawn = await _liveTurns.settle(
+      sessionId,
+      endedAtMs: endedAtMs,
+      expectedTurn: expectedTurn,
+    );
     _syncLiveTurnCheck();
+    return withdrawn > 0;
   }
 
   /// The live row of a turn of [sessionId] is in the tray now.
@@ -652,20 +741,41 @@ class NotificationService
         _liveTurns.shownTurns.any((turn) => turn.sessionId == id);
   }
 
+  // The agent chose not to answer: nothing to announce. A turn with no
+  // preview at all is not that. Only Bot Chat follows the server's full
+  // rules; any other chat stays quiet on the exact markers alone, so a real
+  // «Silent.» reply is announced (review 3 F1-1).
+  static bool _isSilentPreview(
+    String preview,
+    NotificationChatSurface surface,
+  ) => preview.trim().isNotEmpty && _visiblePreview(preview, surface).isEmpty;
+
+  static String _visiblePreview(
+    String preview,
+    NotificationChatSurface surface,
+  ) => completedVisibleReply(
+    preview,
+    botChat: surface == NotificationChatSurface.bot,
+  );
+
   /// The background check found the turn of [sessionId] finished (its
   /// socket was cut): told at once as «xPeta · terminó»
-  /// ([liveTurnFinishedCopy]) over the chat's title, or over the generic line
-  /// with content hidden. Same settings as every reply notice
-  /// ([notifyReplies], voice, foreground policy) and the same tray address
-  /// as the chat's reply notice.
+  /// ([liveTurnFinishedCopy]) over the reply, like every chat notice (#233):
+  /// line by line without code or credentials ([notificationExpandedText]),
+  /// the chat's title when no readable line is left, the generic line with
+  /// content hidden or App Lock on. Same settings as every reply notice
+  /// ([notifyReplies], silence rules, voice, foreground policy) and the same
+  /// tray address as the chat's reply notice.
   Future<void> liveTurnFinished({
     required String connId,
     required String profile,
     required String sessionId,
     String? title,
     String preview = '',
+    NotificationChatSurface surface = NotificationChatSurface.normal,
   }) async {
-    if (!notifyReplies) return;
+    if (!notifyReplies || _isSilentPreview(preview, surface)) return;
+    preview = _visiblePreview(preview, surface);
     if (shouldSuppressReplyForActiveVoice(
       activeVoiceSessionId: activeVoiceSessionId,
       targetSessionId: sessionId,
@@ -676,10 +786,14 @@ class NotificationService
         ? 'default'
         : profile.trim().toLowerCase();
     final noticeTitle = sessionNoticeTitle(connId, owner, title);
+    // App Lock hides the content whatever the switch says, as the background
+    // listener and the room cards do; the check does not even run under it,
+    // this covers a lock switched on while a run was reading.
+    final locked = liveTurnAppLocked(_prefs);
     if (connId.trim().isNotEmpty &&
         sessionId.trim().isNotEmpty &&
         _richEligible(sessionId)) {
-      final hide = hideSensitiveContent;
+      final hide = hideSensitiveContent || locked;
       final chat = _chatAddress(connId, owner, sessionId);
       // The notice of this turn: the chat's result card with content shown,
       // the generic reply notice (no tag) with it hidden.
@@ -715,6 +829,7 @@ class NotificationService
             ownerKey: owner,
             who: _turnOwnerName(connId, owner),
             chatTitle: label,
+            line: hide ? '' : notificationExpandedText(preview),
             hideSensitive: hide,
             open: NotificationOpen(
               connId: connId,
@@ -751,10 +866,11 @@ class NotificationService
         ledger?.endPost(id, tag);
       }
     }
-    // No rich renderer (or not due as a system card): the plain reply notice.
+    // No rich renderer (or not due as a system card): the plain reply notice,
+    // without the reply or the chat's name under App Lock.
     await replyReady(
-      preview: preview,
-      session: noticeTitle,
+      preview: locked ? '' : preview,
+      session: locked ? null : noticeTitle,
       connId: connId,
       sessionId: sessionId,
       profile: owner,
@@ -901,8 +1017,12 @@ class NotificationService
         await (check ??
                 LiveTurnBackgroundCheck.platform(_prefs, deliver: sink.deliver))
             .run(turns, attempt: attempt);
-    for (final sessionId in pass.ended) {
-      await _liveTurns.settle(sessionId);
+    // An injected check may only collect signals. The platform sink already
+    // settled the exact row before deciding whether to announce it.
+    if (check != null) {
+      for (final turn in pass.endedTurns) {
+        await _liveTurns.settle(turn.sessionId, expectedTurn: turn.turn);
+      }
     }
     for (final sessionId in pass.reached) {
       await _liveTurns.checkReached(sessionId);
@@ -1103,7 +1223,9 @@ class NotificationService
           neutralAvatar:
               event.botRoutine == null &&
               (event.destinationKind == 'cron_terminal' ||
-                  event.destinationKind == 'kanban_transition'),
+                  event.destinationKind == 'kanban_transition' ||
+                  event.destinationKind == 'work_need'),
+          keepBody: event.destinationKind == 'work_need',
         );
     for (final event in events) {
       displayKeys.add(event.identity.eventKey);
@@ -1198,6 +1320,12 @@ class NotificationService
   static const _kForeground = 'notif_even_foreground';
   static const _kKeepAlive = 'notif_keepalive_while_working';
   static const _kHideSensitive = 'notif_hide_sensitive_content';
+
+  /// La acción Stop de un aviso de turno en marcha es la única superficie
+  /// destructiva de la bandeja: un toque suelto cancela el turno, y con la
+  /// app cerrada lo cancela en el servidor. El aviso se queda; el botón se
+  /// puede quitar (por defecto se muestra, como hasta ahora).
+  static const hideStopActionPreferenceKey = 'notif_hide_stop_action';
   // Marca de que ya se pidió el permiso una vez (para no insistir en cada
   // arranque; Android 13+ solo muestra el diálogo la primera vez de todos modos).
   static const _kPermRequested = 'notif_perm_requested';
@@ -1323,6 +1451,20 @@ class NotificationService
   Future<void> setTaskMuted(String taskId, bool muted) =>
       muteStore.setTaskMuted(taskId, muted);
 
+  static const _followedReplyKey = 'notif_followed_reply_mode';
+
+  /// «Only when I'm away» unless the user chose otherwise: what 1.4.4 gave
+  /// for a reply in a followed chat whatever its sender (a notice unless
+  /// that chat is the visible one), so an update takes nothing away.
+  FollowedReplyMode get followedReplyMode =>
+      switch (_prefs.getString(_followedReplyKey)) {
+        'always' => FollowedReplyMode.always,
+        'never' => FollowedReplyMode.never,
+        _ => FollowedReplyMode.away,
+      };
+  Future<void> setFollowedReplyMode(FollowedReplyMode mode) =>
+      _prefs.setString(_followedReplyKey, mode.name);
+
   bool get notifyReplies => _prefs.getBool(_kReplies) ?? true;
   Future<void> setNotifyReplies(bool v) => _prefs.setBool(_kReplies, v);
 
@@ -1355,8 +1497,21 @@ class NotificationService
   /// On unless the user switched it off: the text of a notice shows on the
   /// lock screen, a watch and every notification listener, so hiding it is the
   /// default (also for installs that never chose).
+  /// With App Lock on and the app away (or closed, [forceHideSensitiveContent])
+  /// it hides whatever the switch says: a notice must not carry what the lock
+  /// protects. In front the app is unlocked and the switch decides.
   bool get hideSensitiveContent =>
-      forceHideSensitiveContent || (_prefs.getBool(_kHideSensitive) ?? true);
+      _appLockHidesContent || hideSensitiveContentChoice;
+
+  /// What the person chose in the switch, which the settings screens show.
+  bool get hideSensitiveContentChoice =>
+      _prefs.getBool(_kHideSensitive) ?? true;
+
+  /// App Lock is on and the app is not in front: notices name no chat and
+  /// carry no content (review 4 I-1), on every path.
+  bool get _appLockHidesContent =>
+      forceHideSensitiveContent ||
+      (!appInForeground && liveTurnAppLocked(_prefs));
 
   /// Set by the background listening while App Lock is on: a notice posted
   /// with the app closed must not carry content the lock is there to protect,
@@ -1366,7 +1521,27 @@ class NotificationService
   Future<void> setHideSensitiveContent(bool v) =>
       _prefs.setBool(_kHideSensitive, v);
 
+  /// Quita (o devuelve) la acción Stop de los avisos de un turno en marcha.
+  /// Solo cambia lo que dibuja la bandeja: el turno se sigue parando desde la
+  /// app. Una fila ya publicada toma el valor en su siguiente actualización.
+  bool get hideStopAction =>
+      _prefs.getBool(hideStopActionPreferenceKey) ?? false;
+  Future<void> setHideStopAction(bool v) =>
+      _prefs.setBool(hideStopActionPreferenceKey, v);
+
   bool get available => _available;
+
+  /// How much of a finished reply goes to [replyReady] (#233): enough for
+  /// the expanded card ([notificationExpandedText]) once code and credentials
+  /// are taken out.
+  static const int replyPreviewSourceMax = 4000;
+
+  /// [reply] without code or credentials, then bounded to
+  /// [replyPreviewSourceMax] on a character boundary: redacted before the
+  /// cut, so the cut never leaves part of a key readable
+  /// ([notificationReplySource]).
+  static String replyPreviewSource(String reply) =>
+      notificationReplySource(reply, max: replyPreviewSourceMax);
 
   // ── Inicialización ──────────────────────────────────────────────────────
   Future<void> init() async {
@@ -1868,14 +2043,16 @@ class NotificationService
       final chat = _chatAddress(connection, normalizedProfile, sessionId!);
       final who = _agentName(connection, normalizedProfile);
       final title = compactSessionLabel(sessionTitle);
+      // Under App Lock the card names who, not the chat.
+      final shown = _appLockHidesContent ? '' : title;
       final posted = await _postNeedsYou(
         requestId: version,
         tag: chat.tag,
         args: RichNotificationBuilder(t).approval(
           tag: chat.tag,
           conversationId: chat.conversationId,
-          conversationTitle: title.isEmpty ? who : title,
-          isGroup: title.isNotEmpty,
+          conversationTitle: shown.isEmpty ? who : shown,
+          isGroup: shown.isNotEmpty,
           botKey: 'hermes:$normalizedProfile',
           botName: who,
           botIconPath: await _needsYouFace(connection, normalizedProfile),
@@ -2067,6 +2244,8 @@ class NotificationService
       return;
     }
     final bot = surface == NotificationChatSurface.bot;
+    // Under App Lock the card names who, not the chat.
+    final shown = _appLockHidesContent ? '' : title;
     final tag = bot
         ? RichNotificationIds.botTag(connection, normalizedProfile)
         : _chatAddress(connection, normalizedProfile, sessionId).tag;
@@ -2079,8 +2258,8 @@ class NotificationService
       args: RichNotificationBuilder(t).question(
         tag: tag,
         conversationId: conversationId,
-        conversationTitle: bot || title.isEmpty ? who : title,
-        isGroup: !bot && title.isNotEmpty,
+        conversationTitle: bot || shown.isEmpty ? who : shown,
+        isGroup: !bot && shown.isNotEmpty,
         botKey: bot ? 'bot:$normalizedProfile' : 'hermes:$normalizedProfile',
         botName: who,
         botIconPath: await _needsYouFace(connection, normalizedProfile),
@@ -2370,8 +2549,9 @@ class NotificationService
     final job = compactSessionLabel(title);
     final id = jobId.trim().isEmpty ? null : jobId.trim();
     final owner = profile?.trim().isNotEmpty == true ? profile!.trim() : null;
-    // The state, then what the run said first (never the job's name again).
-    final said = firstLinePlain(preview, max: 140);
+    // The state, then what the run said (never the job's name again): its
+    // first line collapsed, all of it when the row is expanded (#233).
+    final said = notificationExpandedText(preview);
     final line = [
       t.cronHead(ok),
       if (said.isNotEmpty && said != job) said,
@@ -2572,6 +2752,223 @@ class NotificationService
     }
   }
 
+  /// Views showing a thread right now: its card is on screen, so its needs
+  /// are not announced while the app is in front.
+  static final Map<Object, bool Function(String connId, String workId)>
+  _threadViews = {};
+
+  static void addThreadView(
+    Object view,
+    bool Function(String connId, String workId) shows,
+  ) => _threadViews[view] = shows;
+
+  static void removeThreadView(Object view) => _threadViews.remove(view);
+
+  /// A view of that thread is on top right now.
+  static bool threadOnTop(String connId, String workId) =>
+      _threadViews.values.any((shows) => shows(connId, workId));
+
+  bool _threadInView(String connId, String workId) =>
+      appInForeground && threadOnTop(connId, workId);
+
+  /// What a need's notice says by its kind (PROTOCOL §10.24): `Need.title`
+  /// is English for `signed_out` and `host_key` and is never shown; a
+  /// proposal is its creator's (`Need.agent` is only the team's first
+  /// agent), never «Claude Code te necesita». [name] is the thread's title,
+  /// shown after the kind's line, empty when the headline already says it.
+  @visibleForTesting
+  static ({String title, String name}) workNeedHeadline(
+    NotifL10n t,
+    WorkNeedNotice need, {
+    bool hideContent = false,
+  }) {
+    // Names come from the server (an agent's label, a helper's name): plain
+    // text only, short (security review finding 9).
+    final named = plainNotificationText(need.who, max: 60);
+    final who = named.isEmpty ? t.brand : named;
+    final thread = plainNotificationText(need.title, max: 80);
+    switch (need.kind) {
+      case 'signed_out':
+        return (title: t.workNeedSignedOut(who), name: '');
+      case 'host_key':
+        final host = plainNotificationText(need.host ?? '', max: 80);
+        return (
+          title: host.isEmpty ? t.workNeed(need.kind) : t.workNeedHostKey(host),
+          name: '',
+        );
+      case 'proposal':
+        final creator = plainNotificationText(need.creator ?? '', max: 40);
+        if (creator.isEmpty || thread.isEmpty || hideContent) {
+          return (title: t.workNeedProposalAny, name: thread);
+        }
+        return (title: t.workNeedProposal(creator, thread), name: '');
+      default:
+        final by = plainNotificationText(need.helperBy, max: 40);
+        final helper = plainNotificationText(need.helperAgent, max: 40);
+        if (by.isNotEmpty && helper.isNotEmpty) {
+          return (title: t.workNeedHelper(by, helper), name: thread);
+        }
+        return (title: t.needsYou(who), name: thread);
+    }
+  }
+
+  /// The in-app notice of each need still listed, by its delivery key; one
+  /// whose need is gone is retired ([inAppRetired]).
+  final Map<String, Set<String>> _workNeedsInside = {};
+  final StreamController<String> _inAppRetired =
+      StreamController<String>.broadcast();
+
+  /// Keys ([InAppNotice.retireKey]) of in-app notices whose need was
+  /// answered or withdrawn: the banner showing one goes (Android
+  /// integration H16: «te necesita» after the thread was confirmed and done).
+  Stream<String> get inAppRetired => _inAppRetired.stream;
+
+  /// What each server's needs last were, so a repeat writes nothing.
+  final Map<String, String> _workNeedsTold = {};
+  Future<void> _workNeedsQueue = Future<void>.value();
+
+  /// «Te necesita» of one server, whole ([needs] is its `needs.list`): a
+  /// notice per need that is new since the last read (none for the first
+  /// read), and the notices of what is no longer listed are withdrawn. In
+  /// front the app shows it inside; the background listening passes
+  /// [onForeground] to hand it to the app's own isolate.
+  Future<void> workNeeds({
+    required String connId,
+    required List<WorkNeedNotice> needs,
+    bool? uiForeground,
+    void Function(List<DurableDiscoveryNotification> events)? onForeground,
+  }) {
+    // One at a time: an older list must not withdraw a newer one's notice.
+    return _workNeedsQueue = _workNeedsQueue.then((_) async {
+      try {
+        await _tellWorkNeeds(
+          connId.trim(),
+          needs,
+          uiForeground: uiForeground ?? appInForeground,
+          onForeground: onForeground,
+        );
+      } catch (error) {
+        // Best effort: the amber number in the app stays the truth.
+        _log('avisos de hilos fallaron (${error.runtimeType})');
+      }
+    });
+  }
+
+  Future<void> _tellWorkNeeds(
+    String connection,
+    List<WorkNeedNotice> needs, {
+    required bool uiForeground,
+    void Function(List<DurableDiscoveryNotification> events)? onForeground,
+  }) async {
+    if (connection.isEmpty) return;
+    NotificationPayloadSeal.ensure(_prefs);
+    final t = NotifL10n.of(_prefs);
+    final events = <DurableDiscoveryNotification>[];
+    final listed = <String>{};
+    for (final need in needs) {
+      // A thread a bot proposes is started by the app itself (owner, 29 nov):
+      // «Un hilo espera tu confirmación» is never told, here or on top.
+      if (need.kind == 'proposal') continue;
+      final object = need.objectId;
+      if (object == null) continue;
+      final identity = NotificationEventIdentity(
+        connId: connection,
+        profile: 'default',
+        sourceKind: 'work',
+        objectId: object,
+        eventKind: need.kind,
+        sourceVersion: '${need.needId}@${need.since ?? 0}',
+      );
+      listed.add(identity.eventKey);
+      final wanted = need.kind == 'approval'
+          ? notifyApprovals
+          : notifyQuestions;
+      if (!wanted) continue;
+      final (:title, :name) = workNeedHeadline(
+        t,
+        need,
+        hideContent: hideSensitiveContent,
+      );
+      final what = t.workNeed(need.kind);
+      // A proposal's headline already says it waits for the owner: its body
+      // is the thread's title alone, if the headline does not name it.
+      final body = need.kind == 'proposal'
+          ? name
+          : name.isEmpty
+          ? what
+          : '$what · $name';
+      final session = need.workId == null ? need.sessionId : null;
+      events.add(
+        DurableDiscoveryNotification(
+          identity: identity,
+          destinationKind: 'work_need',
+          kind: NotificationKind.approval,
+          title: title,
+          body: body,
+          taskId: need.workId,
+          sessionId: session,
+          payload: NotificationOpen(
+            connId: connection,
+            workId: need.workId,
+            agentSessionId: session,
+          ).toPayload(),
+          rich: RichCardSpec(
+            line: body,
+            conversationTitle: title,
+            conversationKey: 'hilo-$object',
+            state: BotFaceBitmapState.needsYou,
+          ),
+        ),
+      );
+    }
+    String digest(Iterable<String> keys) => sha256
+        .convert(utf8.encode((keys.toList()..sort()).join(',')))
+        .toString();
+    final version = digest(events.map((e) => e.identity.eventKey));
+    final told = '$version|${digest(listed)}';
+    final before = _workNeedsInside[connection] ?? const <String>{};
+    _workNeedsInside[connection] = listed;
+    for (final key in before) {
+      if (!listed.contains(key)) _inAppRetired.add(key);
+    }
+    if (_workNeedsTold[connection] == told) return;
+    await deliverDiscoveryBatch(
+      scopeKey: '$connection/work/needs',
+      connId: connection,
+      profile: 'default',
+      sourceKind: 'work',
+      objectId: 'needs',
+      lastState: 'snapshot',
+      sourceVersion: version,
+      events: events,
+      suppressByPolicy: !enabled || (uiForeground && !evenInForeground),
+      suppressEventsWhenVersionUnchanged: true,
+      onForegroundSuppressed: !enabled || !uiForeground
+          ? null
+          : onForeground ?? _showWorkNeedsInside,
+    );
+    await _delivery.cancelWorkNeeds(connId: connection, keep: listed);
+    _workNeedsTold[connection] = told;
+  }
+
+  void _showWorkNeedsInside(List<DurableDiscoveryNotification> events) {
+    for (final event in events) {
+      final open = NotificationOpen.tryParse(event.payload);
+      if (open == null) continue;
+      final thread = open.workId;
+      if (thread != null && _threadInView(open.connId, thread)) continue;
+      _inApp.add(
+        InAppNotice(
+          kind: event.kind,
+          title: event.title,
+          body: event.body,
+          open: open,
+          retireKey: event.identity.eventKey,
+        ),
+      );
+    }
+  }
+
   /// Notificación de progreso de una ejecución en curso (Task Center). Rango
   /// de IDs reservado: 9000–9511 (no colisiona con BackgroundListener 7100–8123).
   /// [onlyAlertOnce: true] para no repetir sonido en cada actualización.
@@ -2669,6 +3066,110 @@ class NotificationService
     );
   }
 
+  /// A single delivery decision for socket completion, transcript recovery and
+  /// the background check. On older wires the ordinary reply rules still apply.
+  Future<void> turnReplyReady({
+    required ReplyNoticeTurn? turn,
+    required String preview,
+    required String connId,
+    required String sessionId,
+    required String profile,
+    String? instance,
+    String? session,
+    NotificationChatSurface surface = NotificationChatSurface.normal,
+    String? roomId,
+    bool replyable = false,
+    bool backgroundCheck = false,
+  }) async {
+    if (_isSilentPreview(preview, surface) ||
+        shouldSuppressReplyForActiveVoice(
+          activeVoiceSessionId: activeVoiceSessionId,
+          targetSessionId: sessionId,
+        )) {
+      return;
+    }
+
+    final submission = turn?.submissionId;
+    final owner = _noticeProfile(profile);
+    var external = false;
+    if (surface != NotificationChatSurface.room && turn != null) {
+      if (turn.handled) return;
+      // A canonical turn this chat did not start and the server does not
+      // attribute (no submission id) is followed, not sent from here: it
+      // takes the setting, as an identified external one does. With the
+      // default («away») that is the 1.4.4 rule for any reply.
+      external = submission == null && turn.canonical && !turn.locallyStarted;
+      final key = submission == null
+          ? null
+          : PhoneSubmissions.key(connId, owner, sessionId, submission);
+      if (key != null) {
+        try {
+          final fromPhone = await PhoneSubmissions.complete(_prefs, key);
+          external = !fromPhone && submission != turn.localSubmissionId;
+        } catch (_) {
+          // Ownership unreadable: only a turn started here is known to be
+          // this phone's.
+          external = !turn.locallyStarted;
+        }
+      }
+      // Both producers can reach this point while the ownership read awaits.
+      if (turn.handled) return;
+      turn.handled = true;
+      if (!enabled || !notifyReplies) return;
+      if (external && !_followedReplyAllowed(connId, profile, sessionId)) {
+        return;
+      }
+      if (key != null) {
+        final first = await NotificationEventLedger(_prefs).claim(
+          connId: connId,
+          profile: owner,
+          objectId: key,
+          eventKind: 'turn_reply',
+        );
+        if (!first) return;
+      }
+    }
+    if (external && appInForeground) {
+      // The explicit mode admits this event in front. The foreground switch
+      // still chooses between an in-app banner and the Android tray.
+      final t = NotifL10n.of(_prefs);
+      final label = compactSessionLabel(session);
+      await _replyFallback(
+        t,
+        label,
+        _replyIdentity(instance: instance, session: label),
+        connId,
+        sessionId,
+        surface,
+        profile,
+        roomId,
+        preview: _visiblePreview(preview, surface),
+        followedReply: true,
+      );
+    } else if (backgroundCheck) {
+      await liveTurnFinished(
+        connId: connId,
+        profile: profile,
+        sessionId: sessionId,
+        title: session,
+        preview: preview,
+        surface: surface,
+      );
+    } else {
+      await replyReady(
+        preview: preview,
+        instance: instance,
+        session: session,
+        connId: connId,
+        sessionId: sessionId,
+        profile: profile,
+        roomId: roomId,
+        surface: surface,
+        replyable: replyable,
+      );
+    }
+  }
+
   /// La respuesta del asistente está lista (app en segundo plano). [session] es
   /// el título legible de la sesión: si se conoce, lo nombramos para que el
   /// usuario sepa de qué chat se trata sin abrir la app.
@@ -2687,7 +3188,10 @@ class NotificationService
     String? roomId,
     bool replyable = false,
   }) {
-    if (!notifyReplies) return Future.value();
+    if (!notifyReplies || _isSilentPreview(preview, surface)) {
+      return Future.value();
+    }
+    preview = _visiblePreview(preview, surface);
     if (shouldSuppressReplyForActiveVoice(
       activeVoiceSessionId: activeVoiceSessionId,
       targetSessionId: sessionId,
@@ -2737,7 +3241,9 @@ class NotificationService
     }
     if (_chatResultEligible(surface, connId, sessionId)) {
       return () async {
-        final line = firstLinePlain(preview, max: 160);
+        // #233: the reply itself (credentials and code left out), line by
+        // line, to be read in full when the card is expanded.
+        final line = notificationExpandedText(preview);
         final posted = await _postChatResult(
           t: t,
           connId: connId!,
@@ -2787,8 +3293,10 @@ class NotificationService
     String? profile,
     String? roomId, {
     String preview = '',
+    bool followedReply = false,
   }) {
     return _show(
+      followedReply: followedReply,
       kind: NotificationKind.reply,
       id: replyNotificationId(
         connId: connId,
@@ -3370,30 +3878,43 @@ class NotificationService
   @override
   Future<DeliveryPresentation> show(DeliveryEventRecord event) async {
     final t = NotifL10n.of(_prefs);
-    final durablePayload = _encodePayload(
-      event.connId,
-      event.sessionId,
-      null,
-      runId: event.runId,
-      profile: event.profile,
-      taskId: event.taskId,
-      jobId: event.jobId,
-      requestId: event.requestId,
-    );
+    final workNeed = event.destinationKind == 'work_need';
+    final thread = workNeed ? event.taskId : null;
+    if (thread != null && _threadInView(event.connId, thread)) {
+      return DeliveryPresentation.suppressed;
+    }
+    final durablePayload = workNeed
+        ? NotificationOpen(
+            connId: event.connId,
+            workId: thread,
+            agentSessionId: thread == null ? event.sessionId : null,
+          ).toPayload()
+        : _encodePayload(
+            event.connId,
+            event.sessionId,
+            null,
+            runId: event.runId,
+            profile: event.profile,
+            taskId: event.taskId,
+            jobId: event.jobId,
+            requestId: event.requestId,
+          );
     final pendingDisplay = _pendingDisplays[event.eventKey];
     final display =
         pendingDisplay ??
         _DurableDisplay(
-          kind: event.destinationKind == 'approval'
+          kind: event.destinationKind == 'approval' || workNeed
               ? NotificationKind.approval
               : NotificationKind.run,
           title: event.destinationKind == 'approval'
               ? t.approvalTitleFor(_mainAgentName(event.connId, event.profile))
+              : workNeed
+              ? t.needsYou(t.brand)
               : t.privateTitle,
           body: t.privateBody,
           ongoingFeel: event.destinationKind == 'approval',
           bypassForeground: event.destinationKind == 'approval',
-          targetSessionId: event.sessionId,
+          targetSessionId: workNeed ? null : event.sessionId,
           payload: durablePayload,
         );
     final routine = display.botRoutine;
@@ -3422,9 +3943,11 @@ class NotificationService
       ongoingFeel: display.ongoingFeel,
       bypassForeground: display.bypassForeground,
       payload: display.payload ?? durablePayload,
-      targetSessionId: display.targetSessionId ?? event.sessionId,
+      targetSessionId:
+          display.targetSessionId ?? (workNeed ? null : event.sessionId),
       subText: display.subText,
       actions: display.actions,
+      keepBody: display.keepBody,
     );
     return switch (outcome) {
       _ShowOutcome.alertShown => DeliveryPresentation.alert,
@@ -3592,6 +4115,7 @@ class NotificationService
   /// the tray: a chat notification ([readScope]) is recorded at its address,
   /// anything else posted there replaces (forgets) what was recorded.
   Future<_ShowOutcome> _show({
+    bool followedReply = false,
     required NotificationKind kind,
     required int id,
     String? androidTag,
@@ -3607,12 +4131,14 @@ class NotificationService
     String? largeIconPath,
     RichCardSpec? rich,
     _ChatReadScope? readScope,
+    bool keepBody = false,
   }) async {
     final ledger = _chatReadSync;
     // Fences the address: no ledger cancel lands on this post.
     await ledger?.beginPost(id, androidTag);
     try {
       final outcome = await _showUnrecorded(
+        followedReply: followedReply,
         kind: kind,
         id: id,
         androidTag: androidTag,
@@ -3627,6 +4153,7 @@ class NotificationService
         compact: compact,
         largeIconPath: largeIconPath,
         rich: rich,
+        keepBody: keepBody,
       );
       if (ledger != null && outcome == _ShowOutcome.alertShown) {
         if (readScope == null) {
@@ -3648,6 +4175,7 @@ class NotificationService
   }
 
   Future<_ShowOutcome> _showUnrecorded({
+    bool followedReply = false,
     required NotificationKind kind,
     required int id,
     String? androidTag,
@@ -3662,6 +4190,7 @@ class NotificationService
     bool compact = false,
     String? largeIconPath,
     RichCardSpec? rich,
+    bool keepBody = false,
   }) async {
     await _ensurePlatformInitialized();
     // Cada return false registra el motivo: es el único modo de saber por qué un
@@ -3678,15 +4207,35 @@ class NotificationService
     // el banner informa aunque el usuario haya denegado POST_NOTIFICATIONS. Si el
     // usuario activó "avisar incluso en primer plano" ([evenInForeground]) se
     // respeta su preferencia y se deja caer al camino de notificación del sistema.
+    final followedTarget = followedReply ? _decodePayload(payload) : null;
+    bool followedTargetAllowed() =>
+        !followedReply ||
+        (followedTarget != null &&
+            notifyReplies &&
+            _followedReplyAllowed(
+              followedTarget.connId,
+              followedTarget.profile ?? '',
+              followedTarget.sessionId,
+            ));
+    if (!followedTargetAllowed()) return _ShowOutcome.policySuppressed;
     if (appInForeground &&
         !evenInForeground &&
         targetSessionId != null &&
         targetSessionId.isNotEmpty &&
-        targetSessionId != visibleSessionId) {
+        (followedReply || targetSessionId != visibleSessionId)) {
       final open = _decodePayload(payload);
       if (open != null) {
         _inApp.add(
-          InAppNotice(kind: kind, title: title, body: body, open: open),
+          InAppNotice(
+            kind: kind,
+            title: followedReply && hideSensitiveContent
+                ? NotifL10n.of(_prefs).privateTitle
+                : title,
+            body: followedReply && hideSensitiveContent
+                ? NotifL10n.of(_prefs).privateBody
+                : body,
+            open: open,
+          ),
         );
         _log('${kind.name} → aviso in-app (otro chat, no al sistema)');
         return _ShowOutcome.inlineShown;
@@ -3703,11 +4252,12 @@ class NotificationService
     // Decisión de primer plano centralizada (testeable): Regla 1/6 (mismo chat
     // visible → la UI inline ya lo muestra, no duplicar) + la regla previa de
     // "en primer plano solo si lo pidió o el evento lo exige".
+    if (!followedTargetAllowed()) return _ShowOutcome.policySuppressed;
     if (!shouldShowInForeground(
       appInForeground: appInForeground,
       bypassForeground: bypassForeground,
       evenInForeground: evenInForeground,
-      targetSessionId: targetSessionId,
+      targetSessionId: followedReply ? null : targetSessionId,
       visibleSessionId: visibleSessionId,
     )) {
       _log(
@@ -3725,7 +4275,7 @@ class NotificationService
     // payload que tocar el cuerpo (sin manejo extra en segundo plano).
     final t = NotifL10n.of(_prefs);
     final isApproval = kind == NotificationKind.approval;
-    final redact = hideSensitiveContent || isApproval;
+    final redact = hideSensitiveContent || (isApproval && !keepBody);
     // Approval titles are fixed generic copy; preserve that useful signal while
     // redacting every body/preview and keeping lock-screen visibility secret.
     final displayTitle = isApproval ? title : (redact ? t.privateTitle : title);
@@ -4012,6 +4562,7 @@ class _DurableDisplay {
     this.botRoutine,
     this.neutralAvatar = false,
     this.rich,
+    this.keepBody = false,
   });
 
   final NotificationKind kind;
@@ -4029,4 +4580,8 @@ class _DurableDisplay {
   /// never the app portrait.
   final bool neutralAvatar;
   final RichCardSpec? rich;
+
+  /// An [NotificationKind.approval] notice whose text names what waits and
+  /// nothing of its content: shown unless content is hidden.
+  final bool keepBody;
 }

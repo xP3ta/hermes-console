@@ -705,6 +705,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
             unawaited(_scan());
           },
           onCancel: () => _browserLogin?.cancel(),
+          onGatewayConnected: (connection) => done = connection,
           connect: (request) async {
             final tunnel = request.tunnel;
             tunnelId = tunnel == null ? null : request.connectionId;

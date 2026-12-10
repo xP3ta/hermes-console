@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/theme/app_theme.dart';
 import 'package:hermes_android/core/widgets/attachment_source_sheet.dart';
+import 'package:hermes_android/core/widgets/chat/console_composer.dart'
+    show ConsoleSendFace;
 import 'package:hermes_android/core/widgets/hermes_premium_ui.dart';
 import 'package:hermes_android/core/widgets/home_prompt_composer.dart';
 import 'package:hermes_android/l10n/app_localizations.dart';
@@ -38,12 +40,12 @@ void main() {
     expect(field.decoration?.filled, isFalse);
     expect(field.decoration?.focusedBorder, InputBorder.none);
     final send = find.byKey(const ValueKey('home-prompt-send'));
-    expect(tester.widget<HermesTactileAction>(send).onPressed, isNotNull);
+    expect(tester.widget<ConsoleSendFace>(send).enabled, isTrue);
     expect(find.byIcon(HIcons.graphic_eq_rounded), findsOneWidget);
 
     await tester.enterText(find.byType(TextField), '   ');
     await tester.pump();
-    expect(tester.widget<HermesTactileAction>(send).onPressed, isNotNull);
+    expect(tester.widget<ConsoleSendFace>(send).enabled, isTrue);
     expect(submitted, isNull);
   });
 
@@ -92,7 +94,7 @@ void main() {
     expect(field.keyboardType, TextInputType.multiline);
 
     final send = find.byKey(const ValueKey('home-prompt-send'));
-    expect(tester.widget<HermesTactileAction>(send).onPressed, isNotNull);
+    expect(tester.widget<ConsoleSendFace>(send).enabled, isTrue);
     expect(tester.getSize(send), const Size(48, 48));
 
     await tester.tap(send);
@@ -275,11 +277,11 @@ void main() {
     expect(tester.widget<TextField>(find.byType(TextField)).enabled, isFalse);
     expect(
       tester
-          .widget<HermesTactileAction>(
+          .widget<ConsoleSendFace>(
             find.byKey(const ValueKey('home-prompt-send')),
           )
-          .onPressed,
-      isNull,
+          .enabled,
+      isFalse,
     );
     expect(
       tester

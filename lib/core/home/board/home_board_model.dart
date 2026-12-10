@@ -47,7 +47,10 @@ enum HomeWidgetKind {
   cron,
 
   /// «Tareas»: the Kanban board, in progress and pending.
-  tasks;
+  tasks,
+
+  /// «Hilos»: the threads with coding agents, the ones that wait first.
+  threads;
 
   /// Wire names of kinds that no longer exist, and the kind an instance
   /// stored under one becomes: «Lo siguiente» (`glance`) and «Te necesita»
@@ -310,6 +313,23 @@ final class HomeBoardLayout {
       }
     }
     return true;
+  }
+
+  /// A board nobody arranged, on a server with Hilos: the threads right
+  /// under «Ahora».
+  HomeBoardLayout withThreads() {
+    if (contains(HomeWidgetKind.threads)) return this;
+    final list = [...items];
+    final now = list.indexWhere((i) => i.kind == HomeWidgetKind.now);
+    list.insert(
+      now + 1,
+      const HomeWidgetInstance(
+        id: 'default-threads',
+        kind: HomeWidgetKind.threads,
+        size: HomeWidgetSize.large,
+      ),
+    );
+    return HomeBoardLayout(list, neutral: neutral);
   }
 
   int indexOf(String id) => items.indexWhere((i) => i.id == id);
