@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hermes_android/core/widgets/floating_chat_header.dart';
 import 'package:hermes_android/core/screens/chat_screen.dart';
 import 'package:hermes_android/core/services/active_chat_service.dart';
 import 'package:hermes_android/core/services/app_lock.dart';
@@ -433,10 +432,18 @@ void main() {
 
     network.complete(_longRows(1, 60));
     // fh1215: the transcript runs under the floating header; the reader's
-    // view starts at its bottom edge.
+    // view starts where the transcript keeps clear above its first row.
+    // L14 (the owner, 05-dic, aad70275): that is the header's row at rest, and
+    // the row and its notice lane only while the lane says something; the
+    // header's own bottom edge still counts the empty lane (as 0229a10f
+    // did for chat_scroll_1215).
+    final transcript = find.descendant(
+      of: find.byType(ChatScrollInteractionGuard),
+      matching: find.byType(ListView),
+    );
     double readTop() =>
-        tester.getRect(find.byKey(const ValueKey('floating-header'))).bottom -
-        FloatingChatHeader.scrimTail;
+        tester.getRect(transcript).top +
+        (tester.widget<ListView>(transcript).padding! as EdgeInsets).top;
     bool landed() =>
         divider.evaluate().isNotEmpty &&
         (tester.getTopLeft(divider).dy - (readTop() + 48)).abs() <= 1;

@@ -226,8 +226,11 @@ const double _minKeyWidth = 44;
 
 /// [_pages] for a strip [width] wide: each page split in pieces that keep
 /// every key at least [_minKeyWidth].
-List<List<_KeySpec>> _pagesFor(double width) {
-  final fit = (width / _minKeyWidth).floor().clamp(3, 6);
+List<List<_KeySpec>> _pagesFor(
+  double width, {
+  double minKeyWidth = _minKeyWidth,
+}) {
+  final fit = (width / minKeyWidth).floor().clamp(3, 6);
   return [
     for (final page in _pages)
       // Split evenly (six keys in two pages of three, not five and one).
@@ -416,10 +419,15 @@ class SshTerminalDock extends StatefulWidget {
     this.composeOpen = false,
     this.keyboardUp = false,
     this.dense = false,
+    this.pillHeight = SshTerminalDock.keyHeight,
     super.key,
   });
 
   final Terminal terminal;
+
+  /// The keys' height. Every terminal keeps herdr's 44 dp ([keyHeight]); a
+  /// Hilo's terminal pane asks for the 48 dp touch rule of its screens.
+  final double pillHeight;
 
   /// Ctrl armed (for the next key, or locked).
   final ValueNotifier<bool> ctrlArmed;
@@ -558,6 +566,7 @@ class _SshTerminalDockState extends State<SshTerminalDock>
       _ => sshTerminalKeyName(context, strings, key.id) ?? key.cap,
     };
     return _Keycap(
+      height: widget.pillHeight,
       key: ValueKey('ssh-key-${key.cap}'),
       cap: key.cap,
       icon: key.icon,
@@ -579,7 +588,7 @@ class _SshTerminalDockState extends State<SshTerminalDock>
     final chrome = HermesChrome.of(colors);
     Widget pill(Key key, Widget child) => SizedBox(
       key: key,
-      height: SshTerminalDock.keyHeight,
+      height: widget.pillHeight,
       child: HermesGelSurface(
         shape: const StadiumBorder(),
         pressable: false,
@@ -590,6 +599,7 @@ class _SshTerminalDockState extends State<SshTerminalDock>
     final actions = <Widget>[
       if (!widget.composeOpen && !widget.keyboardUp)
         _DockAction(
+          height: widget.pillHeight,
           key: const ValueKey('ssh-dock-enter'),
           icon: HIcons.keyboard_return_rounded,
           label: strings.termUxKeyEnter,
@@ -599,6 +609,7 @@ class _SshTerminalDockState extends State<SshTerminalDock>
         ),
       if (widget.onKeyboard != null)
         _DockAction(
+          height: widget.pillHeight,
           key: const ValueKey('ssh-dock-keyboard'),
           icon: widget.keyboardUp
               ? HIcons.keyboard_arrow_down_rounded
@@ -614,6 +625,7 @@ class _SshTerminalDockState extends State<SshTerminalDock>
         ),
       if (widget.onCompose != null)
         _DockAction(
+          height: widget.pillHeight,
           key: const ValueKey('ssh-key-compose'),
           icon: HIcons.edit_outlined,
           label: strings.termUxCompose,
@@ -626,6 +638,7 @@ class _SshTerminalDockState extends State<SshTerminalDock>
         ),
       if (widget.onShrink != null)
         _DockAction(
+          height: widget.pillHeight,
           key: const ValueKey('ssh-terminal-expand'),
           icon: HIcons.close_fullscreen,
           label: strings.sshShrinkTerminal,
@@ -649,6 +662,10 @@ class _SshTerminalDockState extends State<SshTerminalDock>
                 builder: (context, constraints) {
                   final pages = _pagesFor(
                     constraints.maxWidth - 2 * HermesSpace.x3,
+                    // Taller keys (a Hilo's pane) keep 48 × 48 dp.
+                    minKeyWidth: widget.pillHeight > SshTerminalDock.keyHeight
+                        ? widget.pillHeight
+                        : _minKeyWidth,
                   );
                   final page = _page.clamp(0, pages.length - 1);
                   if (page != _page) {
@@ -816,9 +833,11 @@ class _DockAction extends StatelessWidget {
     required this.onTap,
     this.accentIcon = false,
     this.selected,
+    this.height = SshTerminalDock.keyHeight,
     super.key,
   });
 
+  final double height;
   final IconData icon;
   final String label;
   final HermesThemeColors colors;
@@ -845,8 +864,11 @@ class _DockAction extends StatelessWidget {
         message: label,
         excludeFromSemantics: true,
         child: SizedBox(
-          width: width,
-          height: SshTerminalDock.keyHeight,
+          // Taller keys (a Hilo's pane) are as wide as tall: 48 × 48 dp.
+          width: height > SshTerminalDock.keyHeight && height > width
+              ? height
+              : width,
+          height: height,
           child: InkWell(
             customBorder: const CircleBorder(),
             onTap: onTap,
@@ -999,9 +1021,11 @@ class _Keycap extends StatelessWidget {
     this.locked = false,
     this.onHoldStart,
     this.onHoldEnd,
+    this.height = SshTerminalDock.keyHeight,
     super.key,
   });
 
+  final double height;
   final String cap;
   final IconData? icon;
   final String semanticLabel;
@@ -1036,8 +1060,12 @@ class _Keycap extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
-        child: SizedBox(
-          height: SshTerminalDock.keyHeight,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            minHeight: height,
+            maxHeight: height,
+            minWidth: height > SshTerminalDock.keyHeight ? height : 0,
+          ),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: HermesSpace.x1),
             child: Center(

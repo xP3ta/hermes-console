@@ -4,7 +4,6 @@ import 'package:hermes_android/core/design/hicons.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../design/modal.dart' show showHermesSurface;
-import '../../theme/app_theme.dart';
 import '../../theme/hermes_tokens.dart';
 import '../hermes_notice.dart';
 import 'turn_receipt_pill.dart';
@@ -78,7 +77,7 @@ class ReviewNoticeRow extends StatelessWidget {
       context: context,
       surfaceKey: const ValueKey('review-notice-detail'),
       maxWidth: 560,
-      builder: (context) => _ReviewDetail(summary: summary),
+      builder: (context) => _ReviewDetail(summary: summary, rawText: text),
     );
     return Padding(
       padding: const EdgeInsets.symmetric(
@@ -110,51 +109,21 @@ class ReviewNoticeRow extends StatelessWidget {
 }
 
 class _ReviewDetail extends StatelessWidget {
-  const _ReviewDetail({required this.summary});
+  const _ReviewDetail({required this.summary, required this.rawText});
+
   final ReviewSummary summary;
+  final String rawText;
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).hermes;
-    return SingleChildScrollView(
-      child: Padding(
-        padding: const EdgeInsets.all(HermesSpace.x4),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Semantics(
-                    header: true,
-                    child: Text(
-                      summary.heading,
-                      style: HermesType.title.copyWith(
-                        color: colors.textPrimary,
-                      ),
-                    ),
-                  ),
-                ),
-                IconButton(
-                  tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
-                  onPressed: () => Navigator.of(context).pop(),
-                  icon: const Icon(HIcons.close_rounded, size: HermesIcon.lg),
-                ),
-              ],
-            ),
-            for (final (index, action) in summary.actions.indexed)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: HermesSpace.x2),
-                child: SelectableText(
-                  action,
-                  key: ValueKey(('review-notice-action', index)),
-                  style: HermesType.text.copyWith(color: colors.textPrimary),
-                ),
-              ),
-          ],
-        ),
-      ),
+    final strings = Strings.of(context);
+    return HermesNoticeDetailSheet(
+      icon: HIcons.auto_awesome_rounded,
+      title: summary.heading,
+      subtitle: strings.reviewNoticeDetailSubtitle,
+      items: summary.actions,
+      copyText: rawText,
+      itemKeyBuilder: (index) => ValueKey(('review-notice-action', index)),
     );
   }
 }

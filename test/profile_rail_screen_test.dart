@@ -320,6 +320,10 @@ void main() {
         home: SessionListScreen(
           connection: _connection(),
           connManager: manager,
+          // L11: the list's clock is the server's, so its closed rows are
+          // not folded into «Terminados» as the days go by.
+          clockOverride: () =>
+              DateTime.fromMillisecondsSinceEpoch(server.now * 1000),
           clientOverride: gateway,
           repositoryOverride: repository,
           railChatsOverride: railChats,

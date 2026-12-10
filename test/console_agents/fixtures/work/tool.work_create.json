@@ -1,0 +1,225 @@
+{
+  "tool": "work_create",
+  "toolset": "console-work",
+  "schema": {
+    "name": "work_create",
+    "description": "Call this when the person asks for programming work on a project (fix, build, change code): it starts a work thread with coding agents (Claude Code, Codex) in a folder of this server. It cannot approve permissions, grant full access, save, merge or write to GitHub; the person does that in Console.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "title",
+        "brief"
+      ],
+      "properties": {
+        "title": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Short title the person will see."
+        },
+        "brief": {
+          "type": "string",
+          "maxLength": 8000,
+          "description": "What the coding agent must do, self-contained."
+        },
+        "plan": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "One sentence: your plan, shown as step 1."
+        },
+        "agents": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "agent",
+              "role"
+            ],
+            "properties": {
+              "agent": {
+                "type": "string",
+                "enum": [
+                  "claude",
+                  "codex",
+                  "opencode"
+                ]
+              },
+              "role": {
+                "type": "string",
+                "enum": [
+                  "code",
+                  "review"
+                ]
+              },
+              "task": {
+                "type": "string",
+                "maxLength": 2000,
+                "description": "This coder's own part. Required for every coder after the first."
+              }
+            }
+          }
+        },
+        "folder": {
+          "type": "string",
+          "description": "Absolute folder of the project on the server (best a git repository). Never the home folder itself, a hidden folder or Hermes' folder. Leave it out only when the person set a default project folder."
+        },
+        "worktree": {
+          "type": "boolean",
+          "default": true,
+          "description": "Own copy (git worktree) so it does not touch the main checkout."
+        },
+        "permissions": {
+          "type": "string",
+          "enum": [
+            "ask",
+            "edits"
+          ],
+          "default": "ask"
+        },
+        "source": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "chat",
+                "issue",
+                "sentry",
+                "linear"
+              ]
+            },
+            "url": {
+              "type": "string"
+            },
+            "ref": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  },
+  "call": {
+    "title": "Exportar pedidos a Excel",
+    "brief": "Añade un botón que exporte los pedidos del mes a .xlsx.",
+    "plan": "Botón de exportar y una prueba.",
+    "agents": [
+      {
+        "agent": "claude",
+        "role": "code"
+      }
+    ],
+    "folder": "/home/me/work/tienda",
+    "permissions": "edits"
+  },
+  "result": {
+    "ok": true,
+    "work": "wrk_Pr0p0salAAAAAAAAAAAAAA",
+    "state": "proposed",
+    "needs_confirmation": true,
+    "materialized": true
+  },
+  "refused": [
+    {
+      "call": {
+        "title": "x",
+        "brief": "y",
+        "permissions": "full"
+      },
+      "result": {
+        "ok": false,
+        "error": "a bot cannot give full access; the person can, in Console",
+        "reason": "bot_forbidden"
+      }
+    },
+    {
+      "call": {
+        "title": "x",
+        "brief": "y",
+        "agents": [
+          {
+            "agent": "claude",
+            "role": "code"
+          },
+          {
+            "agent": "codex",
+            "role": "review"
+          },
+          {
+            "agent": "codex",
+            "role": "review"
+          },
+          {
+            "agent": "codex",
+            "role": "review"
+          },
+          {
+            "agent": "codex",
+            "role": "review"
+          }
+        ]
+      },
+      "result": {
+        "ok": false,
+        "error": "a bot can start at most 4 agents in one thread",
+        "reason": "limit"
+      }
+    },
+    {
+      "call": {
+        "title": "x",
+        "brief": "y",
+        "folder": "/home/me/.hermes"
+      },
+      "result": {
+        "ok": false,
+        "error": "a bot's thread cannot run in a hidden folder (settings of the server's programs)",
+        "reason": "bot_forbidden"
+      }
+    }
+  ],
+  "fallback": {
+    "ok": true,
+    "materialized": false,
+    "proposal": {
+      "title": "Exportar pedidos a Excel",
+      "brief": "Añade un botón que exporte los pedidos del mes a .xlsx.",
+      "plan": "Botón de exportar y una prueba.",
+      "agents": [
+        {
+          "agent": "claude",
+          "role": "code"
+        }
+      ],
+      "folder": "/home/me/work/tienda",
+      "worktree": true,
+      "permissions": "edits",
+      "source": null
+    }
+  },
+  "notes": "fallback = answer when the tool cannot reach the plugin (§10.12). A refused 'once' in work_send shows the text is only text for the agent; the approval stays open.",
+  "auto_without_worktree": {
+    "call": {
+      "title": "Notas",
+      "brief": "Ordena las notas.",
+      "folder": "/home/me/notas"
+    },
+    "result": {
+      "ok": true,
+      "work": "wrk_N0tasAAAAAAAAAAAAAAAAA",
+      "state": "proposed",
+      "needs_confirmation": true,
+      "materialized": true,
+      "confirm_reason": "no_worktree"
+    }
+  }
+}

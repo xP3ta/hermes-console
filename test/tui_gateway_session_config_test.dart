@@ -109,6 +109,74 @@ void main() {
     });
   }
 
+  for (final knowsExplicit in [true, false]) {
+    test('a picked folder travels on the first create'
+        '${knowsExplicit ? '' : '; a Hermes before cwd_explicit gets it '
+                  'without that field'}', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(server.close);
+      final creates = <Map<String, dynamic>>[];
+
+      server.listen((request) async {
+        final socket = await WebSocketTransformer.upgrade(request);
+        socket.add(
+          jsonEncode({
+            'jsonrpc': '2.0',
+            'method': 'event',
+            'params': {'type': 'gateway.ready', 'payload': <String, dynamic>{}},
+          }),
+        );
+        await for (final raw in socket) {
+          final frame = jsonDecode(raw as String) as Map<String, dynamic>;
+          if (isClientCapabilitiesFrame(frame)) {
+            socket.add(jsonEncode(clientCapabilitiesResponse(frame)));
+            continue;
+          }
+          final create = frame['method'] == 'session.create';
+          final params = frame['params'] as Map<String, dynamic>? ?? const {};
+          if (create) creates.add(params);
+          final refused =
+              !knowsExplicit && create && params.containsKey('cwd_explicit');
+          socket.add(
+            jsonEncode({
+              'jsonrpc': '2.0',
+              'id': frame['id'],
+              if (refused)
+                'error': {
+                  'code': 4000,
+                  'message':
+                      'invalid params for session.create: cwd_explicit: '
+                      'Extra inputs are not permitted',
+                }
+              else
+                'result': frame['method'] == 'gateway.capabilities'
+                    ? {'per_session_exclusive_submit': true}
+                    : {
+                        'session_id': 'runtime-folder',
+                        'stored_session_id': 'stored-folder',
+                      },
+            }),
+          );
+        }
+      });
+
+      final client = _clientFor(server);
+      addTearDown(client.close);
+      final snapshot = await client.createForFirstSubmitConfigured(
+        config: const DesktopSessionCreateConfig(workspace: '/srv/app'),
+      );
+
+      expect(snapshot.created, isTrue);
+      expect(creates.first['cwd'], '/srv/app');
+      expect(creates.first['cwd_explicit'], isTrue);
+      expect(creates, hasLength(knowsExplicit ? 1 : 2));
+      if (!knowsExplicit) {
+        expect(creates.last['cwd'], '/srv/app');
+        expect(creates.last.containsKey('cwd_explicit'), isFalse);
+      }
+    });
+  }
+
   test('crea la primera sesión capturando toda la configuración', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(server.close);

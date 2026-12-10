@@ -1161,6 +1161,7 @@
   "chaLinkPreview": "preview",
   "chaModeSheetTitle": "Session permissions",
   "chaModeSheetEffective": "Effective mode: {mode}",
+  "permWorksIn": "Works in {path}",
   "chaModeGlobalTitle": "Use global setting",
   "chaModeGlobalSub": "Inherits the mode from Settings",
   "chaModeYoloSub": "Auto-approves EVERYTHING without asking (like --yolo in the CLI)",
@@ -1245,6 +1246,14 @@
   "genMediaIncomplete": "The file download was incomplete",
   "genMediaOffline": "Offline — reconnect to load this file",
   "genMediaHtmlPreview": "HTML preview",
+  "htmlPreviewWaitingForReply": "You can run it when the reply finishes",
+  "htmlPreviewAutoTitle": "Show cards automatically",
+  "htmlPreviewAutoSubtitle": "HTML cards and attached HTML files in replies may connect to the Internet.",
+  "htmlPreviewSendFailed": "Could not confirm the card’s message was sent.",
+  "htmlPreviewRun": "Run preview",
+  "htmlPreviewRunNotice": "The page may try to connect to the Internet.",
+  "htmlPreviewTapToLoad": "Tap to load the preview",
+  "htmlPreviewFailed": "The page could not be shown. It may be too heavy.",
   "genMediaTextSummary": "{lineCount, plural, =1{1 line} other{{lineCount} lines}} · {size}",
   "@genMediaTextSummary": {
     "placeholders": {
@@ -1955,6 +1964,8 @@
   "notifLocalAgentResultsSub": "A goal paused, blocked, waited or finished while the session stayed connected",
   "notifRunsTitle": "Runs",
   "notifRunsSub": "When a run finishes successfully or with an error",
+  "notifStopActionTitle": "Stop action",
+  "notifStopActionSub": "Stop button on notifications of a running turn; turn it off so a stray tap cannot cancel it",
   "notifRepliesTitle": "Replies",
   "notifRepliesSub": "Replies received while Hermes is in the background",
   "notifForegroundTitle": "Also alert in foreground",
@@ -2029,7 +2040,7 @@
   "lm1215DefaultForNewChats": "Default for new chats",
   "mdlAuxSection": "Models by function",
   "mdlAuxAllAuto": "all automatic",
-  "mdlAuxCustomized": "{customized} custom · {total, plural, =1{1 function} other{{total} functions}}",
+  "mdlAuxCustomized": "{customized, plural, =1{1 custom} other{{customized} custom}} · {total, plural, =1{1 function} other{{total} functions}}",
   "@mdlAuxCustomized": {
     "placeholders": {
       "customized": {
@@ -2050,7 +2061,7 @@
     }
   },
   "mdlUnconfiguredProviders": "Unconfigured providers",
-  "mdlUnconfiguredHint": "{count} available · tap to configure",
+  "mdlUnconfiguredHint": "{count, plural, =1{1 available} other{{count} available}} · tap to configure",
   "@mdlUnconfiguredHint": {
     "placeholders": {
       "count": {
@@ -2432,7 +2443,7 @@
   "secSectionPrivacy": "Privacy on screen",
   "secSectionStatus": "Security status",
   "secHideNotificationsTitle": "Hide notification details",
-  "secHideNotificationsSub": "Hides content and quick approvals on the lock screen.",
+  "secHideNotificationsSub": "Shows a generic notice instead of the message, without quick replies or approvals. While App Lock is on, notices posted in the background always hide it.",
   "secBlockScreenshotsTitle": "Block screenshots and recording",
   "secBlockScreenshotsSub": "Protects the app and its preview in Recents.",
   "secConnectionTitle": "Current connection",
@@ -3456,6 +3467,43 @@
     }
   },
   "agentTasksEmpty": "The agent has no active tasks.",
+  "agentTasksSheetTitle": "Tasks · {done} of {total}",
+  "@agentTasksSheetTitle": {
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "agentTasksSheetReady": "done",
+  "agentTasksSectionCurrent": "In progress",
+  "agentTasksSectionPending": "Pending · {count}",
+  "@agentTasksSectionPending": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "agentTasksSectionDone": "Done · {count}",
+  "@agentTasksSectionDone": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "agentTasksSectionCancelled": "Cancelled · {count}",
+  "@agentTasksSectionCancelled": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "chaBackgroundStatusActive": "Active",
   "chaBackgroundStatusPaused": "Paused",
   "chaBackgroundStatusWaiting": "Waiting",
@@ -3501,6 +3549,11 @@
   "chaGoalSheetBoundaries": "Boundaries",
   "chaGoalSheetStopWhen": "Stop when",
   "chaGoalSheetSubgoals": "Criteria",
+  "chaGoalSubgoalAdd": "Add subgoal",
+  "chaGoalSubgoalRemove": "Remove subgoal",
+  "chaGoalSubgoalClearAll": "Remove all",
+  "chaGoalSubgoalHint": "New subgoal",
+  "chaGoalSubgoalsChanged": "The subgoals changed: check the list.",
   "chaGoalSheetGates": "Quality gates",
   "chaGoalActionPause": "Pause",
   "chaGoalActionResume": "Resume",
@@ -3509,6 +3562,13 @@
   "chaGoalClearConfirmTitle": "Clear this goal?",
   "chaGoalClearConfirmBody": "The agent will stop working toward it automatically.",
   "chaGoalActionFailed": "Couldn't send that action. Try again.",
+  "chaStopGoalTitle": "Stop",
+  "chaStopGoalBody": "A goal is active. If you only stop the turn, it carries on with your next message.",
+  "chaStopGoalPause": "Stop and pause the goal",
+  "chaStopGoalTurnOnly": "Stop the turn only",
+  "chaStopGoalAbandon": "Stop and abandon the goal",
+  "chaStopGoalAbandonConfirm": "Abandon the goal?",
+  "runGoalIdleWarning": "No turn running: the goal is still active on the server and carries on with your next message.",
   "chaEmptyPrompt": "Type me something to get started",
   "chaCopyMessage": "Copy message",
   "chaEditMessage": "Edit message",
@@ -3904,7 +3964,7 @@
   "interactiveBatchConfirm": "Confirm and continue",
   "interactiveRecommended": "Recommended",
   "subagentActivityTitle": "Subagents",
-  "subagentActivitySummary": "{active} active · {completed} ended",
+  "subagentActivitySummary": "{active, plural, =1{1 active} other{{active} active}} · {completed, plural, =1{1 ended} other{{completed} ended}}",
   "@subagentActivitySummary": {
     "placeholders": {
       "active": {
@@ -4004,13 +4064,10 @@
   "recoveryCenterDetailFailureUnknown": "Hermes could not complete the recovery action.",
   "extensionsCenterTitle": "Extensions",
   "extensionsCenterRefreshTooltip": "Refresh extensions",
-  "extensionsCenterEnablePluginTitle": "Enable plugin",
-  "extensionsCenterDisablePluginTitle": "Disable plugin",
   "extensionsCenterEnableToolsetTitle": "Enable tool group",
   "extensionsCenterDisableToolsetTitle": "Disable tool group",
   "extensionsCenterWillEnable": "Hermes will enable",
   "extensionsCenterWillDisable": "Hermes will disable",
-  "extensionsCenterOnInstance": "on this instance",
   "extensionsCenterForInstance": "for the instance",
   "extensionsCenterForConversation": "for this conversation",
   "extensionsCenterChangeBody": "{action} “{name}” {scope}.",
@@ -4032,40 +4089,14 @@
   "extensionsCenterReloadBody": "Hermes will reload its MCP servers. Tools may be temporarily unavailable.",
   "extensionsCenterReloadNow": "Reload now",
   "extensionsCenterReloaded": "MCP reloaded.",
-  "extensionsCenterIntro": "Inventory published by the instance. Changes are applied in Hermes, not just on this device.",
   "extensionsCenterReadOnlyNotice": "Read-only mode: you can view the inventory, but you cannot change it or reload MCP.",
-  "extensionsCenterPluginsSection": "Plugins",
-  "extensionsCenterPluginsEmpty": "No plugins installed.",
-  "extensionsCenterToolsSection": "Tools",
-  "extensionsCenterToolsEmpty": "No tool groups published.",
-  "extensionsCenterMcpSection": "MCP",
   "extensionsCenterSearchHint": "Search this section",
-  "extensionsCenterActiveOnly": "Active only",
   "extensionsCenterNoMatches": "No results match these filters.",
-  "extensionsCenterResultCount": "{visible} of {total}",
-  "@extensionsCenterResultCount": {
-    "placeholders": {
-      "visible": {
-        "type": "int"
-      },
-      "total": {
-        "type": "int"
-      }
-    }
-  },
   "extensionsCenterReloadDescription": "Discover the MCP servers and tools configured in Hermes again.",
   "extensionsCenterStaleInventory": "{error} The last inventory is still shown.",
   "@extensionsCenterStaleInventory": {
     "placeholders": {
       "error": {
-        "type": "String"
-      }
-    }
-  },
-  "extensionsCenterPluginVersion": "v{version}",
-  "@extensionsCenterPluginVersion": {
-    "placeholders": {
-      "version": {
         "type": "String"
       }
     }
@@ -4124,90 +4155,12 @@
   "projectsCenterBranchFallback": "Branch",
   "projectsCenterConversationFallback": "Conversation",
   "commonMoreOptions": "More options",
-  "extensionsCenterAddPlugin": "Add plugin",
-  "extensionsCenterAddPluginSubtitle": "Install a Hermes Agent plugin from a Git repository.",
-  "extensionsCenterAddToolsTitle": "How to add tools",
-  "extensionsCenterAddToolsViaPlugin": "From a plugin",
-  "extensionsCenterAddToolsViaPluginBody": "Plugins can add tools and capabilities to the agent.",
-  "extensionsCenterAddToolsViaMcp": "From the MCP catalog",
-  "extensionsCenterAddToolsViaMcpBody": "Connect MCP servers published by your Hermes instance.",
   "extensionsCenterAvailableToolsets": "Available toolsets",
   "extensionsCenterClearSearch": "Clear search",
-  "extensionsCenterInstalledSection": "Installed",
   "extensionsCenterFailureTitle": "Extensions could not be loaded",
-  "extensionsCenterManagementForbidden": "The current session is not allowed to manage extensions.",
-  "extensionsCenterManagementUnavailable": "Management is unavailable right now. Inventory and supported controls still work.",
-  "extensionsCenterManagementUnsupported": "This instance can show extensions, but it cannot install them from the app.",
-  "extensionsCenterMcpBootstrapLabel": "Setup",
-  "extensionsCenterMcpCatalogAction": "Browse MCP catalog",
-  "extensionsCenterMcpCatalogSearchHint": "Search the catalog…",
-  "extensionsCenterMcpCatalogSubtitle": "{count, plural, =0{No entries available} one{1 server available} other{{count} servers available}}",
-  "@extensionsCenterMcpCatalogSubtitle": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
   "extensionsCenterMcpCatalogTitle": "MCP catalog",
-  "extensionsCenterMcpConfiguredSection": "Configured",
-  "extensionsCenterMcpCredentialsBody": "They are sent to your instance once and are not stored on the phone.",
-  "extensionsCenterMcpCredentialsTitle": "Required values",
-  "extensionsCenterMcpDisableTitle": "Disable MCP server",
-  "extensionsCenterMcpEnableTitle": "Enable MCP server",
-  "extensionsCenterMcpEndpointLabel": "Endpoint",
-  "extensionsCenterMcpInstallAction": "Install server",
-  "extensionsCenterMcpInstallRisk": "Review the source and permissions. An MCP server can run tools on your instance.",
-  "extensionsCenterMcpInstallStarted": "Hermes started the installation in the background.",
-  "extensionsCenterMcpInstallTitle": "Review MCP server",
-  "extensionsCenterMcpInstalled": "MCP server installed.",
-  "extensionsCenterMcpInstalledBadge": "Installed",
-  "extensionsCenterMcpNoServers": "No MCP servers configured",
-  "extensionsCenterMcpNoServersBody": "Browse the catalog published by your instance to add one.",
-  "extensionsCenterMcpRemoveAction": "Remove server",
-  "extensionsCenterMcpRemoveBody": "“{name}” will be removed from this instance configuration.",
-  "@extensionsCenterMcpRemoveBody": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "extensionsCenterMcpRemoveTitle": "Remove MCP server",
-  "extensionsCenterMcpRemoved": "MCP server removed.",
-  "extensionsCenterMcpRequiredValue": "This value is required.",
   "extensionsCenterMcpRuntimeSection": "MCP runtime",
-  "extensionsCenterMcpSourceLabel": "Source",
-  "extensionsCenterMcpTestAction": "Test connection",
-  "extensionsCenterMcpTestFailed": "The MCP server did not respond correctly.",
-  "extensionsCenterMcpTestNeedsAuth": "The MCP server needs authorization.",
-  "extensionsCenterMcpTestSuccess": "{count, plural, =0{Connection successful} one{Connection successful · 1 tool} other{Connection successful · {count} tools}}",
-  "@extensionsCenterMcpTestSuccess": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "extensionsCenterMcpToggleBody": "The state of “{name}” will change and MCP will reload.",
-  "@extensionsCenterMcpToggleBody": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "extensionsCenterMcpToolCount": "{count, plural, one{1 tool} other{{count} tools}}",
-  "@extensionsCenterMcpToolCount": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "extensionsCenterMcpTransportLabel": "Transport",
   "extensionsCenterNoMatchesBody": "Try another term or turn off the active-only filter.",
-  "extensionsCenterPluginAuthRequired": "authentication required",
   "extensionsCenterPluginEnableAfterInstall": "Enable after installation",
   "extensionsCenterPluginIdentifierHint": "owner/repo or https://github.com/owner/repo.git",
   "extensionsCenterPluginIdentifierInvalid": "Use owner/repo or an HTTPS Git URL without credentials or parameters.",
@@ -4226,31 +4179,7 @@
   "extensionsCenterPluginInstallTitle": "Add plugin",
   "extensionsCenterPluginInstalled": "Plugin installed.",
   "extensionsCenterPluginInstalledWithNotice": "Plugin installed with notices from Hermes. Review its state before using it.",
-  "extensionsCenterPluginRemoveAction": "Remove plugin",
-  "extensionsCenterPluginRemoveBody": "“{name}” will be removed from this instance. External data may remain on the server.",
-  "@extensionsCenterPluginRemoveBody": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "extensionsCenterPluginRemoveTitle": "Remove plugin",
-  "extensionsCenterPluginRemoved": "Plugin removed.",
   "extensionsCenterPluginReviewAction": "Review and install",
-  "extensionsCenterPluginUpdateAction": "Update plugin",
-  "extensionsCenterPluginUpdateBody": "Hermes will update “{name}” from its Git source.",
-  "@extensionsCenterPluginUpdateBody": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "extensionsCenterPluginUpdateTitle": "Update plugin",
-  "extensionsCenterPluginUpdated": "Plugin updated.",
-  "extensionsCenterPluginsEmptyBody": "There are no active plugins on this instance yet.",
-  "extensionsCenterToolsEmptyBody": "This instance does not publish configurable toolsets.",
   "modelSearchHint": "Search models",
   "modelSearchEmpty": "No models match your search.",
   "drawerSwitchInstance": "Switch instance",
@@ -4434,7 +4363,7 @@
       }
     }
   },
-  "roomSummaryDoneCount": "{count} done",
+  "roomSummaryDoneCount": "{count, plural, =1{1 done} other{{count} done}}",
   "@roomSummaryDoneCount": {
     "placeholders": {
       "count": {
@@ -4442,7 +4371,7 @@
       }
     }
   },
-  "roomSummaryPendingCount": "{count} pending",
+  "roomSummaryPendingCount": "{count, plural, =1{1 pending} other{{count} pending}}",
   "@roomSummaryPendingCount": {
     "placeholders": {
       "count": {
@@ -5091,6 +5020,8 @@
   "roomRefreshFailed": "Could not refresh the room.",
   "roomRefreshStale": "Reconnecting… the room may be out of date.",
   "roomYou": "You",
+  "roomScheduledBadge": "Scheduled",
+  "roomScheduledSender": "Scheduled job",
   "roomCannotSend": "This connection cannot write to the room.",
   "rosterWorking": "Working…",
   "rosterThinking": "Thinking…",
@@ -5158,8 +5089,8 @@
   "dotsWaitingOn": "Waiting for you · {title}",
   "dotsWorking": "Working",
   "dotsSummaryWorking": "{count} working",
-  "dotsSummaryWaiting": "{count} waiting for you",
-  "dotsActivity": "Activity · {count} delegated",
+  "dotsSummaryWaiting": "{count, plural, =1{1 waiting for you} other{{count} waiting for you}}",
+  "dotsActivity": "{count, plural, =1{Activity · 1 delegated} other{Activity · {count} delegated}}",
   "dotsRoomWorking": "Working…",
   "dotsA11yMain": "{name}, main bot, {status}",
   "dotsA11yBot": "{name}, {status}",
@@ -5375,7 +5306,6 @@
   "cphTitle": "Capabilities",
   "cphSegCatalog": "Catalog",
   "cphSegInstalled": "Installed",
-  "cphSegConnectors": "Connectors",
   "cphSearchHint": "Search skills, plugins and MCP",
   "cphFilter": "Filter",
   "cphFilterType": "Type",
@@ -5412,6 +5342,10 @@
   "cphEmptyCatalogBody": "Try another search or clear the filters.",
   "cphEmptyInstalled": "Nothing installed yet",
   "cphEmptyInstalledBody": "Install skills, plugins or MCP servers from the catalog.",
+  "cphNoMcpServers": "No MCP servers configured.",
+  "cphListFailedTitle": "This list could not be loaded",
+  "cphErrorRejected": "The server answered: {detail}",
+  "cphErrorInvalid": "The server answered something the app does not understand. Update Hermes or the app and try again.",
   "cphErrorTitle": "Can't load capabilities",
   "cphErrorOffline": "The server didn't answer. Check the connection and try again.",
   "cphErrorForbidden": "The Dashboard rejected this instance's credentials.",
@@ -5419,16 +5353,10 @@
   "cphPartial": "Some sources couldn't be loaded.",
   "cphReadOnly": "Read-only connection: changes are disabled.",
   "cphReadOnlyTag": "Read-only",
-  "cphConnectorsAccounts": "Accounts",
   "cphConnectorsSignedOut": "Sign in to your Nous account on the server to use account connectors.",
-  "cphConnectorsUnavailable": "Account connectors aren't available on this server right now.",
   "cphConnectorsUnsupported": "This server doesn't offer account connectors.",
-  "cphConnectorsError": "Account connectors couldn't be loaded.",
-  "cphConnectorsConnectHint": "Connecting new accounts isn't available in Console yet; use Hermes Desktop.",
-  "cphConnectorsEmpty": "The server lists no account connectors.",
   "cphConnected": "Connected",
   "cphNotConnected": "Not connected",
-  "cphNoMcpServers": "No MCP servers configured.",
   "cphActionInstall": "Install",
   "cphActionUpdate": "Update",
   "cphActionEnable": "Enable",
@@ -6088,6 +6016,7 @@
   "sa1215AgentPreviews": "Agent previews",
   "sa1215PreviewServerOnly": "Only reachable from the server machine",
   "sa1215CopyHint": "Long-press to copy",
+  "sa1215LinkLongHint": "Long-press to open in the other browser",
   "pf1215Breadcrumbs": "Folder path",
   "pf1215FilesReadOnlyNote": "Read-only: to change files, ask Hermes in a chat.",
   "pf1215FilesUnsupported": "Your Hermes cannot show folders on mobile yet. Update it to browse the project files.",
@@ -6366,7 +6295,6 @@
   },
   "pj1215PromptsAction": "Prompts",
   "pj1215PromptsEmpty": "No prompts in this chat yet.",
-  "pj1215StickyPromptLabel": "Prompt of this reply; tap to jump to it",
   "voiceGptLiveTitle": "GPT-Live",
   "voiceGptLiveFallbackNoticeNoReason": "GPT-Live unavailable. Using turn-based voice.",
   "voiceGptLiveEnded": "Live voice session ended",
@@ -6747,15 +6675,8 @@
   },
   "cb1215ShowLess": "Show less",
   "cb1215PlainCode": "text",
-  "cs1215PinnedPromptYou": "You",
-  "cs1215PinnedPromptHide": "Hide in this chat",
-  "cs1215PinnedPromptSetting": "Pin your prompt at the top",
-  "cs1215PinnedPromptSettingSubtitle": "One line at the top of the chat with the prompt of the reply you're reading. Turning it on shows it again in the chats where you hid it.",
-  "fluidReasoningCollapsedTitle": "Collapse thinking by default",
-  "fluidReasoningCollapsedDesc": "Keep streamed reasoning available without expanding it until you open it.",
-  "q90PinnedPromptHidden": "Hidden in this chat",
-  "q90PinnedPromptUndo": "Undo",
-  "q90PinnedPromptShow": "Show your pinned prompt",
+  "linkOpenOutsideTitle": "Open links outside",
+  "linkOpenOutsideDesc": "In your phone's browser, with your sessions and passwords. Off: in Console's browser. A link in the list opens in the other one on a long press.",
   "cs1215LoadingEarlier": "Loading earlier messages…",
   "tabletPickConversation": "Pick a conversation to open it here",
   "@tabletPickConversation": {
@@ -6896,6 +6817,9 @@
   "chatNotchNextChat": "Next chat",
   "fh1215ImageStackLabel": "Image {index} of {count}. Swipe for the next one",
   "fh1215GalleryPosition": "{index} / {count}",
+  "chatEmptyGreeting": "What are we working on?",
+  "chatEmptyDefaultFolder": "Default folder",
+  "chatHeaderOnline": "Online",
   "fh1215Offline": "Offline",
   "islandReconnecting": "Reconnecting…",
   "islandWaiting": "{count, plural, =1{1 more} other{{count} more}}",
@@ -7408,7 +7332,7 @@
   "hwBotIdle": "free",
   "hwBotWorking": "working",
   "hwBotWaiting": "waiting",
-  "hwTeamWorkingCount": "{count} working",
+  "hwTeamWorkingCount": "{count, plural, =1{1 working} other{{count} working}}",
   "hwTeamCalm": "All calm",
   "hwTeamEmpty": "No bots yet",
   "hwTeamOnlyWorking": "Only the busy ones",
@@ -7448,6 +7372,7 @@
   "hwKindNow": "Now",
   "hwKindCron": "Cron",
   "hwKindTasks": "Tasks",
+  "hwKindThreads": "Chats with work underway",
   "hwNowCalm": "All quiet",
   "hwNowAsks": "{name} asks you",
   "hwNowWaits": "{name} is waiting for you",
@@ -7463,16 +7388,16 @@
   "hwChatDraft": "Draft",
   "hwChatDone": "Finished",
   "hwBotWorksNow": "{name} is working",
-  "hwTeamWaitingCount": "{count} waiting for you",
+  "hwTeamWaitingCount": "{count, plural, =1{1 waiting for you} other{{count} waiting for you}}",
   "hwRoomsEmpty": "No rooms yet",
   "hwRoomNext": "Next, {name}",
   "hwRoomsAny": "The liveliest",
-  "hwCronFailed": "{count} failed",
+  "hwCronFailed": "{count, plural, =1{1 failed} other{{count} failed}}",
   "hwCronEveryHours": "every {count} h",
   "hwCronEveryMinutes": "every {count} min",
   "hwTasksEmpty": "No tasks",
   "hwTasksRunning": "{count} in progress",
-  "hwTasksPending": "{count} pending",
+  "hwTasksPending": "{count, plural, =1{1 pending} other{{count} pending}}",
   "hwTasksPendingWord": "{count, plural, =1{ pending} other{ pending}}",
   "hwTasksInProgress": "In progress",
   "hwTasksWaiting": "Pending",
@@ -7739,9 +7664,13 @@
   "runKindProcess": "Background",
   "runKindSubagent": "Subagent",
   "runKindGoal": "Goal",
+  "runEndedGroup": "Finished",
+  "runClear": "Clear",
+  "runClearEnded": "Clear finished",
+  "runGoalOnHold": "On hold",
   "runCount": "{count} running",
   "runNextDue": "next {time}",
-  "runEnded": "{count} finished",
+  "runEnded": "{count, plural, =1{1 finished} other{{count} finished}}",
   "petPresenceChat": "Only in the chat",
   "@petPresenceChat": {
     "description": "Mascotas, Presencia: the pet stands on the chat island and nowhere else."
@@ -10327,7 +10256,7 @@
   "vltSettingsTitle": "Passwords & logins",
   "vltSettingsSubtitle": "What the agent uses to sign in for you",
   "vltBlurb": "Say “log into GitHub” and the agent signs in for you. The first time it meets a sign-in page it asks you for the login right there; after that it just works. Passwords are stored encrypted on the Hermes server and filled straight into the page — the model never sees them.",
-  "vltCount": "{count} saved",
+  "vltCount": "{count, plural, =1{1 saved} other{{count} saved}}",
   "vltLoadFailed": "Could not load the saved items.",
   "vltUnavailable": "Could not reach Hermes.",
   "vltUnsupported": "This Hermes server has no passwords & logins. Update Hermes to manage them from here.",
@@ -10466,7 +10395,7 @@
   "cacheSubtitle": "Chats and messages kept on this phone",
   "cacheOnDevice": "Cached on this device",
   "cacheChatList": "Chat list",
-  "cacheChatListDesc": "Titles, previews and dates, so the list is there before the server answers.",
+  "cacheChatListDesc": "Lists and what each screen read last, shown before the server answers.",
   "cacheMessages": "Messages",
   "cacheMessagesDesc": "The newest messages of each chat, so a chat opens instantly.",
   "cacheOffNote": "Turning one off deletes what was already kept for it. Nothing is removed from the server.",
@@ -10546,6 +10475,7 @@
   "kanbanSkinHelpReview": "Finished, waiting for a decision",
   "kanbanSkinHelpDone": "Completed and kept for reference",
   "kanbanSkinHelpArchived": "Removed from the active board",
+  "kanbanSkinCountNone": "No tasks",
   "kanbanSkinCount": "{count, plural, =0{No tasks} =1{1 task} other{{count} tasks}}",
   "@kanbanSkinCount": {
     "placeholders": {
@@ -10961,6 +10891,18 @@
   "cnxTitle": "Connect",
   "cnxTabDirect": "Direct",
   "cnxTabSsh": "SSH",
+  "sshGatewayMode": "Gateway SSH",
+  "sshGatewayDashboardTunnel": "Dashboard tunnel",
+  "sshGatewayForeground": "Direct SSH works while Hermes Console is in the foreground.",
+  "sshGatewayLimits": "Voice, extensions, Kanban, Console Agents, and background updates are unavailable in this mode.",
+  "sshGatewayUnsupported": "This host does not support “hermes gateway tickets”. Update Hermes or use the Dashboard tunnel.",
+  "sshGatewayNotRunning": "Start the Hermes gateway on the SSH host, then try again.",
+  "sshGatewayEndpoint": "The gateway did not announce a valid loopback address.",
+  "sshGatewayUnavailable": "Could not reach the Hermes gateway over SSH. Check that the gateway is running for this SSH user and that SSH forwarding is allowed.",
+  "sshGatewayFeatureUnavailable": "This feature is unavailable with direct gateway SSH.",
+  "sshGatewayProfileUnavailable": "The connected gateway does not serve this profile.",
+  "sshGatewaySavedLogin": "SSH login",
+  "sshGatewayNewLogin": "Enter an SSH login",
   "cnxServer": "Server",
   "cnxSignIn": "Sign in",
   "cnxNameLabel": "Name · optional",
@@ -11778,7 +11720,7 @@
   },
   "bstOriginalFace": "Back to the original face",
   "bstOriginalToast": "Original face restored",
-  "lflTitle": "Look & Feel",
+  "lflTitle": "Appearance",
   "lflAppearance": "Appearance",
   "lflAppearanceSystem": "System",
   "lflAppearanceLight": "Light",
@@ -11809,11 +11751,17 @@
   "lflFontMontserratDesc": "Geometric and wide, with character in headings.",
   "lflFontNunitoDesc": "A rounded sans-serif, friendly and very legible.",
   "lflFontMonoDesc": "Monospaced, for code and a terminal feel.",
-  "lflMoreThemes": "More themes",
+  "lflMoreThemes": "Themes",
   "lflMoreThemesBody": "{count} complete themes, each with its own style",
   "lflThemeBanner": "Theme: {name}",
-  "lflThemeBannerBody": "You are using a theme from the list. Changing Appearance, Accent or Background switches back to Look & Feel.",
-  "lflReturn": "Back to Look & Feel",
+  "lflThemeBannerBody": "You are using a theme from the list. Changing Appearance, Accent or Background switches back to your style.",
+  "lflReturn": "Back to my style",
+  "lflOwnStyle": "Your style",
+  "lflPetsSubtitle": "The pet that keeps you company, its size and where it shows",
+  "lflTouchGestures": "Touch and gestures",
+  "lflGeneral": "General",
+  "navGroupChatVoice": "Chat and voice",
+  "lflEntrySubtitle": "Themes, font, wallpaper, dock, pets and haptics",
   "pexChange": "Change",
   "pexAvatarLabel": "Visual identity of {name}. Tap to change it",
   "@pexAvatarLabel": {
@@ -11904,11 +11852,11 @@
   "navFollowsActiveHint": "Follows the active profile; opening it makes this profile the active one",
   "navSwitchProfile": "Switch profile",
   "navSecIntegrations": "Integrations",
+  "navMcp": "MCP",
   "navSecWork": "Work",
   "navSecAgent": "Agent",
   "navAdvanced": "Advanced",
   "navAdvancedHint": "Voice, keys, logs and more",
-  "navMcp": "MCP",
   "navBotCard": "Bot card",
   "navBotCardSub": "Now, rooms, duplicate and delete",
   "psfMakeActive": "Make active",
@@ -11937,7 +11885,7 @@
   "pghInstalledDisabled": "Installed switched off: turn it on from the list when you want.",
   "ssxTitleSecurity": "Security",
   "ssxTitleChat": "Chat",
-  "ssxTitleAppearance": "Appearance, dock and language",
+  "ssxTitleAppearance": "Appearance",
   "ssxTitleData": "Data and backups",
   "ssxTitleSystem": "Maintenance",
   "ssxTitleConnection": "Connection",
@@ -12193,6 +12141,9 @@
   "nrdMasterSub": "Main switch for all alerts",
   "nrdQuestionsTitle": "Questions",
   "nrdQuestionsSub": "When Hermes asks you something and waits for your answer",
+  "followedReplyTitle": "Replies to messages sent elsewhere",
+  "followedReplyAway": "Only when I’m away",
+  "followedReplyHint": "For messages sent outside this phone. Away means this chat isn’t visible on this phone. This is the default, as in earlier versions. Alerts work only while Console can follow the chat, including while its background service is running.",
   "nrdDoneTitle": "Finished",
   "nrdDoneSub": "When Hermes finishes answering",
   "pekCronSwitchTitle": "Cron",
@@ -12457,6 +12408,7 @@
   "lwpSetupTitle": "Set up Hermes",
   "lwpSetupLine": "Connect your instance to see here who needs you.",
   "lwpSetupButton": "Get started",
+  "lwpChatsCaughtUp": "all caught up",
   "lwpChatsWaiting": "{count, plural, =0{all caught up} =1{1 waiting for you} other{{count} waiting for you}}",
   "@lwpChatsWaiting": {
     "placeholders": {
@@ -12524,6 +12476,7 @@
       }
     }
   },
+  "lwpAgoNow": "just now",
   "lwpAgoMinutes": "{count, plural, =0{just now} =1{1 min ago} other{{count} min ago}}",
   "@lwpAgoMinutes": {
     "placeholders": {
@@ -12623,6 +12576,7 @@
       }
     }
   },
+  "lwpA11yChatsNone": "No conversations",
   "lwpA11yChats": "{count, plural, =0{No conversations} =1{1 conversation: {first}} other{{count} conversations; first, {first}}}",
   "@lwpA11yChats": {
     "placeholders": {
@@ -12832,6 +12786,8 @@
   "lflHapticsSubtitle": "A soft vibration when you tap, send, or a turn finishes. If the system's touch feedback is off, it stays silent too",
   "lflDrawerSwipeTitle": "Open the menu by swiping",
   "lflDrawerSwipeSubtitle": "Swipe from the left edge to open the menu. When off, the menu opens from its button and the edge is left to Android's Back gesture and to horizontal scrolling",
+  "slSwipeArchiveTitle": "Swipe to archive",
+  "slSwipeArchiveSubtitle": "Dragging a conversation to the right archives it; the same gesture brings an archived one back to the list. When off, that swipe pins and unpins the conversation",
   "notifBgTitle": "Listen in background",
   "notifBgSub": "Receive alerts while the app is closed · uses a persistent notification",
   "notifBgActive": "Active until you turn it off · listening to agent events",
@@ -12841,22 +12797,52 @@
   "notifFixedCardTitle": "Fixed notification",
   "notifFixedCardSub": "Minimise “Connected to Hermes” in Android",
   "roomsUnreadableTitle": "{count, plural, =1{1 room couldn't be loaded} other{{count} rooms couldn't be loaded}}",
-  "@roomsUnreadableTitle": {"placeholders": {"count": {"type": "int"}}},
+  "@roomsUnreadableTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "roomsUnreadableBody": "This version of Console can't read their data, or the server returned an error. They're still on your server, and Hermes Desktop can open them.",
   "roomsUnreadableNamed": "Not loaded: {names}",
-  "@roomsUnreadableNamed": {"placeholders": {"names": {"type": "String"}}},
+  "@roomsUnreadableNamed": {
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
   "roomAttachmentOnDesktop": "Open it on Hermes Desktop",
   "lflTextSizeReset": "Reset",
   "lflTextSizePercent": "{percent} %",
-  "@lflTextSizePercent": {"placeholders": {"percent": {"type": "int"}}},
+  "@lflTextSizePercent": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
   "lflTextSizeSystemNote": "Combines with Android's text size (Accessibility).",
   "roomsStaleTitle": "{count, plural, =1{1 room couldn't be updated} other{{count} rooms couldn't be updated}}",
-  "@roomsStaleTitle": {"placeholders": {"count": {"type": "int"}}},
+  "@roomsStaleTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "roomsStaleBody": "Showing the last version Console loaded. Retry to update.",
   "roomsLoadFailedTitle": "Rooms couldn't be loaded",
   "roomAttachmentsUnreadable": "Files in this message can't be shown in Console",
   "pb1215UnlistedChatsTitle": "{count, plural, =1{1 chat isn't listed here} other{{count} chats aren't listed here}}",
-  "@pb1215UnlistedChatsTitle": {"placeholders": {"count": {"type": "int"}}},
+  "@pb1215UnlistedChatsTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "pb1215UnlistedChatsBody": "Hermes counts them in this folder, but they aren't regular chats of this profile: automated runs (in Conversations › Automation), sub-agent sessions or empty ones.",
   "subagentUiStatusNotActive": "{count, plural, other{Not active}}",
   "subagentUiResultUnavailable": "Final result unavailable",
@@ -12973,7 +12959,13 @@
   "msgPlatFilterMuted": "Inactive",
   "msgPlatFilterWarn": "Needs attention",
   "msgPlatPendingCount": "{count, plural, =1{1 pending pairing request} other{{count} pending pairing requests}}",
-  "@msgPlatPendingCount": {"placeholders": {"count": {"type": "int"}}},
+  "@msgPlatPendingCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "msgPlatStateConnected": "Connected",
   "msgPlatStateConnecting": "Connecting",
   "msgPlatStateDisabled": "Disabled",
@@ -12992,35 +12984,98 @@
   "msgPlatHintPendingRestart": "Restart the messaging gateway to apply this change.",
   "msgPlatHintGatewayStopped": "Start the messaging gateway to connect.",
   "msgPlatSharedListener": "Served on the shared gateway listener at {url}",
-  "@msgPlatSharedListener": {"placeholders": {"url": {"type": "String"}}},
+  "@msgPlatSharedListener": {
+    "placeholders": {
+      "url": {
+        "type": "String"
+      }
+    }
+  },
   "msgPlatEnabled": "Enabled",
   "msgPlatDisabled": "Disabled",
   "msgPlatPlatformEnabled": "{name} enabled",
-  "@msgPlatPlatformEnabled": {"placeholders": {"name": {"type": "String"}}},
+  "@msgPlatPlatformEnabled": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "msgPlatPlatformDisabled": "{name} disabled",
-  "@msgPlatPlatformDisabled": {"placeholders": {"name": {"type": "String"}}},
+  "@msgPlatPlatformDisabled": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "msgPlatRestartToApply": "This change takes effect after a gateway restart.",
   "msgPlatAppliedLive": "Applied to the running gateway.",
   "msgPlatSetupSaved": "{name} setup saved",
-  "@msgPlatSetupSaved": {"placeholders": {"name": {"type": "String"}}},
+  "@msgPlatSetupSaved": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "msgPlatRestartToReconnect": "New credentials take effect after a gateway restart.",
   "msgPlatConnectingLive": "The running gateway is connecting with the new credentials.",
   "msgPlatKeyCleared": "{key} cleared",
-  "@msgPlatKeyCleared": {"placeholders": {"key": {"type": "String"}}},
+  "@msgPlatKeyCleared": {
+    "placeholders": {
+      "key": {
+        "type": "String"
+      }
+    }
+  },
   "msgPlatFailedUpdate": "Failed to update {name}",
-  "@msgPlatFailedUpdate": {"placeholders": {"name": {"type": "String"}}},
+  "@msgPlatFailedUpdate": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "msgPlatFailedSave": "Failed to save {name}",
-  "@msgPlatFailedSave": {"placeholders": {"name": {"type": "String"}}},
+  "@msgPlatFailedSave": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "msgPlatFailedClear": "Failed to clear {key}",
-  "@msgPlatFailedClear": {"placeholders": {"key": {"type": "String"}}},
+  "@msgPlatFailedClear": {
+    "placeholders": {
+      "key": {
+        "type": "String"
+      }
+    }
+  },
   "msgPlatFailedDetail": "{message}: {detail}",
-  "@msgPlatFailedDetail": {"placeholders": {"message": {"type": "String"}, "detail": {"type": "String"}}},
+  "@msgPlatFailedDetail": {
+    "placeholders": {
+      "message": {
+        "type": "String"
+      },
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
   "msgPlatGetCredentials": "Get your credentials",
   "msgPlatOpenSetupGuide": "Open setup guide",
   "msgPlatRequired": "Required",
   "msgPlatRecommended": "Recommended",
   "msgPlatAdvanced": "Advanced ({count})",
-  "@msgPlatAdvanced": {"placeholders": {"count": {"type": "int"}}},
+  "@msgPlatAdvanced": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "msgPlatNoTokenNeeded": "This platform does not need a token here. Use the setup guide above, then enable it.",
   "msgPlatUnsavedChanges": "Unsaved changes",
   "msgPlatSaving": "Saving…",
@@ -13029,51 +13084,135 @@
   "msgPlatReplaceValue": "Replace current value",
   "msgPlatOpenDocs": "Open docs",
   "msgPlatClearField": "Clear {key}",
-  "@msgPlatClearField": {"placeholders": {"key": {"type": "String"}}},
+  "@msgPlatClearField": {
+    "placeholders": {
+      "key": {
+        "type": "String"
+      }
+    }
+  },
   "msgPlatAddEntry": "Add another",
   "msgPlatRemoveEntry": "Remove",
   "msgPlatEntryPlaceholder": "Enter an ID",
   "msgPlatEntryLabel": "{label} {index}",
-  "@msgPlatEntryLabel": {"placeholders": {"label": {"type": "String"}, "index": {"type": "int"}}},
+  "@msgPlatEntryLabel": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      },
+      "index": {
+        "type": "int"
+      }
+    }
+  },
   "msgPlatTest": "Test connection",
   "msgPlatTesting": "Testing…",
   "msgPlatTestResult": "{name}: {message}",
-  "@msgPlatTestResult": {"placeholders": {"name": {"type": "String"}, "message": {"type": "String"}}},
+  "@msgPlatTestResult": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "message": {
+        "type": "String"
+      }
+    }
+  },
   "msgPlatTestFailed": "Could not test the channel",
   "msgPlatOpenFailed": "Could not open the link.",
   "msgPlatHandle": "@{name}",
-  "@msgPlatHandle": {"placeholders": {"name": {"type": "String"}}},
+  "@msgPlatHandle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "msgPlatRelayTitle": "Team Gateway",
   "msgPlatRelayBadge": "No bot token needed",
   "msgPlatRelayIntro": "{platform} reaches this agent through the shared Hermes bot. Link your {platform} account to it and message the bot to talk to your agent.",
-  "@msgPlatRelayIntro": {"placeholders": {"platform": {"type": "String"}}},
+  "@msgPlatRelayIntro": {
+    "placeholders": {
+      "platform": {
+        "type": "String"
+      }
+    }
+  },
   "msgPlatRelayLink": "Link {platform}",
-  "@msgPlatRelayLink": {"placeholders": {"platform": {"type": "String"}}},
+  "@msgPlatRelayLink": {
+    "placeholders": {
+      "platform": {
+        "type": "String"
+      }
+    }
+  },
   "msgPlatRelayLinkAnother": "Link another {platform} account",
-  "@msgPlatRelayLinkAnother": {"placeholders": {"platform": {"type": "String"}}},
+  "@msgPlatRelayLinkAnother": {
+    "placeholders": {
+      "platform": {
+        "type": "String"
+      }
+    }
+  },
   "msgPlatRelayLinkedAccounts": "Linked accounts",
   "msgPlatRelayUnlink": "Unlink",
   "msgPlatRelayUnlinkFailed": "Couldn’t unlink that account",
   "msgPlatRelayStepOpen": "1. Open the bot in {platform}.",
-  "@msgPlatRelayStepOpen": {"placeholders": {"platform": {"type": "String"}}},
+  "@msgPlatRelayStepOpen": {
+    "placeholders": {
+      "platform": {
+        "type": "String"
+      }
+    }
+  },
   "msgPlatRelayStepSend": "2. Send the bot this message from the account you want to link:",
   "msgPlatRelayOpen": "Open {platform}",
-  "@msgPlatRelayOpen": {"placeholders": {"platform": {"type": "String"}}},
+  "@msgPlatRelayOpen": {
+    "placeholders": {
+      "platform": {
+        "type": "String"
+      }
+    }
+  },
   "msgPlatRelayCopy": "Copy message",
   "msgPlatRelayCopied": "Copied",
   "msgPlatRelayWaiting": "Waiting for the bot to see your message. The code works once.",
   "msgPlatRelayLinked": "{platform} account linked. Message the bot to talk to your agent.",
-  "@msgPlatRelayLinked": {"placeholders": {"platform": {"type": "String"}}},
+  "@msgPlatRelayLinked": {
+    "placeholders": {
+      "platform": {
+        "type": "String"
+      }
+    }
+  },
   "msgPlatRelayExpired": "That code expired before it was used. Get a new code and try again.",
   "msgPlatRelayRefused": "{platform} refused the link. Get a new code and try again.",
-  "@msgPlatRelayRefused": {"placeholders": {"platform": {"type": "String"}}},
+  "@msgPlatRelayRefused": {
+    "placeholders": {
+      "platform": {
+        "type": "String"
+      }
+    }
+  },
   "msgPlatRelayManaged": "Managed by Team Gateway",
   "msgPlatRelayManagedNote": "Team Gateway carries messaging on this deployment, so the gateway turns the direct {platform} connection off at every start. To run it alongside the relay, set GATEWAY_RELAY_ALLOW_DIRECT_PLATFORMS=true in the gateway's environment (a direct connection keeps the instance from scaling to zero and can deliver messages twice).",
-  "@msgPlatRelayManagedNote": {"placeholders": {"platform": {"type": "String"}}},
+  "@msgPlatRelayManagedNote": {
+    "placeholders": {
+      "platform": {
+        "type": "String"
+      }
+    }
+  },
   "msgPlatRelayManagedIntro": "This agent's accounts are linked from Nous Portal.",
   "msgPlatRelayOpenPortal": "Link accounts in Nous Portal",
   "msgPlatRelayNoNewAccount": "The code is no longer active and no new account appeared. If your {platform} account isn't listed, get a new code and try again.",
-  "@msgPlatRelayNoNewAccount": {"placeholders": {"platform": {"type": "String"}}},
+  "@msgPlatRelayNoNewAccount": {
+    "placeholders": {
+      "platform": {
+        "type": "String"
+      }
+    }
+  },
   "msgPlatRelayUnavailable": "Team Gateway account links are not available on this server.",
   "msgPlatRelayFailed": "The gateway did not answer. Try again.",
   "msgPlatTgQuickSetup": "Quick setup",
@@ -13084,7 +13223,13 @@
   "msgPlatTgOpenHint": "Open Telegram and confirm the new bot there.",
   "msgPlatTgWaiting": "Waiting for Telegram…",
   "msgPlatTgExpiresIn": "Expires in {remaining}",
-  "@msgPlatTgExpiresIn": {"placeholders": {"remaining": {"type": "String"}}},
+  "@msgPlatTgExpiresIn": {
+    "placeholders": {
+      "remaining": {
+        "type": "String"
+      }
+    }
+  },
   "msgPlatTgExpired": "Expired",
   "msgPlatTgOpenTelegram": "Open Telegram",
   "msgPlatTgReady": "Bot created",
@@ -13094,7 +13239,13 @@
   "msgPlatTgUserIdLabel": "Telegram user ID",
   "msgPlatTgAdd": "Add",
   "msgPlatTgRemoveId": "Remove {id}",
-  "@msgPlatTgRemoveId": {"placeholders": {"id": {"type": "String"}}},
+  "@msgPlatTgRemoveId": {
+    "placeholders": {
+      "id": {
+        "type": "String"
+      }
+    }
+  },
   "msgPlatTgNumericOnly": "Allowed Telegram user IDs must be numeric.",
   "msgPlatTgSaveAndRestart": "Save and restart",
   "msgPlatTgPairingExpired": "Telegram pairing expired. Start a new quick setup to try again.",
@@ -13299,12 +13450,1610 @@
       }
     }
   },
-  "turnLineToolsShort": "{count, plural, =1{1 tool} other{{count} tools}}",
+  "turnLineToolsShort": "Tools: {count}",
   "@turnLineToolsShort": {
     "placeholders": {
       "count": {
         "type": "int"
       }
     }
-  }
+  },
+  "roomCtxTitle": "Team settings",
+  "roomCtxRouting": "Who answers",
+  "roomCtxRoutingEveryone": "Everyone",
+  "roomCtxRoutingAuto": "Hermes picks",
+  "roomCtxRoutingLead": "{name} leads",
+  "@roomCtxRoutingLead": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "roomCtxEveryoneHint": "Every member answers a message that names no one.",
+  "roomCtxLeadHint": "The lead reads each new message and hands it to the right members.",
+  "roomCtxAutoHint": "Hermes picks who answers each new message; if it cannot, everyone answers.",
+  "roomCtxPurpose": "What the room is for",
+  "roomCtxPurposeHint": "One line every member reads",
+  "roomCtxNotes": "Shared notes",
+  "roomCtxNotesHint": "Context, rules and links every member's turn carries",
+  "roomCtxBytes": "{used} / {max} bytes",
+  "@roomCtxBytes": {
+    "placeholders": {
+      "used": {
+        "type": "int"
+      },
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "roomCtxNextMessage": "Changes apply from the next message.",
+  "roomCtxErrPurpose": "The purpose is longer than 500 characters",
+  "roomCtxErrNotes": "The notes are longer than 4096 bytes",
+  "roomCtxErrLead": "Pick a lead from the room's members",
+  "roomCtxErrNoRouting": "This Hermes cannot pick a lead or route on its own: everyone in the room answers",
+  "roomCtxUnavailable": "This Hermes keeps no team settings for rooms",
+  "roomCtxSaved": "Settings saved",
+  "roomCtxCreatedWithoutSettings": "The room was created, but its settings were not saved",
+  "roomCreateMembersRange": "Pick 2 to 6 members",
+  "roomPausedAfter": "{count, plural, =1{Paused after 1 message} other{Paused after {count} messages}}",
+  "@roomPausedAfter": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "roomContinue": "Continue",
+  "roomContinueSpent": "This discussion has used every Continue",
+  "roomDiscard": "Discard",
+  "roomDiscardTitle": "Discard this turn?",
+  "roomDiscardBody": "Hermes lost track of this turn. Discarding it may lose work it was doing or already did.",
+  "roomDiscardPending": "{name} has an unfinished turn",
+  "@roomDiscardPending": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "roomThreadsCount": "Threads ({count})",
+  "@roomThreadsCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "roomThreadsTitle": "Threads",
+  "roomThreadBack": "Back to the room",
+  "roomListUnread": "{count, plural, =1{1 unread} other{{count} unread}}",
+  "@roomListUnread": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "projAllBotsScope": "All bots",
+  "projActiveBotScope": "Active bot",
+  "projScopeLabel": "Show projects from",
+  "projNewThreadPickBot": "With which bot?",
+  "projNewThreadIn": "New thread in {project}",
+  "@projNewThreadIn": {
+    "placeholders": {
+      "project": {
+        "type": "String"
+      }
+    }
+  },
+  "projStartThreadHere": "Start a thread here with {bot}",
+  "@projStartThreadHere": {
+    "placeholders": {
+      "bot": {
+        "type": "String"
+      }
+    }
+  },
+  "projAllBotsUnsupported": "This Hermes cannot show every bot's projects at once",
+  "projSomeBotsUnread": "{count, plural, =1{1 bot could not be read} other{{count} bots could not be read}}",
+  "@projSomeBotsUnread": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "projWritesGoToActive": "Project changes are saved to the active bot",
+  "ghtScopeLastTurn": "Last turn",
+  "gitLastTurnNoBase": "No starting point: this phone was not connected when the last turn in this folder started.",
+  "gitLastTurnEmpty": "The last turn changed no files",
+  "gitLastTurnSince": "Changes since {sha}",
+  "@gitLastTurnSince": {
+    "placeholders": {
+      "sha": {
+        "type": "String"
+      }
+    }
+  },
+  "acpServerAgents": "Server agents",
+  "acpUnsupportedVersion": "Unsupported agents service version",
+  "acpAuthUnsupported": "This connection cannot use server agents. Sign in again with the app's sign-in.",
+  "acpServiceUnreachable": "Could not reach the agents service",
+  "acpSignedOut": "The agent is not signed in on the server. Sign it in as in step 2 of the remote access steps (docs/DESPLIEGUE.md, step 6): in an empty HOME, from / with env -i, never with sudo -u console-agents -H (the agents write that HOME). The agent’s own command, to run only inside that step: {command}",
+  "@acpSignedOut": {
+    "placeholders": {
+      "command": {
+        "type": "String"
+      }
+    }
+  },
+  "acpNewSession": "New agent session",
+  "acpPickAgent": "Pick an agent",
+  "acpPickFolder": "Pick a folder",
+  "acpNotInstalled": "Not installed",
+  "acpAllowOnce": "Allow once",
+  "acpDeny": "Deny",
+  "acpStop": "Stop",
+  "acpThinking": "Thinking…",
+  "acpModel": "Model",
+  "acpCommands": "Commands",
+  "acpSessionEnded": "The agent session ended",
+  "acpNoChatMode": "The agent did not open the chat: it may not support it, or it took too long. Try again.",
+  "acpTextTooLong": "The message is too long (256 KiB max)",
+  "acpDeleteSessionTitle": "Delete this agent session?",
+  "acpDeleteSessionBody": "It is deleted on the server and cannot be undone.",
+  "acpRenameSession": "Rename session",
+  "acpCloseSession": "Close this agent session",
+  "acpConnectionUrl": "Console Agents URL",
+  "acpConnectionUrlHint": "Empty: the Dashboard’s plugin if it has one; if not, port 9131, only if the Dashboard is http over Tailscale.",
+  "acpAsksUnchecked": "Unchecked: it may run commands or change files without asking you",
+  "acpInstallOnServer": "To install it, on the server: {command}",
+  "@acpInstallOnServer": {
+    "placeholders": {
+      "command": {
+        "type": "String"
+      }
+    }
+  },
+  "acpReconnecting": "Reconnecting…",
+  "acpNoSessions": "No agent sessions yet",
+  "acpNoAgents": "The server has no agents available",
+  "acpLoadMore": "Load more",
+  "acpUseThisFolder": "Use this folder",
+  "acpParentFolder": "Parent folder",
+  "acpComposerHint": "Message the agent",
+  "acpApprovalFallbackTitle": "The agent asks for permission",
+  "acpSending": "Sending…",
+  "acpUncertain": "Connection lost: checking whether it arrived",
+  "acpNotSent": "Not sent",
+  "acpInterrupted": "Turn interrupted",
+  "acpTurnFailed": "The turn failed",
+  "acpTurnFailedWith": "The turn failed: {error}",
+  "@acpTurnFailedWith": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "acpApprovalExpired": "Approval cancelled",
+  "acpPartialAnswer": "Incomplete answer",
+  "acpOtherDevice": "From another device",
+  "acpStateStarting": "Starting",
+  "acpStateIdle": "Idle",
+  "acpStateRunning": "Working",
+  "acpStateStopped": "Stopped",
+  "acpAuthRejected": "The agents service did not accept the app session. Sign in again with the app login.",
+  "acpBadEndpoint": "The Console Agents URL is not usable: use https://, a Tailscale address or localhost.",
+  "acpInsecurePath": "Server agents are not available right now: your sign-in only travels over https, over Tailscale with the VPN on, or within this device.",
+  "acpUrlNoSignIn": "Agents at this address would never get your sign-in: use https://, a Tailscale address or localhost.",
+  "acpOriginRefused": "The agents service refused the connection (Origin). Check the proxy.",
+  "acpRateLimited": "Too many requests to the agents service; retrying shortly.",
+  "acpTooManyConnections": "Too many open connections to the agents service; retrying.",
+  "acpDisconnected": "The connection to the agents service dropped",
+  "acpSessionNotFound": "This agent session no longer exists",
+  "acpForbiddenCwd": "That folder is not allowed on the server",
+  "acpUnknownAgent": "That agent does not exist on the server",
+  "acpLimit": "You reached the server limit of agents or sessions. Close or delete a session in “Server agents”.",
+  "acpBusy": "The agent is busy",
+  "acpNotRunning": "The agent is not running",
+  "acpActionFailed": "The agents service could not do it",
+  "acpServiceUnavailable": "The agents service is not available on the server right now; retrying later.",
+  "acpPluginMissing": "This Dashboard does not have the agents plugin (console-agents) installed or enabled.",
+  "acpBridgeNotInstalled": "The plugin is there, but the Console Agents service is not installed on the server.",
+  "acpBridgeNotRunning": "The Console Agents service is installed but not running.",
+  "acpBridgeUntrusted": "On the server, the socket cannot be proven to be the Console Agents service’s, so nothing is sent to it. Right after the service starts this can be momentary: check again shortly. If it persists: the unit must be the one in deploy/, updated together with the binary and the plugin (root-owned socket folder, main.pid), with the Dashboard restarted after the plugin; and Hermes must see the service’s processes (same machine or container, no PrivatePIDs=).",
+  "acpBridgeUnhealthy": "The Console Agents service gave an unexpected answer.",
+  "acpBridgeTimeout": "The Console Agents service did not answer in time.",
+  "acpBridgeUnsupportedPlatform": "The server’s system cannot check who answers for the service, so the plugin does not use it.",
+  "acpBridgeNoWebSocket": "The Dashboard runs plugins isolated (plugins.isolation: host), so the bridge cannot carry the live connection.",
+  "acpBridgeServiceUnknown": "The Console Agents service is not available.",
+  "acpSetupTitle": "Remote access to agents",
+  "acpSetupWhat": "With the console-agents plugin on the Hermes Dashboard, the app uses your server’s agents through the same address, encryption and sign-in as the Dashboard, with no other URL or port. The app detects it on its own.",
+  "acpSetupRisksTitle": "What it involves",
+  "acpSetupRiskCode": "The agents (OpenCode and others) run code and commands on your server, as their own system user (console-agents) and in the folders you configure.",
+  "acpSetupRiskIdentity": "Anyone who signs in to this Dashboard can use the agents under their own identity; each person only sees their own sessions.",
+  "acpSetupRiskSudo": "Installing the service needs sudo on the server. The plugin is installed, without sudo, by the account that runs the Dashboard.",
+  "acpSetupRiskNoAuto": "The app runs none of these steps: you take them on the server.",
+  "acpSetupSignedOutState": "The agent is not signed in on the server. Sign it in at step 2.",
+  "acpSignedOutOpenSteps": "See the sign-in step",
+  "acpSetupStepService": "1. Console Agents service (with sudo, once)",
+  "acpSetupStepServiceNote": "From a copy of the Console Agents repository (the target/release and deploy/ paths are in that copy). There is no published release yet. The full guide is docs/DESPLIEGUE.md in that repository.",
+  "acpSetupStepServiceConfig": "In /etc/console-agents/config.toml, for the Dashboard bridge:",
+  "acpSetupStepPlugin": "5. Dashboard plugin (as the account that runs the Dashboard, no sudo)",
+  "acpSetupStepPluginNote": "Replace <repo-git-url> and <40-hex-commit> with the repository and the full commit you reviewed. Hermes will warn that it is an unreviewed source. Enabling it the first time needs no Dashboard restart; new plugin code does (step 6).",
+  "acpSetupStepCheck": "4. Check on the server, then here",
+  "acpSetupStepProjects": "7. Projects: clone a repository",
+  "acpSetupStepProjectsNote": "Trusted repositories only: OpenCode runs the plugins and MCP servers a repository brings without asking for approval. Replace <repo-url> with an HTTPS address (ssh needs extra settings: docs/DESPLIEGUE.md). Once a session has worked in that folder, never run git in it from outside the service.",
+  "acpSetupRemove": "To remove it",
+  "acpSetupNoInstall": "These steps are for a shared server with a separate service. On your own server, “Activate” in Settings › Agents is enough.",
+  "acpSetupCheckAgain": "Check again",
+  "acpSetupCopied": "Copied",
+  "acpSetupRiskOutsideUnit": "Never run anything as console-agents outside its unit with its HOME, or in a project folder (no sudo -u console-agents -H, no git there): the agents write those files and could run what they left there.",
+  "acpSetupStepPtrace": "0. First, with sudo: keep the agents from reading other processes (ptrace_scope 1 or more)",
+  "acpSetupStepPtraceNote": "It writes only when the value is 0 and no file mentions it: 1, 2 or 3 are left as they are (3 cannot even be lowered without a reboot). Then grep lists every file that sets it and the last line reads the value again. If it still reads 0, correct the file that sets 0 (or cover one in /usr/lib with a file of the same name in /etc/sysctl.d) and apply that file with sudo sysctl -p. At boot the files of all those folders apply in name order and the last one wins: check that none named after 60-ptrace-scope.conf sets it back to 0. In a container it is set on the host.",
+  "acpSetupStepServiceConfigNote": "hermes_url stays a literal IP as in the example (127.0.0.1, never localhost); hermes_user is the account that runs Hermes, never console-agents. With listen = [] only the Dashboard plugin’s way in remains.",
+  "acpSetupStepLogin": "2. Sign in to each agent once, as the service user without its HOME",
+  "acpSetupStepLoginNote": "In an empty HOME the agents cannot write, from / with env -i; then only the credential file is copied, with cp. The service’s own HOME is written by the agents: anything run with it outside the unit (sudo -u console-agents -H …) could run what an agent left there. The same to sign in again later; no restart needed.",
+  "acpSetupStepUnit": "3. Check the setup, then install and start the system unit as it comes in deploy/",
+  "acpSetupStepUnitNote": "Keep the unit as it is, and update unit, binary and plugin together (step 6): once the socket exists it hands the socket’s folder to root and writes main.pid, the pid the plugin talks to. With an older unit the plugin answers «untrusted» and sends nothing. Hermes must see the service’s pids (same machine or container, no PrivatePIDs=). The unit does not start unless /usr/local/bin/console-agents and every folder above it belong to root, are not writable by group or others and are not links; otherwise the journal says «no es solo de root» (docs/DESPLIEGUE.md, step 3). check may warn that /run/console-agents does not exist yet: that is expected, do not create it by hand.",
+  "acpSetupStepCheckNote": "After each # is the expected answer. The health check goes through the plugin’s socket. If the journal says «is served by another process», something ran as console-agents outside the unit: the service served nothing and stopped. «NO SE APLICA» means this host ignores SocketBindDeny.",
+  "acpSetupStepUpdate": "6. To update: service, unit and plugin together",
+  "acpSetupStepUpdateNote": "In the same copy of the repository, at the new version you reviewed, as a person with sudo: build, stop the service, check that only root can change the binary’s path, install the binary and the unit, reload, start, and confirm that the process runs the new binary. If the build fails, the service is not stopped and nothing is installed. If you see «NO es solo de root», nothing more is installed: run sudo systemctl disable console-agents until you fix it; then run sudo systemctl enable console-agents and paste this block again. Do not repeat steps 1 and 3: step 1 overwrites /etc/console-agents/config.toml with the example, and the enable --now of step 3 does not restart a running service. If Hermes is not on port 9119, first set its port in SocketBindDeny= of deploy/console-agents.service.",
+  "acpSetupStepUpdatePlugin": "Then, as the account that runs the Dashboard, pin the plugin to the new full commit (hermes plugins update does not move a pinned plugin):",
+  "acpSetupStepUpdateAfter": "Then restart the Dashboard: until then the plugin code it already loaded stays mounted (the old one, without the main.pid check). Only enabling it the first time needs no restart.",
+  "acpViaDashboard": "Through the Dashboard",
+  "roomCreateFewBots": "Hermes needs at least two bots that can sit in a room",
+  "roomDiscardStopPending": "{name} has not confirmed that its turn has stopped. The turn has been kept. Try Discard again when its computer is answering.",
+  "@roomDiscardStopPending": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "roomDiscardPeerUnreachable": "{name}’s computer isn’t answering. The turn has been kept. Reconnect that computer, then try Discard again.",
+  "@roomDiscardPeerUnreachable": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "roomDiscardPeerUpdateRequired": "Hermes on {name}’s computer is too old to confirm that this turn never started. The turn has been kept. Update Hermes on that computer, then try Discard again.",
+  "@roomDiscardPeerUpdateRequired": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "cwf150Title": "Working folder",
+  "cwf150ServerDefault": "Server default folder",
+  "cwf150Projects": "Projects",
+  "cwf150OtherFolder": "Choose another folder…",
+  "cwf150Branch": "Branch: {branch}",
+  "@cwf150Branch": {
+    "placeholders": {
+      "branch": {
+        "type": "String"
+      }
+    }
+  },
+  "cwf150Busy": "Wait for the current reply to finish.",
+  "cwf150MissingFolder": "That folder does not exist on the server.",
+  "cwf150Failed": "Could not change the folder.",
+  "cwf150Unsupported": "This server cannot change the working folder.",
+  "cwf150AlreadyStarted": "The chat has already started. Change the folder from its settings.",
+  "cwf150Changed": "Now working in {path}",
+  "@cwf150Changed": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "cwf150SwitchBody": "This changes the files checked out in {folder} on the server. Every chat and program using that folder will see {branch}.",
+  "@cwf150SwitchBody": {
+    "placeholders": {
+      "folder": {
+        "type": "String"
+      },
+      "branch": {
+        "type": "String"
+      }
+    }
+  },
+  "cwf150NeverForced": "Nothing is forced: if Git refuses, nothing changes.",
+  "cwf150NewWorktree": "New worktree instead",
+  "cwf150StatusUnknown": "Could not check the repository, so the branch was not changed.",
+  "slSelectMany": "Select several",
+  "slSelectAll": "Select all",
+  "slSelectNone": "Clear selection",
+  "slSelectionClose": "Leave selection",
+  "slSelectionCount": "{count, plural, =1{1 selected} other{{count} selected}}",
+  "@slSelectionCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "slBulkArchiveTitle": "{count, plural, =1{Archive 1 conversation?} other{Archive {count} conversations?}}",
+  "@slBulkArchiveTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "slBulkRestoreTitle": "{count, plural, =1{Unarchive 1 conversation?} other{Unarchive {count} conversations?}}",
+  "@slBulkRestoreTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "slBulkArchiveBody": "You can get them back from the Archive.",
+  "slBulkRestoreBody": "They will return to the conversation list.",
+  "slBulkArchived": "{count, plural, =1{1 conversation archived} other{{count} conversations archived}}",
+  "@slBulkArchived": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "slBulkRestored": "{count, plural, =1{1 conversation unarchived} other{{count} conversations unarchived}}",
+  "@slBulkRestored": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "slBulkLocalOnly": "{count, plural, =1{1 only on this phone} other{{count} only on this phone}}: the server cannot sync the archive",
+  "@slBulkLocalOnly": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "slBulkPartial": "The change could not be confirmed for {failed} of {total}",
+  "@slBulkPartial": {
+    "placeholders": {
+      "failed": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "setHoldRepliesTitle": "Don't stream replies",
+  "setHoldRepliesSubtitle": "Show each reply once it is complete",
+  "rc150LostTurnLine": "Turn lost during restart",
+  "rc150LostTurnMore": "Hermes restarted mid-turn and cannot finish this one. Queued messages wait behind it: discard it so they run. Its text is not sent again.",
+  "rc150LostTurnDiscard": "Discard",
+  "rc150LostTurnConfirmTitle": "Discard the lost turn?",
+  "rc150LostTurnConfirmBody": "The lost message will not be sent again. The messages waiting behind it run now.",
+  "rc150LostTurnDiscarded": "Discarded the lost turn. The messages waiting behind it run now.",
+  "rc150LostTurnDiscardFailed": "Couldn't discard it. The turn is still waiting; try again.",
+  "vwHtmlLinkConfirmTitle": "Open this link?",
+  "chatDisplayTitle": "What's shown",
+  "chatDisplayCustom": "Custom",
+  "chatDisplayIntro": "Changes only this chat, on this device.",
+  "chatDisplayToolCalls": "Tool calls",
+  "chatDisplayToolCallsDesc": "Shows the tools Hermes uses between messages. Approvals are always shown.",
+  "chatDisplayMemory": "Memory updates",
+  "chatDisplayMemoryDesc": "Shows a note when Hermes saves something to its memory after a turn.",
+  "chatDisplayUseDefaults": "Same as new chats",
+  "setNewChatsTitle": "In new chats",
+  "setNewChatsNote": "Each chat can change these in its own settings. Chats you already changed keep their choice.",
+  "agtTitle": "Agents",
+  "agtSubtitle": "Claude, Codex and others on your server",
+  "agtActivateTitle": "Activate agents on your server",
+  "agtActivateBody": "Console installs the console-agents plugin in your Hermes Dashboard. Then you can talk to Claude, Codex, OpenCode and other agents already on the server, without using a terminal.",
+  "agtActivate": "Activate",
+  "agtActivateHint": "Activate them in Settings › Agents",
+  "agtActivating": "Installing and activating… This can take a few minutes.",
+  "agtAdvanced": "Advanced",
+  "agtSourceLabel": "Plugin source",
+  "agtSourceHelp": "An address Hermes can clone, with the subfolder after #.",
+  "agtRefLabel": "Commit (40 characters)",
+  "agtSourceMissing": "To activate, enter the plugin source and the commit under Advanced.",
+  "agtRefInvalid": "The commit must be 40 hexadecimal characters.",
+  "agtConfirmTitle": "Install and activate?",
+  "agtConfirmBody": "Hermes will install on your server the code of the public repository {source}, at commit {ref}. Hermes’ security scanner marks this plugin “caution” because it starts processes and agents, so it asks for a confirmation: accepting gives it. Agents will run commands and change files as the Dashboard’s account.",
+  "agtConfirmBodyOwn": "Hermes will install on your server the code from {source}, at commit {ref}: a source typed by hand that Hermes has not reviewed. Hermes’ security scanner marks this plugin “caution” because it starts processes and agents, so it asks for a confirmation: accepting gives it. Agents will run commands and change files as the Dashboard’s account.",
+  "agtRestartNeeded": "Hermes asks for a Dashboard restart to load the plugin. Restart it and check again.",
+  "agtNotAnswering": "The plugin is activated but does not answer yet. Restart the Hermes Dashboard and check again.",
+  "agtFailSignIn": "The Dashboard refused the sign-in. Sign in again and retry.",
+  "agtFailWrongPlugin": "That source is not the console-agents plugin: it installed “{name}”, which stays switched off. Fix the source under Advanced.",
+  "agtFailRefused": "Hermes did not allow it. Check the Dashboard log on the server and retry.",
+  "agtFailRefusedBecause": "Hermes did not allow it: {detail}\nFix it on the server and retry. The first activation may need the server to be online.",
+  "agtFailScanUnconfirmed": "Hermes’ security scanner asks to confirm the install, but its list of plugins could not be read to know whether it is installed already, so nothing was forced. Try again; if it keeps failing, check the Dashboard log on the server.",
+  "agtFailUnsupported": "This server does not allow installing plugins from the app. Update Hermes on the server, or install the plugin there.",
+  "agtFailUnreachable": "It could not finish. Check the connection to the server and retry.",
+  "agtOpenSettings": "Open Settings › Agents",
+  "agtAgentsSection": "Server agents",
+  "agtReady": "Ready",
+  "agtWallReady": "{count} ready",
+  "agtWallAttention": "{count, plural, =1{1 needs attention} other{{count} need attention}}",
+  "agtWallMissing": "{count} not installed",
+  "agtWallHint": "Tap an agent to see its version, permissions and how to install it or sign in.",
+  "agtOff": "Off",
+  "agtMissingDependency": "A dependency is missing on the server",
+  "agtUnsupportedVersion": "Unsupported version",
+  "agtSignedOut": "Not signed in",
+  "agtUnavailable": "Unavailable",
+  "agtSignInUnknown": "Cannot tell whether it is signed in",
+  "agtVersion": "Version {version}",
+  "agtHowSignIn": "How to sign in, on the server",
+  "agtRunNote": "The app does not run these commands: copy them and run them on the server as the account that runs the Dashboard.",
+  "agtPermissions": "Permissions",
+  "agtPermAsk": "Ask",
+  "agtPermEdits": "Edits",
+  "agtPermFull": "Everything",
+  "agtPermAskHelp": "Asks before running commands and changing files.",
+  "agtPermEditsHelp": "Changes files without asking; commands ask first.",
+  "agtPermFullHelp": "Never asks: runs commands and changes files.",
+  "agtPermUnknown": "The server uses a mode this app does not know.",
+  "agtPermThreads": "Work threads: {mode}. Every new thread starts in this mode.",
+  "agtPermChats": "Agent chats outside a thread. Choosing a mode here also applies it to new threads.",
+  "agtPermThreadsDefault": "Work threads: {mode}, by default. Every new thread starts in this mode.",
+  "agtPermChatsUnset": "Not chosen yet: loose chats use “{mode}” until you pick a mode.",
+  "agtPermLimited": "Does not support the chosen permission mode.",
+  "agtFullTitle": "Allow everything without asking?",
+  "agtFullBody": "Agents will be able to run any command and change any file the Dashboard’s account can, without asking you.",
+  "agtFullConfirm": "Allow everything",
+  "agtDefaultFolder": "Usual folder",
+  "agtDefaultFolderNone": "Not chosen",
+  "agtClearFolder": "Remove the usual folder",
+  "agtSharedServer": "Shared server",
+  "agtSharedServerSteps": "Service setup steps",
+  "agtSharedNote": "A service on the server manages the agents: they are configured there.",
+  "agtTalkTo": "Talk to",
+  "agtTalkToCurrent": "Talk to: {name}",
+  "agtHermes": "Hermes",
+  "agtAttachmentsStay": "Attachments are not sent to an agent. Remove them to start.",
+  "agtMoreAgentChats": "See more agent chats",
+  "agtNextInstall": "Install it on the server and tap “Check again”.",
+  "agtNextUpgrade": "Update it on the server and tap “Check again”.",
+  "agtNextDependency": "Install what it is missing on the server and tap “Check again”.",
+  "agtNextSignIn": "Sign in on the server with this command and tap “Check again”. Then continue your chat or start a new one.",
+  "agtNextSignInShared": "Sign in on the server following the steps in Settings › Agents, then tap “Check again”.",
+  "agtNextUnavailable": "Tap “Check again”. If nothing changes, update the plugin.",
+  "agtSignedOutBody": "The agent is not signed in on the server, or its session expired. Sign in there as the account that runs the Dashboard. The conversation is kept: afterwards you can continue here or start a new chat.",
+  "agtSignedInAgain": "Signed in. You can continue.",
+  "agtSignInUnverified": "The server cannot check this agent’s sign-in. Send a message to try it.",
+  "agtStillSignedOut": "Still not signed in.",
+  "agtNextRetry": "Make sure the Hermes Dashboard is running and tap “Check again”.",
+  "agtNextUnsupported": "The app and the plugin do not match: update the plugin or the app.",
+  "agtNextInsecure": "Use https or turn Tailscale on, then tap “Check again”.",
+  "agtNextReadOnly": "To activate or change agents, use a connection that is not read-only.",
+  "agtAlreadyInstalled": "The plugin was already installed, and that version was activated. To change it, use “Update”.",
+  "agtPluginSection": "Plugin",
+  "agtPluginOld": "This version cannot configure agents from the app. Update it.",
+  "agtPluginCurrent": "Up to date.",
+  "agtPluginNewer": "A new version is available: {version}.",
+  "agtUpdate": "Update",
+  "agtUpdateSourceMissing": "To update, enter the plugin source and the new commit.",
+  "agtUpdateConfirmTitle": "Update the plugin?",
+  "agtUpdateConfirmBody": "Hermes will replace the plugin with the one from {source}, at commit {ref}. This is a forced install: it also accepts code that Hermes’ scan marks with caution. The new version loads when the Dashboard restarts.",
+  "agtUpdating": "Updating… This can take a few minutes.",
+  "agtUpdated": "Installed. Restart the Hermes Dashboard to load the new version: until then the previous one answers.",
+  "agtNextUpgradeMin": "Update it on the server (version {version} or later is needed) and tap “Check again”.",
+  "agtNextEnable": "Turn it on with its switch in Settings › Agents.",
+  "agtRestartPending": "The plugin changed on the server and the previous one is still running. Restart the Hermes Dashboard and tap “Check again”.",
+  "agtRestartPendingVersion": "Plugin version {version} is installed but not loaded yet. Restart the Hermes Dashboard and tap “Check again”.",
+  "agtUpdatedRunning": "Installed. The Dashboard is already running that version.",
+  "agtResumeFailed": "The earlier conversation could not be opened. Send another message to try again, or start a new chat.",
+  "agtModeUnsupported": "The agent cannot keep the chosen permission mode, so nothing was sent to it. Change the mode in Settings › Agents, or update the agent on the server.",
+  "agtStartRefused": "The agent refused to start the chat. Check it on the server and try again.",
+  "agtAnswerTooLong": "The answer is too long: the rest is not shown.",
+  "agtAgentError": "The agent answered with an error (code {code}).",
+  "agtErrorCode": "Error code: {code}.",
+  "agtStartNewChat": "Start a new chat",
+  "agtPluginDisabled": "The agents plugin is switched off or no longer in the Dashboard. Activate it in Settings › Agents.",
+  "agtNoAskTitle": "Turn on {agent}?",
+  "agtNoAskBody": "{agent} is not guaranteed to ask for permission: it only supports the “Everything” mode. It may run commands and change files without asking you; it only asks what its own settings say.",
+  "agtNoAskConfirm": "Turn on",
+  "agtPermFullOnly": "Only supports the “Everything” mode: it may act without asking you; it only asks what its own settings say.",
+  "agtPreapprovedRules": "What you already allowed in this agent runs without asking.",
+  "agtSeeSessions": "See sessions",
+  "agtPluginWasDisabled": "The plugin was disabled in the Dashboard.",
+  "agtStoppedForRoom": "This agent was stopped to make room for another one; your next message starts it again.",
+  "botIntroKickoff": "Hey, tell me about yourself!",
+  "botIntroNeedsModel": "No model provider is ready for it yet, so it skipped its introduction. Pick a provider and model on its profile page.",
+  "hilNewThread": "New thread",
+  "hilNeedYou": "Need you",
+  "hilRunning": "Running",
+  "hilReady": "Ready",
+  "hilStatusPermission": "Asks permission",
+  "hilStatusSignIn": "Sign-in needed",
+  "hilStatusProposal": "Not started",
+  "hilStatusHostKey": "Computer not confirmed",
+  "hilStatusLimit": "Queued: waiting for room",
+  "hilStatusQueued": "Queued",
+  "hilStatusCoding": "Coding",
+  "hilStatusReviewing": "Reviewing",
+  "hilStatusLiveCoding": "Live · {agent} is coding",
+  "hilStatusLiveReviewing": "Live · {agent} is reviewing",
+  "hilStatusReadyToSave": "Ready to save",
+  "hilStatusUnsaved": "Not saved",
+  "hilStatusDone": "Finished",
+  "hilStatusFailed": "Failed",
+  "hilStatusStopped": "Stopped",
+  "hilStatusUndone": "Undone",
+  "hilEmptyTitle": "No threads yet",
+  "hilOffline": "Server unreachable. Showing what was last read.",
+  "hilLoadFailed": "Could not read the threads.",
+  "hilLoadMore": "Show older",
+  "hilNeedsCount": "{count, plural, =1{1 thing needs you} other{{count} things need you}}",
+  "hilResolve": "Resolve",
+  "hilBotNeeds": "{count, plural, =1{1 needs you} other{{count} need you}}",
+  "hilThreadsCount": "{count, plural, =1{1 thread} other{{count} threads}}",
+  "hilThreadsOfChat": "Threads from this chat",
+  "hilArchive": "Archive",
+  "hilArchived": "Archived threads",
+  "hilUnarchive": "Unarchive",
+  "hilNothingArchived": "No archived threads.",
+  "hilRename": "Rename",
+  "hilSeconds": "{count} s",
+  "hilMinutes": "{count} min",
+  "hilHoursMinutes": "{hours} h {minutes} min",
+  "hilStagePlan": "Plan",
+  "hilStageCode": "Code",
+  "hilStageReview": "Review",
+  "hilStageSave": "Save",
+  "hilStageDone": "Done",
+  "hilStageNow": "Now",
+  "hilStageWaiting": "Waits for you",
+  "hilStageNext": "Later",
+  "hilStageSkipped": "Skipped",
+  "hilStageYouDecide": "You decide",
+  "hilYou": "You",
+  "hilStepOf": "Step {step} of {total} · {what}",
+  "hilNowTask": "{agent}: {task}",
+  "hilNowCommand": "{agent} is running {command}",
+  "hilNowReading": "{agent} is reading {path}",
+  "hilNowEditing": "{agent} is changing {path}",
+  "hilNowTool": "{agent} is using {tool}",
+  "hilNowThinking": "{agent} is thinking",
+  "hilNowStarting": "{agent} is starting",
+  "hilNowWaitingApproval": "{agent} is waiting for your permission",
+  "hilNowWaitingOwner": "Your turn: look at the changes and decide",
+  "hilNowQueued": "Starts when there is room",
+  "hilNowIdle": "Paused",
+  "hilNowProposed": "Starting…",
+  "hilDirectedBy": "Led by {bot}",
+  "hilChanges": "Changes",
+  "hilTerminalTab": "Terminal",
+  "hilFiles": "Files",
+  "hilThreadTab": "Thread",
+  "hilMore": "More options",
+  "hilStopAll": "Stop the whole thread",
+  "hilStopAllBody": "The agents of this thread stop. Nothing is undone.",
+  "hilStop": "Stop",
+  "hilUndo": "Undo the changes",
+  "hilUndoTitle": "Undo this thread?",
+  "hilUndoBody": "The separate copy and its branch {branch} are deleted, including anything you saved on it. The original folder is not touched.",
+  "hilUndoAction": "Undo",
+  "hilUndone": "Thread undone",
+  "hilTalkTo": "Talk to {bot}",
+  "hilUsage": "Usage",
+  "hilLive": "live · {time}",
+  "hilLiveNoTime": "live",
+  "hilWorked": "Worked",
+  "hilFilesCount": "{count, plural, =1{1 file} other{{count} files}}",
+  "hilStepsCount": "{count, plural, =1{1 step} other{{count} steps}}",
+  "hilArrowTo": "→ {agent}",
+  "hilFromThread": "The thread",
+  "hilAskedBy": "{name} asked",
+  "hilComposerOnly": "Write to {agent} only…",
+  "hilComposerWorking": "Write while it works…",
+  "hilComposerWaiting": "Or tell it what to do instead…",
+  "hilComposerTo": "Write to {name}…",
+  "hilCorrectNow": "Correct now",
+  "hilAfterTurn": "When it ends",
+  "hilFor": "To {name}",
+  "hilRestartNote": "It will stop and continue with your message.",
+  "hilAfterOnlyNote": "{agent} only takes messages when it finishes.",
+  "hilSentQueued": "It will be sent when it finishes.",
+  "hilSentRestart": "The agent stops and continues with your message.",
+  "hilSentNow": "Sent to the agent.",
+  "hilSendFailed": "Could not send.",
+  "hilPermRun": "{agent} wants to run a command",
+  "hilPermChange": "{agent} wants to change {what}",
+  "hilPermChangeFiles": "{agent} wants to change files",
+  "hilPermUse": "{agent} wants to use {what}",
+  "hilPermGeneric": "{agent} asks for your permission",
+  "hilPermNeeded": "Needs your permission",
+  "hilSignInTitle": "{agent} is signed out",
+  "hilSignInBody": "Run this command on the server, then check again.",
+  "hilCheckAgain": "Check",
+  "hilHostKeyBody": "A computer used by this thread waits for you to confirm its fingerprint.",
+  "hilReview": "Review",
+  "hilFailedBody": "The last turn ended with an error. Write to try again.",
+  "hilRoleCode": "Codes",
+  "hilRoleReview": "Reviews",
+  "hilRoleOther": "Helps",
+  "hilAgentWorking": "Working",
+  "hilAgentWaiting": "Paused · waits for you",
+  "hilAgentStopped": "Stopped",
+  "hilAgentNotStarted": "Not started yet",
+  "hilAddAgent": "Add an agent",
+  "hilPermissions": "Permissions",
+  "hilPermAsk": "Ask",
+  "hilPermEdits": "Edit freely",
+  "hilPermFull": "Everything",
+  "hilPermAskHelp": "Asks before running commands or changing files.",
+  "hilPermEditsHelp": "Changes files without asking, but asks before every command.",
+  "hilPermFullHelp": "Works straight away; switch to Ask to review each step.",
+  "hilFullTitle": "Give full access?",
+  "hilFullBody": "The agents will run commands and change files without asking you.",
+  "hilFullConfirm": "Give full access",
+  "hilFullOnly": "{agent} only works with full access.",
+  "hilPermChangeNote": "Changing it stops the agents; your next message starts them this way.",
+  "hilBotConfirm": "Asks before starting",
+  "hilBotAuto": "Start without asking",
+  "hilBotToolsNewChat": "{bot} may not see the tools until a new chat.",
+  "hilBotNoWake": "{bot} cannot report on its own; ask for a summary whenever you like.",
+  "hilAskSummary": "Ask for a summary",
+  "hilAskSummaryPrompt": "Give me a summary of the thread “{title}” ({id}).",
+  "hilFilesOpen": "See the files",
+  "hilOtherComputer": "This thread runs on {host}. The app’s terminal and files only reach this server.",
+  "hilNotFound": "This thread no longer exists.",
+  "hilErrConfirm": "The server requires confirmation.",
+  "hilErrNotProposed": "The thread had already started.",
+  "hilErrNoWorktree": "This thread has no separate copy: nothing is undone in your folder.",
+  "hilErrNotRepo": "The folder is not a git repository.",
+  "hilErrForbiddenFolder": "The server does not allow that folder.",
+  "hilErrHostUntrusted": "That computer is not trusted. In “Where it runs”, check its fingerprint again and confirm it (if you do not see that option, remove it and add it again).",
+  "hilErrHostUnreachable": "That computer cannot be reached.",
+  "hilErrFingerprint": "The computer’s fingerprint changed and it was not trusted. In “Where it runs”, check its fingerprint again before confirming it.",
+  "hilErrUnsupportedHost": "Not possible on this computer.",
+  "hilErrForgeMissing": "The server does not have the GitHub or GitLab tool installed.",
+  "hilErrForgeSignedOut": "Connect GitHub or GitLab in Connections first.",
+  "hilErrRefused": "The server refused: {message}",
+  "hilAddHost": "Add computer",
+  "hilAgentsSection": "Agents",
+  "hilApps": "Apps for the agents",
+  "hilAskChanges": "Ask for changes",
+  "hilAskChangesHint": "What should change",
+  "hilApprove": "Approve",
+  "hilApproveTitle": "Approve #{number}",
+  "hilApproveBody": "You will approve “{title}” on {forge} with your account.",
+  "hilApproved": "Approved.",
+  "hilChangesAsked": "Changes requested.",
+  "hilReviewUnsupported": "This server cannot approve or request changes yet. Update the Console Agents plugin.",
+  "hilReviewRefused": "{forge} did not accept the review: {message}",
+  "hilChange": "Change",
+  "hilCheck": "Check",
+  "hilCheckFailed": "Failing",
+  "hilCheckPassed": "Passed",
+  "hilCheckPending": "Pending",
+  "hilChecks": "Checks",
+  "hilChecksSummary": "Checks: {passed} passed, {failed} failing, {pending} pending",
+  "hilCliMissing": "{cli} is not installed on the server.",
+  "hilCodeCopied": "Code copied",
+  "hilComment": "Comment",
+  "hilCommentHint": "Your comment",
+  "hilCommentsTab": "Comments ({count})",
+  "hilConnect": "Connect",
+  "hilConnectApp": "Connect {name}",
+  "hilConnectAppBody": "{name} will be connected to your account through Nous servers.",
+  "hilConnectDone": "{name} connected.",
+  "hilConnectNot": "{name} was not connected.",
+  "hilConnected": "Connected",
+  "hilConnectedAs": "Connected as {user}",
+  "hilConnections": "Connections",
+  "hilCopyCode": "Copy code",
+  "hilCreate": "Create",
+  "hilCreatedBy": "Created by {name}",
+  "hilDiscard": "Discard",
+  "hilDisconnect": "Disconnect",
+  "hilDisconnectBody": "The server will be signed out of {name}.",
+  "hilDoneInBrowser": "I have done it",
+  "hilFilterAssigned": "Assigned",
+  "hilFilterCreated": "Mine",
+  "hilFilterMentioned": "Mentioned",
+  "hilFilterOpen": "Open",
+  "hilFixBrief": "Fix the failing checks of PR #{number}: {checks}.",
+  "hilFixIt": "Have it fixed",
+  "hilFolderOnHost": "Folder path on {host}",
+  "hilForgeSource": "GitHub or GitLab",
+  "hilHostAddress": "Address",
+  "hilHostAgents": "Agents ready: {agents}",
+  "hilHostConfirm": "Confirm fingerprint",
+  "hilHostKeyPath": "Key path on the server (optional)",
+  "hilHostLabel": "Name",
+  "hilHostNoAgents": "No agents ready on this computer.",
+  "hilHostPort": "Port",
+  "hilHostUntrusted": "Fingerprint not confirmed",
+  "hilHostUser": "User",
+  "hilInCopy": "In a separate copy",
+  "hilInCopyHelp": "Changes go to their own branch and folder.",
+  "hilInFolder": "In the folder itself",
+  "hilInFolderHelp": "Changes are made directly in the folder.",
+  "hilIssueBody": "Description",
+  "hilIssueTitle": "Title",
+  "hilLink": "Link (issue, Sentry or Linear)",
+  "hilLockReasonMerge": "Confirm it is you to merge",
+  "hilLoginBySsh": "Sign in from the server’s terminal with this command:",
+  "hilLoginCode": "Type this code on {forge}",
+  "hilLoginExpired": "The code expired. Ask for another one.",
+  "hilLoginFailed": "Could not connect.",
+  "hilLoginPrivacy": "The app never sees your password. The connection is kept on your server.",
+  "hilMerge": "Merge…",
+  "hilMergeBody": "“{title}” will be merged on {forge} with your account.",
+  "hilMergeCommit": "Merge commit",
+  "hilMergeConfirm": "Merge",
+  "hilMergeRebase": "Rebase",
+  "hilMergeSquash": "Squash into one commit",
+  "hilMergeTitle": "Merge #{number}",
+  "hilMerged": "Merged.",
+  "hilMessaging": "Messaging",
+  "hilNewBrief": "What needs doing",
+  "hilNewBriefHint": "Describe the change with as much detail as the agent needs.",
+  "hilNewIssue": "New issue",
+  "hilNewTitle": "Title (optional)",
+  "hilNoAgents": "No agent is ready on this server.",
+  "hilNoChanges": "No changes.",
+  "hilGitAllSaved": "Everything saved",
+  "hilGitAllSavedBody": "What is saved on {branch} is not in {base} yet.",
+  "hilGitSeeSaved": "See what is saved",
+  "hilGitAllSavedNoBase": "What is saved on {branch} is not in the base branch yet.",
+  "hilGitSeeUnsaved": "See what is not saved",
+  "hilGitCreateRepo": "Create repository",
+  "hilGitCreateRepoBody": "Creates an empty Git repository in {path}, with no commit.",
+  "hilGitCreateRepoNoSsh": "Creating a repository needs an SSH profile: the server has no /api/git/init.",
+  "hilGitCreateRepoFailed": "The repository could not be created.",
+  "hilGitCreateRepoNoSh": "The SSH server has no sh.",
+  "hilGitCreateRepoNoGit": "The SSH server has no git.",
+  "hilGitCreateRepoNotSeen": "It was created, but the server still sees no repository: the SSH profile reaches another machine or a container.",
+  "hilBranchUnsaved": "{count, plural, =0{Branch {branch}} =1{Branch {branch}, 1 change not saved} other{Branch {branch}, {count} changes not saved}}",
+  "hilGitReading": "Reading Git…",
+  "hilNoComments": "No comments.",
+  "hilNoDescription": "No description.",
+  "hilNoItems": "Nothing with this filter.",
+  "hilNoReview": "No review",
+  "hilNotConnected": "Not connected",
+  "hilNotMerged": "It was not merged.",
+  "hilOpenInBrowser": "Open in browser",
+  "hilOpenSite": "Open {forge}",
+  "hilOpenThread": "Open thread",
+  "hilProposal": "Proposal",
+  "hilPublish": "Post",
+  "hilPublishNote": "It will be posted on {forge} with your account.",
+  "hilPublished": "Posted.",
+  "hilPush": "Push changes",
+  "hilPushBody": "Saved commits will be pushed to the remote repository.",
+  "hilPushed": "Changes pushed.",
+  "hilRemove": "Remove",
+  "hilRemoveHost": "Remove computer",
+  "hilRemoveHostBody": "{name} will be removed from this server. Nothing is deleted on that computer.",
+  "hilRevertBody": "The changes to {path} will be lost.",
+  "hilRevertFile": "Discard this file",
+  "hilReviewBrief": "Review PR #{number} and explain any problems you find. Do not change code.",
+  "hilReviewIt": "Have it reviewed",
+  "hilReviewOf": "Review by {agent}",
+  "hilSaveNote": "Note for this save",
+  "hilSaved": "Changes saved.",
+  "hilSearchFolders": "Search folders…",
+  "hilSeeAndSave": "Review and save",
+  "hilSeeChanges": "See changes",
+  "hilServerNoWork": "That server does not offer threads.",
+  "hilStart": "Start",
+  "hilStartWithoutAsking": "Start without asking",
+  "hilStartWithoutAskingHelp": "{bot} will start its threads without asking you.",
+  "hilStateClosed": "Closed",
+  "hilStateOpen": "Open",
+  "hilSummary": "Summary",
+  "hilTabIssues": "Issues",
+  "hilTabIssuesCount": "Issues ({count})",
+  "hilTabPrs": "PRs",
+  "hilThisServer": "My server",
+  "hilUsageBot": "{bot}’s usage",
+  "hilUsageCached": "Cached",
+  "hilUsageCost": "Cost",
+  "hilUsageEmpty": "This thread has no usage yet.",
+  "hilUsageInput": "Input",
+  "hilUsageNone": "This agent does not report its usage.",
+  "hilUsageOutput": "Output",
+  "hilUsagePercent": "{percent}% used",
+  "hilUsageResets": "resets {time}",
+  "hilUsageSessions": "{count, plural, =1{1 session} other{{count} sessions}}",
+  "hilUsageUnpublished": "not reported",
+  "hilUseThis": "Use this one",
+  "hilVerdictChanges": "Asks for changes",
+  "hilVerdictOk": "Approved",
+  "hilVerdictUnclear": "No clear verdict",
+  "hilWaitingPermission": "Waiting for your permission…",
+  "hilWhere": "Where it runs",
+  "hilWorkOnIt": "Work on it",
+  "hilInCopyAuto": "A separate copy when the folder uses Git.",
+  "agtSourceNone": "None is published yet: enter your own.",
+  "botIntroPreparing": "Getting {name} ready…",
+  "hilErrTaskRequired": "Every coder besides the main one needs its own part of the task.",
+  "hilErrAboveParent": "It cannot have more access than the thread (or the agent that asked for it).",
+  "hilErrOutsideFolder": "That is outside the thread’s folder (or it is a credentials file).",
+  "hilErrUnsupportedChild": "This helper does not allow it: do it with the agent that asked for it.",
+  "hilErrHelperDepth": "A helper of a helper cannot ask for more helpers.",
+  "hilRoleHelper": "Helper",
+  "hilCHelperOf": "Helper of {name}",
+  "hilCAttachLimits": "Up to 100 MiB per file and 10 per message.",
+  "hilCAttachNotToBot": "Attachments go to the agents, not to the bot: pick an agent under «To».",
+  "hilCAttachTooLarge": "That file is over 100 MiB: it cannot be attached.",
+  "hilCAttachTooMany": "At most 10 attachments per message.",
+  "hilCAttachServerFull": "The server holds too many unsent attachments. Send or remove some.",
+  "hilCAttachExpired": "An attachment is no longer valid (used, removed or over a day old). Upload it again.",
+  "hilCAttachRefused": "The server did not accept that file.",
+  "hilCAttachHostUnreachable": "The attachment could not be copied to the thread’s computer.",
+  "hilCAttachUnreadable": "That file cannot be read on the phone.",
+  "hilCAttachFailed": "It could not be uploaded. Tap to retry.",
+  "hilCTests": "{passed} of {total} tests",
+  "hilCBriefNotDelivered": "The task never reached the main agent.",
+  "hilHAskedFor": "{agent}, asked for by {parent}",
+  "hilHAttachment": "{kind}: {name}, {size}",
+  "hilHAttachmentFile": "File",
+  "hilHAttachmentImage": "Image",
+  "hilHCannotStop": "This helper cannot be stopped on its own. To stop it, stop {parent} (with everything it asked for).",
+  "hilHCannotWrite": "This helper does not take messages now. Write to {parent}.",
+  "hilHDepthLimit": "It is a helper’s helper: it cannot ask for more helpers.",
+  "hilHHelperAlone": "{helper} (helper)",
+  "hilHHelperNamed": "{helper} ({parent}’s helper)",
+  "hilHHelperOf": "{parent}’s helper",
+  "hilHHelpers": "{count, plural, =1{1 helper} other{{count} helpers}}",
+  "hilHSubagents": "{count, plural, =1{1 subagent} other{{count} subagents}}",
+  "hilHSumWorking": "{count} working",
+  "hilHSumWaiting": "{count} waiting",
+  "hilHSumDone": "{count} done",
+  "hilHSumFailed": "{count} failed",
+  "hilHSumStopped": "{count} stopped",
+  "hilHNoGoal": "Helper",
+  "hilHNoHelpers": "This agent cannot ask for other agents; its own subagents still show.",
+  "hilHOpen": "See what it does",
+  "hilHSend": "Send",
+  "hilHStateDone": "done",
+  "hilHStateFailed": "failed",
+  "hilHStateQueued": "queued",
+  "hilHStateRunning": "working",
+  "hilHStateStopped": "stopped",
+  "hilHStateTimeout": "ran out of time",
+  "hilHStateUnknown": "not confirmed",
+  "hilHStateWaiting": "needs you",
+  "hilHStopAll": "Stop all",
+  "hilHStopBranchTitle": "Stop {agent} and its helpers?",
+  "hilHStopBranchBody": "{agent} and every helper it asked for stop. Nothing is undone.",
+  "hilHStopHelperTitle": "Stop this helper?",
+  "hilHStopHelperBody": "It stops with any helpers it asked for. The agent that asked for it goes on.",
+  "hilHStopParent": "Stop {parent}",
+  "hilHUsageBranch": "With its helpers: {input} in · {output} out",
+  "hilHUsageInOut": "{input} in · {output} out",
+  "hilHUsageNotCounted": "Not added up: it may already be in its agent’s use.",
+  "hilHUsagePartial": "Partial: some agent or helper did not publish its use.",
+  "hilHUsageTotal": "{total} tokens in all",
+  "hilHUsageTree": "By agent and helper",
+  "hilHWorkingWith": "{count, plural, =1{{agent} and 1 helper working} other{{agent} and {count} helpers working}}",
+  "hilHWrite": "Write to it",
+  "hilHWriteHint": "What you want it to do…",
+  "hilHWriteTitle": "Write to “{name}”",
+  "hilTAbsolutePath": "Type a full path, starting with /.",
+  "hilTAgent": "Agent",
+  "hilTAnyNumber": "As many as you like",
+  "hilTBringRepo": "Bring a repository",
+  "hilTBrowseIn": "Browse in “{title}”",
+  "hilTChangeAgent": "Change agent",
+  "hilTCloneAbsolute": "On that computer the folder must be a full path.",
+  "hilTCloneAction": "Clone a repository",
+  "hilTCloneActionHelp": "From an https address into a new folder.",
+  "hilTCloneBadName": "The folder name may only have letters, digits, “.”, “_” or “-”, and not start with “.” or “-”.",
+  "hilTCloneBadUrl": "Only an https address of a repository, without user, password, “?” or “#”.",
+  "hilTCloneCancelNote": "If you cancel, the clone goes on on the server; you only stop watching it here.",
+  "hilTCloneCredsServer": "A private repository uses the server’s own git or gh sign-in; the app sends no key.",
+  "hilTCloneCredsSsh": "That computer’s own git and credentials are used; nothing from this server is sent to it.",
+  "hilTCloneExists": "There is already a file or folder with that name.",
+  "hilTCloneFailed": "The repository could not be cloned.",
+  "hilTCloneFolderWillBe": "The folder “{name}” will be created.",
+  "hilTCloneLimit": "Two clones are already running; wait for one to finish.",
+  "hilTCloneName": "Folder name (optional)",
+  "hilTCloneNoFolder": "That folder does not exist on that computer.",
+  "hilTCloneNoGit": "git is not installed on the server.",
+  "hilTCloneNoHost": "That computer is no longer on the server.",
+  "hilTCloneNoName": "That address does not end in a repository name; type the folder name.",
+  "hilTCloneOn": "It is cloned on {where}.",
+  "hilTCloneParent": "Inside the folder",
+  "hilTCloneStart": "Clone",
+  "hilTCloneTimeout": "The clone took too long and was stopped.",
+  "hilTCloneUrl": "Repository address (https)",
+  "hilTCloning": "Cloning…",
+  "hilTCreateAnother": "Create another thread",
+  "hilTCreateAnotherBody": "A new thread will be made with the same content. The one that failed stays, to read or archive.",
+  "hilTCreatedFailed": "“{title}” was created but could not start. Open it to see why, retry, or create another.",
+  "hilTFolderExisting": "Choose a folder on the server",
+  "hilTFolderOrClone": "An existing folder, or clone a repository",
+  "hilTFolderTitle": "The thread’s folder",
+  "hilTFolderTypeOrPick": "Type or choose a folder on the computer",
+  "hilTHelperOf": "Helper of {agent}",
+  "hilTHostAgain": "Confirm its fingerprint again",
+  "hilTMakeRole": "Make it: {role}",
+  "hilTNeedCoder": "At least one agent must code.",
+  "hilTNoFolders": "No folders here.",
+  "hilTNousNotForAgents": "Nous apps do not reach the agents; your MCP servers do.",
+  "hilTOnlyFullOnSsh": "On an SSH computer, {agent} only works with “Everything”.",
+  "hilTTask": "Its part of the task",
+  "hilTTaskFor": "{agent}’s part",
+  "hilTTaskHelp": "It gets the whole task plus this, its own part.",
+  "hilPTermViaSsh": "Through the app’s SSH to this server",
+  "hilPTermViaServer": "On {host}, through this server",
+  "hilPTermViaUrl": "Through the dashboard’s address, no SSH",
+  "hilPTermConnecting": "Opening the terminal…",
+  "hilPTermExited": "The terminal session ended.",
+  "hilPTermGone": "The terminal ended: the thread was undone or the computer changed.",
+  "hilPTermDenied": "The server refused this terminal.",
+  "hilPTermOff": "Terminals are switched off on this Hermes.",
+  "hilPTermCapacity": "16 terminals are open on the server; close one.",
+  "hilPTermStartFailed": "The shell could not start.",
+  "hilPTermTooMany": "Too many connections from this device; wait a moment.",
+  "hilPTermRefused": "The terminal could not open.",
+  "hilPTermLost": "The connection to the terminal was lost.",
+  "hilPTermNoFolder": "The thread’s folder no longer exists on the server.",
+  "hilPTermNoPty": "This server cannot open terminals.",
+  "hilPTermClosed": "Terminal closed.",
+  "hilPTermOpenAnother": "Open another",
+  "hilPTermClose": "Close the terminal",
+  "hilPTermFullScreen": "Full screen",
+  "hilPTermKeys": "Keys",
+  "hilPTermNone": "To open a terminal here, set up the app’s SSH to this server: this Hermes offers no terminal at its address.",
+  "hilPTermNoneSsh": "That computer’s terminal needs the app’s SSH to this server, or this Hermes offering a terminal at its address.",
+  "hilPTermSetUpSsh": "Set up SSH",
+  "hilPTermServerLink": "That address is the server’s: set up the app’s SSH to open it from here.",
+  "hilPTermTrimmed": "[The oldest output was not kept]",
+  "hilPFileBinary": "{name} is a binary file ({size} bytes): it cannot be shown here.",
+  "hilPFileTruncated": "Partial view: the file is longer.",
+  "hilPFileNoPreview": "Source: there is no live preview on another computer.",
+  "hilPFilesOn": "Files on {host} (read only)",
+  "hilPPushNewBranch": "It is a new branch: it will be created on the remote repository with what was saved (git push -u).",
+  "hilPNoRemote": "No remote: there is nowhere to push.",
+  "hilPPushNew": "Push new branch ({count})",
+  "hilPPushCount": "Push ({count})",
+  "hilPEditNote": "Edit the note",
+  "hilPNoteDone": "Done",
+  "hilPPrFilesTab": "Files",
+  "hilPPrFilesOther": "Console can only show the files of this thread’s pull request; see this one’s in the browser.",
+  "hilSNoticeGuarantee": "«Needs you» of Threads: with the app open, the notice arrives at once from any saved server. With the app closed, only if «Listen in background» is on: it then asks the servers where it has seen Threads every 1–3 minutes, also after the phone restarts. There are no push notifications: if you force-stop the app, or Android or the maker’s battery saver stops the service, nothing arrives until you open it; while the phone is idle, Android may delay it. The first time it reads a server, what was already waiting is only shown in the app.",
+  "i18n131AiR2EditWebhook": "Edit",
+  "i18n131AiR2EditFormTitle": "Edit webhook",
+  "i18n131AiR2SaveChanges": "Save changes",
+  "i18n131AiR2EditRecreateTitle": "Create it again with a new secret?",
+  "i18n131AiR2EditRecreateBody": "This server cannot edit a webhook without changing its secret. It will be created again with your changes and a new secret, shown only once: whoever sends it must sign with it or their deliveries will be rejected.",
+  "i18n131AiR2EditRecreateAction": "Create again",
+  "i18n131AiR2EditNothing": "Nothing was changed.",
+  "i18n131AiR2WebhookUpdated": "Webhook saved. Its secret did not change.",
+  "i18n131AiR2EditConflict": "The webhook changed while you were editing it. Check how it is now and try again.",
+  "i18n131AiR2EditGone": "That webhook no longer exists.",
+  "i18n131AiR2EditFailed": "The webhook could not be saved.",
+  "i18n131AiR2EditRefused": "The server did not accept it: {reason}",
+  "i18n131AiR2EditKeepsSecret": "The name and the secret stay the same: whoever sends it needs no change.",
+  "i18n131AiR2EditNewSecret": "Saving creates it again with a new secret. The name stays the same.",
+  "hilAPanelSession": "Panel's own sign-in",
+  "hilAPanelSessionHelp": "The one Hermes' panel already uses on that computer.",
+  "hilAAccountRow": "account {id}",
+  "hilAPickTitle": "{agent}'s account",
+  "hilAHelp": "The accounts you added in Console Code on the panel's computer. They show by their name here: the phone cannot see which e-mail each one belongs to.",
+  "hilAChoose": "Account it works with",
+  "hilAByAccount": "By account",
+  "hilAAccountRefused": "That account cannot be used here. It only works for agents that have accounts, in threads that run on this server (not on an SSH computer), and not when continuing an outside conversation or in a thread a bot created.",
+  "hilAAccountGone": "That account is no longer on the panel's computer. Choose another one or the panel's own sign-in.",
+  "hilGFilterClosed": "Closed",
+  "hilGTestsFailing": "{passed} of {total} tests · {failed, plural, =1{1 fails} other{{failed} fail}}",
+  "hilGPrFileAdded": "Added",
+  "hilGPrFileDeleted": "Deleted",
+  "hilGPrFileRenamed": "Renamed from {old}",
+  "hilGPrFileRenamedPlain": "Renamed",
+  "hilGPrFileChanged": "Changed",
+  "hilGPrFileNoDiff": "no diff: too large for the forge",
+  "hilGPrFilesTruncated": "Only the first {count} files are shown.",
+  "hilTCloneCannotMake": "The new folder could not be made there. Choose another folder or check its permissions.",
+  "hilNoteBrief": "Brief",
+  "hilNoteBriefFrom": "Brief from {bot}",
+  "hilNoteTask": "This agent's part: {task}",
+  "hilNoteReviewAsk": "{agent} was asked to review the work",
+  "hilNoteReviewChanges": "{name} asks for changes",
+  "hilNoteHelperResults": "{count, plural, =1{Result from 1 helper} other{Results from {count} helpers}}",
+  "hilNoteHelperResult": "Result from {name}",
+  "hilPermHelper": "Let {by} start {agent} as a helper?",
+  "agtTheAgent": "The agent",
+  "agtErrNewConversation": "{agent} could not continue the previous conversation; it starts a new one.",
+  "agtErrAgentError": "{agent} answered with an error.",
+  "agtErrAgentErrorCode": "{agent} answered with an error ({code}).",
+  "agtErrStartFailed": "{agent} could not start.",
+  "agtErrNotNamed": "{agent} gave no conversation id.",
+  "agtErrModelFailed": "{agent} could not change model.",
+  "agtErrNotDelivered": "The message could not be delivered to {agent}.",
+  "hilWakeTitled": "Thread “{title}”: {state}",
+  "hilWakeAny": "A thread: {state}",
+  "hilWakeRound": "round {round}",
+  "agtErrAccountMissing": "The {agent} account {account} is no longer on this server.",
+  "agtErrRulesUnconfirmed": "{agent} did not start: it could not be confirmed that it keeps your permission rules.",
+  "hilPermHelperContext": "Context",
+  "hilPermTruncated": "The command is longer than what is shown ({count} characters) and would run in full.",
+  "hilPermMaybeCut": "The command may be cut: this server does not send the whole command.",
+  "hilPermSeeAllFirst": "Open the whole command with “Show all” to be able to allow it.",
+  "hilPermAllowAnyway": "Allow anyway",
+  "hilProposalNoWorktree": "Waiting for your confirmation: it has no separate copy of its own.",
+  "hilPlanBriefLoading": "Reading the whole brief…",
+  "hilPlanBriefFailed": "The whole brief could not be read: “Start” waits until it is shown.",
+  "hilPlanBrief": "Brief each agent receives",
+  "hilPartOf": "{agent}’s part: {task}",
+  "hilArchiveTitle": "Archive this thread?",
+  "hilArchiveBody": "The attachments you sent it are deleted from the server. The thread can still be read in “Archived threads”.",
+  "hilUndoBodyKept": "The branch {branch} already existed: the separate copy is deleted (with its unsaved changes) and the branch stays, with its commits.",
+  "hilUndoneKept": "Your branch {branch} stayed, with its commits.",
+  "hilUndoBodyBranchStays": "The separate copy is deleted with its unsaved changes; the branch {branch} stays, with anything you saved. The original folder is not touched.",
+  "hilSavedOnBranch": "Saved on the branch {branch}, in the separate copy. Your folder {folder} has not changed.",
+  "hilForgeNoRemote": "This folder is not connected to GitHub or GitLab.",
+  "hilPermChangeOne": "{agent} wants to change a file",
+  "hilPermNoFiles": "The agent did not say which files it changes: the change cannot be shown.",
+  "hilPermDiffIncomplete": "The whole change cannot be shown before allowing it.",
+  "hilPermSeeChange": "See change",
+  "hilPermSeeAllFiles": "See all {count} files",
+  "hilPermFilesMore": "And {count} more not shown.",
+  "hilPermFileOutside": "Outside the thread’s folder.",
+  "hilPermFileRealPath": "It is a link: it really changes {path}",
+  "hilPermFileMove": "Moved to {path}",
+  "hilPermFileMoveOutside": "Moved outside the thread’s folder: {path}",
+  "hilPermPathTruncated": "The path is longer than shown.",
+  "hilPermOmittedCredential": "Credentials file: its content is not shown.",
+  "hilPermOmittedBinary": "Binary file: no text to show.",
+  "hilPermOmittedTooLarge": "Too large to show here.",
+  "hilPermOmittedUnavailable": "The agent did not say what changes.",
+  "hilPermMasked": "Possible secrets were hidden (••••).",
+  "hilPermDiffTruncated": "The change is shown cut.",
+  "hilPermFragment": "Line numbers count inside the piece, not the file.",
+  "hilPermReplaceAll": "Changes every occurrence.",
+  "hilPermKindAdd": "New file",
+  "hilPermKindUpdate": "Modified",
+  "hilPermKindDelete": "Deleted",
+  "hilPermKindRename": "Moved",
+  "hilPermKindWrite": "Written whole",
+  "hilPermGrantRoot": "{agent} asks to write in this folder for the whole session; you can only deny it (to allow it: full access, and ask it to try again).",
+  "hilHostRescan": "Check the fingerprint again",
+  "hilHostRescanSame": "The fingerprint is the same: nothing changed.",
+  "hilHostPreviousFingerprint": "Previous fingerprint",
+  "hilPWorking": "Working",
+  "hilPWaiting": "Waiting",
+  "hilPAgents": "Agents",
+  "hilPActive": "{active} of {total} agents working",
+  "hilPAsks": "{agent} asks for permission",
+  "hilPOneOf": "{index} of {total}",
+  "hilPSee": "see",
+  "hilPProposes": "{bot} proposes a thread",
+  "hilPNow": "Now: {what}",
+  "hilPRunning": "Running {command}",
+  "hilPReading": "Reading {target}",
+  "hilPEditing": "Editing {target}",
+  "hilPUsing": "Using {tool}",
+  "hilPThinking": "Thinking",
+  "hilPNotStarted": "Not started yet",
+  "hilPReadAndStart": "Read and start",
+  "hilPPickFolderFirst": "Choose a folder to start.",
+  "hilPAskBeforeStart": "Ask before starting a thread",
+  "hilPAskBeforeStartHelp": "When off, a thread this profile opens starts working right away.",
+  "hilPStarted": "Thread started.",
+  "hilPDontAskAgain": "Don't ask again",
+  "connEmptyTitle": "No connectors yet. Connect GitHub or GitLab on the server, or sign in to Nous for its apps.",
+  "connLoading": "Reading the server's apps and accounts",
+  "connTitle": "Connectors",
+  "connSearchApps": "Search {count} apps",
+  "connResidencyLocal": "On this device",
+  "connSegAll": "All",
+  "connSegConnected": "Connected",
+  "connSegAvailable": "Available",
+  "connSegOff": "Turned off",
+  "connGroupConnectedNote": "Broken connections first.",
+  "connGroupOffNote": "Sign-ins are kept.",
+  "connKindManaged": "Managed",
+  "connKindCatalog": "MCP · Catalog",
+  "connKindCustom": "MCP · Custom",
+  "connKindPlugin": "MCP · Plugin {plugin}",
+  "connKindForge": "Server CLI",
+  "connInCatalog": "In the Hermes catalog",
+  "connHostedTwin": "Managed version available",
+  "connAlsoLocal": "Also runs on this device",
+  "connOpen": "Open {name}",
+  "connTurnServerOn": "Turn {name} on",
+  "connTurnServerOff": "Turn {name} off",
+  "connStateAccessExpired": "Access expired",
+  "connStateAvailable": "Available",
+  "connStateConnected": "Connected",
+  "connStateConnecting": "Connecting",
+  "connStateConnectionUnknown": "State unknown",
+  "connStateCouldNotConnect": "Could not connect",
+  "connStateOffByYourOrganisation": "Off by your organisation",
+  "connStateOffForYou": "Off for you",
+  "connStateServerConnecting": "Connecting…",
+  "connStateServerError": "Error",
+  "connStateServerNeedsAuth": "Needs authentication",
+  "connStateServerOff": "Off",
+  "connStateServerOn": "On",
+  "connStateServerOnUnused": "On, unused",
+  "connFactTools": "{count, plural, =1{{count} tool} other{{count} tools}}",
+  "connFactToolsOff": "{count, plural, =1{{count} tool off} other{{count} tools off}}",
+  "connFactToolsOn": "{count, plural, =1{{count} tool on} other{{count} tools on}}",
+  "connFactToolsSomeOn": "{total} tools, {on, plural, =1{{on} on} other{{on} on}}",
+  "connVerbAuthenticate": "Authenticate",
+  "connVerbConnect": "Connect",
+  "connVerbInstall": "Install",
+  "connVerbOpenLogs": "Open logs",
+  "connVerbReconnect": "Reconnect",
+  "connVerbStopWaiting": "Stop waiting",
+  "connVerbTryAgain": "Try again",
+  "connVerbTurnBackOn": "Turn back on",
+  "connReasonFinishSignIn": "Finish the sign-in in your browser.",
+  "connReasonReconnect": "Reconnect to keep this app working.",
+  "connReasonServerError": "The server refused the connection.",
+  "connReasonServerNeedsAuth": "Sign in to let this server answer.",
+  "connNoMatchTitle": "No matching apps",
+  "connNoMatchBody": "Try another search or show all apps.",
+  "connClearSearch": "Clear the search",
+  "connHostedFailedTitle": "Could not reach the hosted apps.",
+  "connHostedFailedBody": "The servers on this computer are unaffected and still running. Nothing was turned off.",
+  "connShowAllMatches": "Show all matches",
+  "connSignInLine": "Sign in to Nous to use managed apps.",
+  "connSignIn": "Sign in",
+  "connManagedUnavailable": "Managed apps are not available for this account yet.",
+  "connConfiguringProfile": "Configuring:",
+  "connReposUpdatePlugin": "Update the plugin to see your repositories",
+  "connRepos": "Repositories",
+  "connReposEmpty": "No repositories",
+  "connRepoPrivate": "Private",
+  "connMatchesElsewhere": "{count, plural, =1{{count} more match in other groups.} other{{count} more matches in other groups.}}",
+  "connSegmentNoMatch": "No match in {segment}, so every match is shown.",
+  "connConnectedAs": "Connected · {user}",
+  "connReposSearch": "Search {count} repositories",
+  "hilPChatWorking": "{count, plural, =1{1 working} other{{count} working}}",
+  "wctApproval": "asks for approval",
+  "wctNeedsYou": "needs you",
+  "wctFailed": "failed",
+  "wctUnsaved": "not saved",
+  "wctStopped": "{count, plural, =1{1 stopped} other{{count} stopped}}",
+  "@wctStopped": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "wctDone": "{count, plural, =1{ finished} other{ finished}}",
+  "@wctDone": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "connSettingsSub": "GitHub, GitLab and Nous apps",
+  "hilPReasonAsks": "Waiting for you: you asked this profile to ask first.",
+  "hilPReasonMaterialized": "Waiting for you: it comes from an earlier chat.",
+  "hilPReasonReplayed": "Waiting for you: it was declined once before.",
+  "hilPThreadPermissions": "Thread permissions",
+  "hilStepRunning": "{agent} is running a command",
+  "hilStepReadingFile": "{agent} is reading {file}",
+  "hilStepReadingFiles": "{agent} is reading files",
+  "hilStepSearching": "{agent} is searching the code",
+  "hilStepEditingFile": "{agent} is editing {file}",
+  "hilStepEditingFiles": "{agent} is editing files",
+  "hilStepWeb": "{agent} is searching the web",
+  "hilStepDelegating": "{agent} is handing work to a helper",
+  "hilStepPlanning": "{agent} is planning",
+  "hilStepCoding": "{agent} is coding",
+  "hilStepReviewing": "{agent} is reviewing",
+  "hilStepWorking": "{agent} is working",
+  "hilAgtWorkingFor": "Working for {time}",
+  "hilSubChecking": "Checking…",
+  "hilSubComputers": "Computers",
+  "hilSubFolder": "Folder",
+  "hilSubPick": "Choose",
+  "hilSubCloneOn": "Cloned into",
+  "hilSubCloneRepo": "Repository",
+  "hilSubConnectorStatus": "Status",
+  "hilSubConnectorTools": "Tools",
+  "hilSubConnectorToolsOther": "Other",
+  "hilSubConnectorRulesFixed": "This server does not let these rules be changed; here they can only be seen.",
+  "hilPaneWindow5h": "5-hour window",
+  "hilPaneWindowHours": "{count}-hour window",
+  "hilPaneWindowDays": "{count}-day window",
+  "hilPaneWindowDay": "Day",
+  "hilPaneWindowWeek": "Week",
+  "hilPaneWindowWeekOf": "Week ({model})",
+  "hilPaneWindowMonth": "Month",
+  "hilPaneWindowExtra": "Extra usage",
+  "hilPanePercent": "{percent}%",
+  "hilPaneResetsIn": "resets in {time}",
+  "hilPaneResetsOn": "resets on {time}",
+  "hilPaneResetSince": "reset on {time}",
+  "hilPaneNoData": "no data",
+  "hilPaneNearLimit": "Near the limit",
+  "hilAgtWaitingAgents": "Waiting for the agents",
+  "hilAgtRemove": "Remove",
+  "hilAgtRemoveAll": "Remove all",
+  "hilAgtReady": "Done",
+  "hilAgtNoSteps": "No steps to show yet",
+  "hilAgtToolSearch": "Search",
+  "hilAgtToolRead": "Read",
+  "hilAgtToolEdit": "Edit",
+  "hilAgtToolTerminal": "Terminal",
+  "hilAgtToolWeb": "Web",
+  "hilAgtToolDelegate": "Delegate",
+  "hilAgtActive": "{count, plural, =1{1 active} other{{count} active}}",
+  "hilAgtEnded": "Ended · {count}",
+  "hilCmpSteerHint": "Steer {name}…",
+  "hilCmpWriteHint": "Write to {name}…",
+  "hilCmpQueueHint": "Queue for {name}…",
+  "hilCmpQueued": "Queued",
+  "hilCmpSteer": "Steer",
+  "hilCmpQueue": "Queue",
+  "hilCmpSteerNow": "Send it now as steer",
+  "hilCmpUnqueue": "Remove from queue",
+  "hilCmpRecipient": "Recipient: {name}",
+  "hilCmpNoSteer": "{name} can’t be steered: it’s queued.",
+  "hilCmpWorkingNow": "Working now",
+  "hilCmpLeadsThread": "Leads the thread",
+  "hilCmpSection": "Chat and threads",
+  "hilCmpBusyTitle": "When you write while the agent works",
+  "hilCmpBusyBody": "Steer: the agent reads your message right away, at its next step. Queue: it waits for the turn to end, and you can send it as steer whenever you like.",
+  "conDetTitle": "Connector",
+  "conDetConnected": "Connected",
+  "conDetNotConnected": "Not connected",
+  "conDetFacetRead": "Read",
+  "conDetFacetWrite": "Write",
+  "conDetFacetDanger": "Dangerous",
+  "conDetMcpAddress": "Address",
+  "conDetMcpType": "Type",
+  "conDetMcpHeader": "Header",
+  "conDetMcpViewLog": "View log",
+  "conDetMcpRemove": "Remove server",
+  "conDetLogsTitle": "Log",
+  "conDetLogsAll": "All",
+  "conDetLogsErrors": "Errors",
+  "conDetLogsNoErrors": "None of these lines is marked as an error.",
+  "conDetLogsNoTime": "This log does not carry the time of each line.",
+  "hilNewWhatToDo": "What needs doing?",
+  "hilNewWho": "Who works",
+  "hilNewWhere": "Where",
+  "hilNewAgentChip": "Agent",
+  "hilNewCreate": "Create thread",
+  "hilNewAddLink": "Add a link (issue, Sentry, Linear)",
+  "hilNewPickFolder": "Choose a folder",
+  "hilNewFolderValue": "folder",
+  "hilNewHostUnconfirmed": "not confirmed",
+  "hilNewHostNoAgents": "No agents ready",
+  "hilNewConfirm": "Confirm",
+  "hilNewHostsHint": "Tap a computer to see what you can do with it; press and hold to remove it.",
+  "hilNewTrustTitle": "Confirm “{name}”",
+  "hilNewTrustBody": "Check that it is the same one you see on that computer. Nothing runs on it until you confirm it.",
+  "hilNewTrustChanged": "The fingerprint has changed since last time. Confirm it only if you know why.",
+  "hilNewTrustSame": "It matches",
+  "hilNewHostAddressHint": "Address (workshop.example)",
+  "hilNewKeyTitle": "Key to sign in",
+  "hilNewKeyServer": "The server's own",
+  "hilNewKeyServerHelp": "The one your server already uses",
+  "hilNewKeyPath": "Path on the server",
+  "hilNewKeyPathHelp": "A key that is already there",
+  "hilNewKeyPathField": "SSH key (path)",
+  "hilNewKeyImport": "Import a key",
+  "hilNewKeyImportHelp": "Paste it or pick a file, with its passphrase if it has one",
+  "hilNewNeedsServer": "Needs the server",
+  "hilNewKeyLockNote": "An imported key would be stored encrypted and never shown again.",
+  "hilNewCheckAndAdd": "Check and add",
+  "hilNewCloneOn": "Clone on",
+  "hilNewCloneInside": "Inside",
+  "conV2GroupAttention": "Need attention",
+  "conV2ChipLocal": "On this computer",
+  "conV2StateExpired": "Expired",
+  "conV2VerbReconnect": "Reconnect",
+  "conV2VerbTurnOn": "Turn on",
+  "conV2OnServer": "{user} · server",
+  "conV2TabIssues": "Issues {count}",
+  "conV2TabPrs": "PRs {count}",
+  "conV2You": "you",
+  "hilPilActive": "{active} of {total} agents active",
+  "hilPilEnded": "{count, plural, =1{1 ended} other{{count} ended}}",
+  "hilPilNotStartedReadOnly": "Not started: a read-only connection does not start it.",
+  "hilTabUsage": "Usage",
+  "hilTabCopy": "separate copy",
+  "hilTabLimits": "Limits",
+  "hilTabTokens": "Tokens",
+  "hilTabWindow5h": "5 hours",
+  "hilTabLeftOf": "{percent} % left",
+  "hilTabResetIn": "in {time}",
+  "hilTabResetOn": "{day} {time}",
+  "hilTabRenewsAt": "It renews at {time} and gives back everything used.",
+  "hilTabPaceGood": "Good pace: you are using less than your share.",
+  "hilTabPaceFast": "Fast pace: at this rate it runs out before it renews.",
+  "hilTabNoLimits": "Does not publish its limits",
+  "hilTabNotPublished": "Not published",
+  "hilTabTokensSplit": "Input · output · cached",
+  "hilTabTokensNote": "These are this thread's tokens.",
+  "hilTabCostNote": "These are this thread's tokens. This agent does not publish the cost in money.",
+  "hilTabFullDiff": "See the whole diff",
+  "hilOneStopAll": "Stop all",
+  "hilOneActive": "{active} of {total} active: agents, subagents and processes",
+  "chaDictationNothingHeard": "Nothing was understood. Tap the microphone and speak again.",
+  "@chaDictationNothingHeard": {
+    "description": "Composer dictation: the phone's recogniser ended on its own (no match, silence or done) before any word."
+  },
+  "chaDictationRecognizerFailed": "The phone's speech recogniser failed. Try again or pick another model in Settings › Voice.",
+  "@chaDictationRecognizerFailed": {
+    "description": "Composer dictation: the phone's recogniser failed (Android error_client) before any word."
+  },
+  "workPillTasks": "{done} of {total, plural, one{{total} task} other{{total} tasks}}",
+  "hilHistory": "History",
+  "hilKeepHere": "Continue here",
+  "hilReadingPast": "You are viewing it read-only",
+  "hilHistThisChat": "this chat",
+  "hilHistSearch": "Search the history…",
+  "hilHistAll": "All",
+  "hilHistToday": "Today",
+  "hilHistYesterday": "Yesterday",
+  "hilHistThread": "Thread",
+  "hilHistEmpty": "This chat has no threads yet.",
+  "hilHistNoMatch": "Nothing matches the search.",
+  "chaScrubLabel": "Conversation messages",
+  "chaScrubMessageOf": "Message {index} of {total}",
+  "chaScrubMessageN": "Message {index}",
+  "wctWorking": "working",
+  "wctWorkingFor": "working {time}",
+  "cmbWholeChat": "Whole chat",
+  "cmbRepository": "Repository",
+  "cmbCommits": "Commits",
+  "cmbBranches": "Branches",
+  "cmbPullRequests": "Pull requests",
+  "cmbIssues": "Issues",
+  "cmbAgentSaves": "The agent saves it and says so in the chat; here you only look.",
+  "cmbUpToDate": "All up to date",
+  "cmbUpToDateBody": "Nothing left to save.",
+  "cmbUpToDateOn": "Nothing left to save. The last save went to {branch}.",
+  "cmbNoRepoTitle": "This chat does not work in any repository yet",
+  "cmbNoRepoBody": "When Hermes or one of its agents works in a folder with git, its files, commits, branches, pull requests and issues show here.",
+  "cmbNoRepoFolder": "The chat's folder is {path}, which is not a repository.",
+  "cmbChooseFolder": "Choose folder",
+  "chaScrollToPrompt": "Prompt of this reply; tap to jump to it",
+  "@chaScrollToPrompt": {
+    "description": "Chat (ronda 1, 1.4.4's ↑ back small): the round arrow at the top of the column of ticks that brings the prompt of the reply being read into view."
+  },
+  "runProcessNotifiesShort": "notifies when done",
+  "toolAliasUpdateSteps": "Updated the plan",
+  "toolAliasInvokeSubagent": "Asked a subagent for help",
+  "toolAliasSendMessage": "Sent a message",
+  "hilLiveThinking": "Thinking",
+  "hilLiveReading": "Reading files",
+  "hilLiveRunning": "Running commands",
+  "hilLiveSearching": "Searching",
+  "hilLiveEditing": "Editing files",
+  "hilLiveTools": "Using tools",
+  "hilReasoningMore": "see more",
+  "hilReasoningLess": "see less",
+  "runProcessNumbered": "Process {number}",
+  "hojaThreadsGroup": "Threads",
+  "activityBackgroundLabel": "Background",
+  "workPillBackground": "{count, plural, =1{1 in the background} other{{count} in the background}}",
+  "cwpTitle": "Chat background",
+  "cwpSubtitle": "A photo of yours under the chat. It stays on this device only.",
+  "cwpChoose": "Choose photo",
+  "cwpChange": "Change",
+  "cwpRemove": "Remove",
+  "cwpStrengthTitle": "Strength",
+  "cwpStrengthFaint": "Faint",
+  "cwpStrengthMedium": "Medium",
+  "cwpStrengthStrong": "Strong",
+  "cwpError": "That photo could not be used.",
+  "l5StartupTitle": "{agent} {version} start-up",
+  "l5StartupSkills": "{count, plural, =1{1 skill} other{{count} skills}}",
+  "l5OpenParent": "Open parent",
+  "l5EarlierReasonings": "{count, plural, =1{1 earlier reasoning} other{{count} earlier reasonings}}",
+  "l5ResumeNotice": "This turn was cut off unfinished, without anyone stopping it.",
+  "l5ResumeAction": "Continue",
+  "l5ResumeMessage": "Your previous turn was cut off before it finished. Continue where you left off.",
+  "l5ResumeSettingTitle": "Continue after restart",
+  "l5ResumeSettingBody": "On reopening a cut-off thread, asks the agent to go on, once.",
+  "slSectionUnread": "Unread",
+  "@slSectionUnread": {
+    "description": "Conversations list, the block under Live with the unread chats (drawn in capitals)."
+  },
+  "slUnreadBadge": "NEW",
+  "@slUnreadBadge": {
+    "description": "Conversations list: the tag on an unread chat (short, capitals)."
+  },
+  "slPinnedRow": "Pinned",
+  "@slPinnedRow": {
+    "description": "Conversations list: what a screen reader says for the pin of a pinned chat."
+  },
+  "slQuickAll": "All",
+  "slQuickWorking": "Working",
+  "slStatusRead": "Read",
+  "slRowFinished": "Finished",
+  "slRowNewReply": "New reply",
+  "l11Settled": "Finished ({count})",
+  "@l11Settled": {
+    "description": "L11: Conversations list, the folded group at its foot (T3's «Settled»): chats the server closed more than a week ago.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "reviewNoticeDetailSubtitle": "Done by Hermes after your last turn",
+  "cmbThisThread": "This thread",
+  "@cmbThisThread": {
+    "description": "Cambios (m1472): filter segment, the changes of this thread only."
+  },
+  "cmbAllThreads": "All threads",
+  "@cmbAllThreads": {
+    "description": "Cambios (m1472): filter segment, the changes of every thread of the chat."
+  },
+  "cmbFilesChanged": "{count, plural, =1{1 file changed} other{{count} files changed}}",
+  "@cmbFilesChanged": {
+    "description": "Cambios (m1472): how many files changed, over the list with its totals.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "cmbSavedFiles": "{count, plural, =1{1 file saved on the branch against {base}} other{{count} files saved on the branch against {base}}}",
+  "@cmbSavedFiles": {
+    "description": "Cambios: the block under what is not saved yet, apart from it: the files the branch saved (committed) against its base branch (base, e.g. main). Never counted as changes.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "base": {
+        "type": "String"
+      }
+    }
+  },
+  "cmbSavedFilesNoBase": "{count, plural, =1{1 file saved on the branch} other{{count} files saved on the branch}}",
+  "@cmbSavedFilesNoBase": {
+    "description": "Cambios: cmbSavedFiles when the base branch is unknown or differs between threads.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "cmbAskAgent": "Ask the agent for changes",
+  "@cmbAskAgent": {
+    "description": "Cambios (m1472): the one action; opens the thread to ask its agent for changes (the agent saves, nothing is saved here)."
+  },
+  "cmbThreadClean": "This thread hasn't changed any files",
+  "@cmbThreadClean": {
+    "description": "Cambios (m1472): empty state, the thread has not changed any file."
+  },
+  "cmbThreadCleanBody": "When the agent touches something, it shows here with what it added and removed.",
+  "@cmbThreadCleanBody": {
+    "description": "Cambios (m1472): under «Este hilo no ha cambiado archivos»."
+  },
+  "cmbAllClean": "No thread has changed any files",
+  "@cmbAllClean": {
+    "description": "Cambios (m1472): empty state of «Todos los hilos»."
+  },
+  "cmbNoGit": "This folder doesn't use git",
+  "@cmbNoGit": {
+    "description": "Cambios (m1472): empty state, the folder is not a git repository."
+  },
+  "cmbNoGitBody": "There is no change history to show. What the agent saves here, it tells you in the chat.",
+  "@cmbNoGitBody": {
+    "description": "Cambios (m1472): under «Esta carpeta no usa git»."
+  },
+  "cmbPlaceFolder": "Folder “{folder}”",
+  "@cmbPlaceFolder": {
+    "description": "Cambios (m1472): under the title, the folder shown when no thread is.",
+    "placeholders": {
+      "folder": {
+        "type": "String"
+      }
+    }
+  },
+  "cmbPlaceBranch": "branch {branch}",
+  "@cmbPlaceBranch": {
+    "description": "Cambios (m1472): after the thread or folder, its branch.",
+    "placeholders": {
+      "branch": {
+        "type": "String"
+      }
+    }
+  },
+  "cphSwitchWhyReadOnly": "No write access",
+  "cphSwitchWhyChecking": "Checking its state…",
+  "cphSwitchWhyNoKey": "No key from the server: can't be changed here",
+  "cphSwitchWhyUnavailable": "Can't be changed from here",
+  "cmbTabPrsCount": "Pull requests · {count}",
+  "cmbTabMrs": "Merge requests",
+  "cmbTabMrsCount": "Merge requests · {count}",
+  "cmbTabIssuesCount": "Issues · {count}",
+  "cmbRepoOfChat": "{forge} · this chat's repo",
+  "cmbRepoFolderOfChat": "{forge} · chat folder",
+  "cmbRepoChange": "Change ▾",
+  "cmbRepoPickTitle": "Choose repository",
+  "cmbRepoSearch": "Search repos…",
+  "cmbRepoSectionChat": "From this chat",
+  "cmbRepoSectionYours": "{forge} · your repos",
+  "cmbRepoNone": "No repos",
+  "cmbRepoReadFailed": "Your repos could not be read.",
+  "cmbForgeSignedOutTitle": "{forge} is not connected",
+  "cmbForgeSignedOutBody": "Sign in from Connectors to see this repo's pull requests and issues.",
+  "cmbOpenConnectors": "Open Connectors",
+  "cmbWorkNothingPublished": "Nothing is published on {forge} until you confirm it.",
+  "cmbWorkAskIssue": "Create a thread to work on issue {ref} in {repo}: {title} {url}",
+  "cmbWorkAskPr": "Create a thread to work on {pr} {ref} in {repo}: {title} {url}",
+  "cmbWorkAskNoPublish": "Don't publish anything on {forge} until I confirm it.",
+  "cmbWorkAsked": "Asked the chat's agent.",
+  "cmbWorkAskFailed": "Couldn't send it to the chat.",
+  "cmbWorkOnThisPr": "Work on this {pr}",
+  "cmbPrShort": "PR",
+  "cmbMrShort": "MR",
+  "cmbForgeSignedOutBodyMr": "Sign in from Connectors to see this repo's merge requests and issues.",
+  "cmbRepoIssuesN": "{count, plural, =1{1 issue} other{{count} issues}}",
+  "cmbRepoPrsN": "{count, plural, =1{1 PR} other{{count} PRs}}",
+  "cmbRepoMrsN": "{count, plural, =1{1 merge request} other{{count} merge requests}}",
+  "cmbRepoNoIssues": "no issues",
+  "cmbForgeUnreachable": "Couldn't reach this server's agents plugin.",
+  "whatsNewTitle": "What's new in this version",
+  "whatsNewHeading": "What's new in Console {version}",
+  "whatsNewIntro": "Console is still your usual Hermes chat. What’s new is that from it you can put your server’s agents to work and see what they do (changes, git and PRs) without leaving your phone.",
+  "whatsNewHowToTitle": "How to use it",
+  "whatsNewHowToBody": "Tell the chat «create a thread for this», or pick an agent under «Talk to» when you open a new chat. It is a preview: it needs the console-agents plugin with personal mode (not published yet) on your server, and it does not work over Gateway SSH.",
+  "whatsNewTopicChat": "Chat",
+  "whatsNewTopicConversations": "Conversations",
+  "whatsNewTopicChanges": "Changes and GitHub",
+  "whatsNewTopicThreadsAgents": "Threads and agents",
+  "whatsNewTopicNotifications": "Notifications",
+  "whatsNewTopicLook": "Appearance",
+  "whatsNewTopicSettings": "Settings",
+  "whatsNewFixesHeader": "Fixes",
+  "whatsNewCommunityHeader": "Thanks to the community",
+  "whatsNewDone": "Got it",
+  "whatsNewFullLog": "See the full changelog",
+  "whatsNewCreditPr": "PR #{number}",
+  "whatsNewCreditIssue": "issue #{number}",
+  "whatsNew150ChatFolderBranch": "Before the first message you can pick the chat’s project, folder or git branch; later, from its settings.",
+  "whatsNew150ChatFolderBranchTitle": "A chat’s folder and branch",
+  "whatsNew150ChatBetweenMessages": "Choose whether tool calls and memory updates show between messages, for new chats or for a single chat.",
+  "whatsNew150ChatBetweenMessagesTitle": "What shows between messages",
+  "whatsNew150ConversationsUnread": "«Unread» gathers conversations with new replies, and you can archive several at once.",
+  "whatsNew150ConversationsUnreadTitle": "Unread and bulk archiving",
+  "whatsNew150ChangesLastTurn": "Shows what changed since the last turn began, as in Hermes Desktop.",
+  "whatsNew150ChangesLastTurnTitle": "«Last turn» in Git",
+  "whatsNew150ThreadsRooms": "Create rooms from your phone where two to six bots discuss a topic, with a lead and a purpose; continue or discard a paused discussion.",
+  "whatsNew150ThreadsRoomsTitle": "Bot rooms",
+  "whatsNew150ThreadsAgents": "In preview: hand work to Claude, Codex, OpenCode or other agents on your server and follow it from Console, with the console-agents plugin.",
+  "whatsNew150ThreadsAgentsTitle": "Your server’s agents",
+  "whatsNew150ThreadsProjects": "See the projects of all your bots together and choose which bot runs each new thread.",
+  "whatsNew150ThreadsProjectsTitle": "All your projects",
+  "whatsNew150NotificationsWholeMessage": "With «Hide notification details» off, they carry the whole reply when you expand them, without code, keys or passwords.",
+  "whatsNew150NotificationsWholeMessageTitle": "Whole-message notifications",
+  "whatsNew150LookNavigationBar": "Follows the app’s theme on every screen.",
+  "whatsNew150LookNavigationBarTitle": "System navigation bar",
+  "whatsNew150SettingsGatewaySsh": "In the manual connection: chat and the Dashboard’s data travel inside one SSH connection, with no tunnel.",
+  "whatsNew150SettingsGatewaySshTitle": "Gateway SSH",
+  "whatsNew150FixSignInAgain": "If the Dashboard refuses the stored session, the app signs in again at once.",
+  "whatsNew150FixLongCut": "A long cut no longer leaves gaps in the chat or stops you from sending or stopping.",
+  "whatsNew150FixReadingStays": "The text you are reading no longer moves when the turn ends.",
+  "whatsNew150FixLockScreenPrivacy": "The lock screen no longer shows the chat’s name in approvals and questions.",
+  "whatsNewCreditLinksOutside": "«Open links outside»: chat links open in the phone’s browser.",
+  "whatsNewCreditSwipeArchive": "«Swipe to archive» in the conversation list.",
+  "whatsNewCreditArchivedDraft": "An archived conversation no longer comes back to the list as a draft.",
+  "whatsNewCreditFalseUnconfirmed": "No more false «message not confirmed» after sending.",
+  "whatsNewCreditHideStop": "A setting to remove the Stop button from a running turn’s notification.",
+  "whatsNewCreditNotificationPreview": "Asked to see the whole message in notifications.",
+  "whatsNewCreditNavigationBar": "Reported that the navigation bar did not follow the theme.",
+  "whatsNewCreditCronRoom": "Reported that scheduled posts in a room showed up as your own messages."
 }

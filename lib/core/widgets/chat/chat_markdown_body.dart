@@ -16,9 +16,12 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../browser/open_web_link.dart';
+import '../../config/feature_flags.dart';
 import '../../design/tokens.dart';
+import '../../models/tool_output.dart' show WebSearchResult;
 import '../../screens/image_viewer_screen.dart';
 import '../../services/chat_stream_trace.dart';
+import '../../services/link_opening_prefs.dart';
 import '../../services/media_dimensions.dart' show imageDimensionsFromHeader;
 import '../../theme/app_theme.dart';
 import '../../theme/theme_contrast.dart';
@@ -36,9 +39,11 @@ import '../hermes_file_tree.dart';
 import '../hermes_notice.dart';
 import '../markdown_table.dart';
 import '../../utils/chat_inline_refs.dart';
+import 'a2ui/a2ui_fence_view.dart';
 import 'chat_file_opener.dart';
 import 'chat_inline_chips.dart';
 import 'chat_link_card.dart';
+import 'chat_news_card.dart';
 import 'chat_message_selection_area.dart';
 import 'chat_sources_list.dart';
 import 'mention_chips.dart';
@@ -71,7 +76,16 @@ class ChatMarkdownBody extends StatelessWidget {
     this.onLinkTap,
     this.embeds = false,
     this.styleSheet,
+    this.searchResults = const [],
+    this.newsPreviewResolver,
   });
+
+  /// Web search hits from the same assistant turn, used by [ChatNewsCard]
+  /// when the reply omits inline source URLs.
+  final List<WebSearchResult> searchResults;
+
+  /// Optional resolver for [ChatNewsCard] preview images.
+  final ChatNewsPreviewResolver? newsPreviewResolver;
 
   /// Alternative style sheet for every block (e.g. the compact one of
   /// [CompactMarkdown]); defaults to [assistantMarkdownStyleSheet].
@@ -112,6 +126,8 @@ class ChatMarkdownBody extends StatelessWidget {
               styleSheet: styleSheet,
               embeds: embeds && !isStreaming,
               sourcesFrom: data,
+              searchResults: searchResults,
+              newsPreviewResolver: newsPreviewResolver,
             ),
             callout: (b) =>
                 CalloutCard(kind: b.kind, title: b.title, body: b.body),
@@ -150,9 +166,17 @@ class ChatMarkdownBlock extends StatelessWidget {
     this.embeds = false,
     this.liveCode,
     this.sourcesFrom,
+    this.searchResults = const [],
+    this.newsPreviewResolver,
   });
 
   final String data;
+
+  /// Web search hits from the same assistant turn.
+  final List<WebSearchResult> searchResults;
+
+  /// Optional resolver for [ChatNewsCard] preview images.
+  final ChatNewsPreviewResolver? newsPreviewResolver;
 
   /// The whole reply [data] is a block of: where the sources a citation
   /// number points at are listed, since they may sit in another block.
@@ -185,14 +209,17 @@ class ChatMarkdownBlock extends StatelessWidget {
 
   Widget _build(BuildContext context) {
     if (!embeds) return _markdown(context);
+    // PERF-07: the body does not depend on consent; built once as `child`,
+    // a consent change only re-evaluates the cards below it.
     return ListenableBuilder(
       listenable: EmbedConsentStore.shared,
-      builder: (context, _) {
+      child: _markdown(context),
+      builder: (context, body) {
+        body!;
         final store = EmbedConsentStore.shared;
         final cards = detectStandaloneEmbeds(data)
             .where((e) => store.modeFor(e.provider) != EmbedMode.off)
             .toList(growable: false);
-        final body = _markdown(context);
         if (cards.isEmpty) return body;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -212,11 +239,53 @@ class ChatMarkdownBlock extends StatelessWidget {
     );
   }
 
+  /// A finished reply shows each news item as its card (L15); the rest
+  /// goes on to the link cards and the Markdown body, as before.
+  Widget _markdown(BuildContext context) {
+    final news = embeds
+        ? splitNewsItems(
+            data,
+            reply: sourcesFrom ?? data,
+            searchResults: searchResults,
+          )
+        : null;
+    if (news == null) return _linked(context, data);
+    void tap(String href) => onLinkTap != null
+        ? onLinkTap!(href)
+        : unawaited(openChatMarkdownLink(context, href));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final (index, part) in news.indexed)
+          switch (part) {
+            ChatNewsTextPart(:final markdown) => _linked(
+              context,
+              markdown,
+              newsPart: index,
+            ),
+            final ChatNewsItemPart item => ChatNewsCard(
+              item: item,
+              summary: item.summary.isEmpty
+                  ? null
+                  : _body(context, item.summary, part: (index, 0)),
+              onOpen: tap,
+              previewResolver: newsPreviewResolver,
+            ),
+          },
+      ],
+    );
+  }
+
   /// A finished reply shows a paragraph that is only a link as the L2 link
   /// card; everything else renders as one Markdown body, as before.
-  Widget _markdown(BuildContext context) {
-    final parts = embeds ? splitStandaloneLinks(data) : null;
-    if (parts == null) return _body(context, data);
+  /// [newsPart] is the news part [source] is (0 when the block has no news
+  /// cards), so the bodies' keys stay apart and equal across rebuilds.
+  Widget _linked(BuildContext context, String source, {int newsPart = 0}) {
+    final parts = embeds ? splitStandaloneLinks(source) : null;
+    if (parts == null) {
+      return _body(context, source, part: newsPart == 0 ? 0 : (newsPart, 0));
+    }
     void tap(String href) => onLinkTap != null
         ? onLinkTap!(href)
         : unawaited(openChatMarkdownLink(context, href));
@@ -229,7 +298,7 @@ class ChatMarkdownBlock extends StatelessWidget {
             ChatLinkTextPart(:final markdown) => _body(
               context,
               markdown,
-              part: index,
+              part: newsPart == 0 ? index : (newsPart, index),
             ),
             ChatLinkCardPart(:final title, :final url) => Padding(
               padding: const EdgeInsets.symmetric(vertical: 6),
@@ -244,9 +313,9 @@ class ChatMarkdownBlock extends StatelessWidget {
     );
   }
 
-  /// [part] tells apart the bodies of one reply split around link cards:
-  /// each needs its own key under the same Column (REVIEW-R5-B #2).
-  Widget _body(BuildContext context, String source, {int part = 0}) {
+  /// [part] tells apart the bodies of one reply split around link and news
+  /// cards: each needs its own key under the same Column (REVIEW-R5-B #2).
+  Widget _body(BuildContext context, String source, {Object part = 0}) {
     final colors = Theme.of(context).hermes;
     // Mention chips under a [MentionChipScope]. flutter_markdown re-parses
     // only when the data changes, so a new roster (a new resolver) gets a
@@ -348,9 +417,11 @@ bool isAllowedMarkdownLinkScheme(String? href) {
 
 /// Abre un enlace tocado dentro del markdown del chat (usuario o agente),
 /// validando el esquema con [isAllowedMarkdownLinkScheme] antes de lanzarlo.
-/// Un enlace `http`/`https` se abre dentro de la app, en el navegador
-/// integrado ([openWebLinkInApp], decisión de the owner para 1.4.0; Desktop lo
-/// abre fuera); `mailto:` sigue yendo a la app de correo.
+/// Un enlace `http`/`https` se abre donde diga el ajuste (Ajustes → Chat →
+/// «Abrir los enlaces fuera»): por defecto aquí dentro, en el navegador de la
+/// app, como desde la 1.4.0; con el ajuste encendido, fuera, en el navegador
+/// del teléfono, que es el único con las sesiones de la persona. `mailto:`
+/// sigue yendo a la app de correo.
 Future<void> openChatMarkdownLink(BuildContext context, String? href) async {
   // A link to a file of the agent's machine opens as the file chip does:
   // in the viewer when the conversation can read it, else its path is copied.
@@ -381,7 +452,10 @@ Future<void> openChatMarkdownLink(BuildContext context, String? href) async {
     return;
   }
   final uri = Uri.parse(href!);
-  if (openWebLinkInApp(context, uri)) return;
+  // In the app's own browser unless Settings sends them out (Settings → Chat →
+  // «Abrir los enlaces fuera»): a WebView has none of the person's logins, and
+  // the system browser has none of the chat around it.
+  if (!LinkOpeningPrefs.openOutside && openWebLinkInApp(context, uri)) return;
   try {
     await launchUrl(uri, mode: LaunchMode.externalApplication);
   } catch (e) {
@@ -1023,6 +1097,14 @@ class ChatCodeBlockBuilder extends MarkdownElementBuilder {
       return _PlainTextBlock(text: code);
     }
     final block = _CodeBlockWrapper(code: code, lang: lang);
+    // A2UI prototype (off by default): a finished ```a2ui fence of
+    // Console's own catalog is drawn as its card; anything else stays the
+    // code block, which is also the fallback.
+    if (embeds &&
+        normalizedLanguage == kA2uiFenceLanguage &&
+        FeatureFlags.instance.a2uiCards) {
+      return A2uiFenceView(source: code, fallback: block);
+    }
     if (embeds && normalizedLanguage == 'svg') {
       return EmbedCard(svgSource: code, fallback: block);
     }

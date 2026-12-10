@@ -1080,7 +1080,7 @@ class _Painter {
     final description = s.rows.isEmpty
         ? (s.mood == LwMood.setup
               ? w.s.lwpChatsEmptyTitle
-              : w.s.lwpA11yChats(0, ''))
+              : w.s.lwpA11yChatsNone)
         : w.s.lwpA11yChats(s.rows.length, first!.title);
     if (s.rows.isEmpty) {
       final open = s.mood == LwMood.setup
@@ -1166,7 +1166,7 @@ class _Painter {
               ? w.s.lwpChatsWaiting(s.waiting)
               : s.running > 0
               ? w.s.lwpChatsRunning(s.running)
-              : w.s.lwpChatsWaiting(0),
+              : w.s.lwpChatsCaughtUp,
         ];
 
   /// The note of old data: "última conocida · 9:28", else "9:28" alone.

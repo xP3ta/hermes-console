@@ -332,7 +332,13 @@ class CompanionController extends ChangeNotifier {
   Future<void> _resolveScope() async {
     final epoch = ++_resolutionEpoch;
     _serverSyncGeneration++;
+    final previous = _scope;
     if (!await _reloadScopeState(epoch)) return;
+    if (publishProfileIdentity &&
+        previous != null &&
+        !_sameScope(previous, _scope)) {
+      ProfileIdentities.instance.leave(previous.connId, previous.profileId);
+    }
     _attachPetService();
     if (!_initialized) return;
     await _restoreCachedRemote(epoch);
@@ -342,10 +348,7 @@ class CompanionController extends ChangeNotifier {
       // the device selection this controller mirrors.
       final scope = _scope;
       if (scope != null) {
-        ProfileIdentities.instance.requestAfterPaint(
-          scope.connId,
-          scope.profileId,
-        );
+        ProfileIdentities.instance.revisit(scope.connId, scope.profileId);
       }
       notifyListeners();
       return;

@@ -371,7 +371,7 @@ class _ThemesScreenState extends State<ThemesScreen> {
 
   Widget _buildScreen(ThemeProfileStoreSnapshot stored) {
     // With Look & Feel in force no theme of the list is the active one: the
-    // list shows no check until one is chosen («Más temas» from Look & Feel).
+    // list shows no check until one is chosen («Temas» from Aspecto).
     final lookInForce = _root?.lookFeel.settings.derived ?? false;
     final snapshot = lookInForce
         ? ThemeProfileStoreSnapshot(
@@ -394,8 +394,10 @@ class _ThemesScreenState extends State<ThemesScreen> {
     final consoleFamilies = families(desktop: false);
     final desktopFamilies = families(desktop: true);
     final activeCustom = snapshot.customById(snapshot.activeProfileId);
+    // With the derived look in force the active one is «Tu estilo» (the
+    // accent and background chosen in Aspecto), not a theme of the list.
     final activeName = lookInForce
-        ? Strings.of(context).lflTitle
+        ? Strings.of(context).lflOwnStyle
         : activeCustom?.name ??
               AppTheme.presetById(snapshot.activeProfileId).name;
     return Scaffold(

@@ -73,3 +73,14 @@ bool sessionInProjectFolder(String folder, {String? cwd, String? gitRepoRoot}) {
 
   return inside(cwd) || inside(gitRepoRoot);
 }
+
+/// The folder's own name, as T3's lists and headers show a project
+/// («console-150» for `/home/me/wt/console-150/`); null without one. Server
+/// paths may use either separator.
+String? folderLeafName(String? path) {
+  final parts = (path ?? '').split(RegExp(r'[/\\]'));
+  for (final part in parts.reversed) {
+    if (part.trim().isNotEmpty) return part.trim();
+  }
+  return null;
+}

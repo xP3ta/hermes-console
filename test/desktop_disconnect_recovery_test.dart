@@ -5577,7 +5577,8 @@ void main() {
   );
 
   test(
-    'V1 viewer stays unbound after loss and converges from durable state',
+    'V1 viewer rejoins the running turn after loss without painting the '
+    'recovery snapshot, and settles from durable state',
     () async {
       var durableFinalReady = false;
       var transcriptCalls = 0;
@@ -5658,8 +5659,14 @@ void main() {
       gateway.drop();
       await _waitUntil(() => gateway.resumeExistingCalls == 1);
 
-      expect(chat.state, ChatPipelineState.connecting);
-      expect(chat.desktopRuntimeSessionId, isNull);
+      // The resume re-attached the socket (Hermes 0.23.4
+      // session_lifecycle.py:961-978; Desktop use-route-resume.ts:200-205):
+      // the viewer follows the turn on the recovered runtime, legacy or not.
+      await _waitUntil(
+        () => chat.desktopRuntimeSessionId == 'runtime-desktop-2',
+      );
+      expect(chat.isStreaming, isTrue);
+      expect(chat.state, isNot(ChatPipelineState.connecting));
       expect(jsonEncode(chat.messages), visibleBeforeCut);
       expect(
         jsonEncode(chat.messages),
@@ -5669,14 +5676,21 @@ void main() {
       expect(gateway.turnRecoveryCommits, 0);
 
       durableFinalReady = true;
-      gateway.activeListOverride = const DesktopActiveSessionList();
-      await chat.refreshPassiveRemoteActivity();
-      expect(chat.isStreaming, isTrue);
-      await chat.refreshPassiveRemoteActivity();
+      gateway.emit(
+        'message.complete',
+        sessionId: 'runtime-desktop-2',
+        payload: const {'text': 'respuesta durable final'},
+      );
+      await _waitUntil(() => !chat.isStreaming);
+      await _waitUntil(() => transcriptCalls == 2);
 
-      expect(chat.state, ChatPipelineState.completed);
-      expect(chat.desktopRuntimeSessionId, isNull);
       expect(chat.assistantContent, 'respuesta durable final');
+      expect(
+        chat.messages.where(
+          (message) => message['content'] == 'respuesta durable final',
+        ),
+        hasLength(1),
+      );
       expect(transcriptCalls, 2);
       expect(gateway.createForFirstSubmitCalls, 0);
       expect(gateway.submitCalls, 0);

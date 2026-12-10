@@ -23,10 +23,13 @@ import '../../design/hermes_design.dart'
 import '../../services/dashboard_address.dart';
 import '../../services/native_password_login.dart';
 import '../../services/server_warmup.dart' show isNousCloudHost;
-import '../../services/ssh_manager.dart' show SshAuthMethod;
+import '../../models/connection.dart';
+import '../../services/ssh_gateway_connector.dart';
+import '../../services/ssh_manager.dart';
 import '../../services/ssh_tunnel_connector.dart';
 import '../../theme/app_theme.dart';
-import '../../utils/ssh_error.dart' show localizedTunnelError;
+import '../../utils/ssh_error.dart'
+    show localizedSshGatewayError, localizedTunnelError;
 import '../../widgets/hermes_ui.dart'
     show HermesField, HermesSectionHeader, HermesSwitchTile;
 import '../../widgets/animated_hermes_logo.dart';
@@ -112,6 +115,7 @@ class ManualConnectPage extends StatefulWidget {
     this.onCancel,
     this.probe,
     this.tunnels,
+    this.onGatewayConnected,
     this.draft,
     this.way = ConnectWay.manual,
     super.key,
@@ -138,6 +142,7 @@ class ManualConnectPage extends StatefulWidget {
 
   /// Opens the SSH tunnel of the SSH tab; the app's own when null.
   final SshTunnelOpener? tunnels;
+  final ValueChanged<SavedConnection>? onGatewayConnected;
 
   @override
   State<ManualConnectPage> createState() => _ManualConnectPageState();
@@ -209,6 +214,12 @@ class _ManualConnectPageState extends State<ManualConnectPage>
   Object? _tunnelError;
 
   SshTunnelOpener? get _tunnels => widget.tunnels ?? SshTunnelConnector.current;
+  SshGatewayConnector? get _gateway =>
+      widget.onGatewayConnected == null ? null : SshGatewayConnector.current;
+  Future<List<SshGatewaySavedLogin>>? _savedLogins;
+  bool get _directGateway =>
+      _route == ConnectRoute.ssh && _draft.sshGateway && _gateway != null;
+  String? get _selectedLogin => _directGateway ? _draft.sshSavedLoginId : null;
 
   bool get _nous => widget.way == ConnectWay.nous;
 
@@ -350,20 +361,25 @@ class _ManualConnectPageState extends State<ManualConnectPage>
   int? get _sshPortNumber => int.tryParse(_sshPort.text.trim());
   int? get _dashPortNumber => int.tryParse(_dashPort.text.trim());
 
-  bool get _sshReady =>
-      _route == ConnectRoute.ssh &&
-      _tunnels != null &&
+  bool get _sshLoginReady =>
       _sshHost.text.trim().isNotEmpty &&
       _sshUser.text.trim().isNotEmpty &&
       SshTunnelRequest.validPort(_sshPortNumber) &&
       _sshSecret.text.trim().isNotEmpty &&
       (_sshAuth != SshAuthMethod.key ||
           (_keyState != SshKeyState.publicKey &&
-              _keyState != SshKeyState.needsPassphrase)) &&
-      _dashHost.text.trim().isNotEmpty &&
-      SshTunnelRequest.validPort(_dashPortNumber) &&
-      _signInReady &&
-      !_busy;
+              _keyState != SshKeyState.needsPassphrase));
+
+  bool get _sshReady =>
+      _route == ConnectRoute.ssh &&
+      !_busy &&
+      (_directGateway
+          ? _selectedLogin != null || _sshLoginReady
+          : _tunnels != null &&
+                _sshLoginReady &&
+                _dashHost.text.trim().isNotEmpty &&
+                SshTunnelRequest.validPort(_dashPortNumber) &&
+                _signInReady);
 
   /// The key as it reads now; recomputed only when the key or its
   /// passphrase change.
@@ -410,6 +426,7 @@ class _ManualConnectPageState extends State<ManualConnectPage>
   }
 
   Future<void> _go() async {
+    if (_directGateway) return _goGateway();
     if (_route == ConnectRoute.ssh) return _goSsh();
     if (!_ready) return;
     final method = _method;
@@ -443,6 +460,61 @@ class _ManualConnectPageState extends State<ManualConnectPage>
         _token.clear();
       }
     });
+  }
+
+  Future<void> _goGateway() async {
+    final gateway = _gateway;
+    if (gateway == null || !_sshReady) return;
+    final saved = _selectedLogin;
+    setState(() {
+      _busy = true;
+      _failure = null;
+      _tunnelError = null;
+      _tunnelOpening = true;
+    });
+    try {
+      if (_tunnelSignature != null) {
+        await _tunnels?.discard(_tunnelId);
+        _tunnelSignature = null;
+      }
+      if (!mounted) return;
+      final connection = await gateway.add(
+        name: _name.text.trim(),
+        remember: _sshRemember,
+        savedLoginId: saved,
+        config: saved != null
+            ? null
+            : SshConfig(
+                host: _sshHost.text.trim(),
+                port: _sshPortNumber!,
+                username: _sshUser.text.trim(),
+                method: _sshAuth,
+              ),
+        credentials: saved != null
+            ? null
+            : _sshAuth == SshAuthMethod.key
+            ? SshCredentials(
+                privateKeyPem: _sshSecret.text.trim(),
+                passphrase: _sshPassphrase.text,
+              )
+            : SshCredentials(password: _sshSecret.text),
+        onHostKey: (prompt) async =>
+            mounted && await showSshHostKeyDialog(context, prompt),
+        stillCurrent: () => mounted,
+      );
+      if (!mounted) return;
+      widget.onGatewayConnected!(connection);
+      _sshSecret.clear();
+      _sshPassphrase.clear();
+      Navigator.of(context).pop(true);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _tunnelOpening = false;
+        _tunnelError = error;
+      });
+    }
   }
 
   /// SSH: the server key and the login (the tunnel), then the Dashboard
@@ -814,159 +886,71 @@ class _ManualConnectPageState extends State<ManualConnectPage>
     ];
   }
 
-  List<Widget> _ssh(Strings s, HermesThemeColors c) {
-    final key = _sshAuth == SshAuthMethod.key;
-    void changed(String _) => setState(() => _tunnelError = null);
-    return [
-      HermesSectionHeader(s.cnxServer),
-      _fields([
-        _row(
-          0,
-          HermesField(
-            fieldKey: const ValueKey('cnx-ssh-host'),
-            controller: _sshHost,
-            label: s.cnxSshHost,
-            keyboardType: TextInputType.url,
-            autocorrect: false,
-            enableSuggestions: false,
-            textInputAction: TextInputAction.next,
-            onChanged: changed,
-          ),
-        ),
-        _row(
-          1,
-          HermesField(
-            fieldKey: const ValueKey('cnx-ssh-user'),
-            controller: _sshUser,
-            label: s.cnxSshUser,
-            autocorrect: false,
-            enableSuggestions: false,
-            textInputAction: TextInputAction.next,
-            onChanged: changed,
-          ),
-        ),
-        _row(
-          2,
-          HermesField(
-            fieldKey: const ValueKey('cnx-ssh-port'),
-            controller: _sshPort,
-            label: s.cnxSshPort,
-            keyboardType: TextInputType.number,
-            textInputAction: TextInputAction.next,
-            onChanged: changed,
-          ),
-        ),
-        _row(
-          3,
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                s.cnxSshAuth,
-                style: HermesType.text.copyWith(
-                  fontWeight: FontWeight.w600,
-                  color: c.textPrimary,
-                ),
+  Widget _savedLoginPicker(Strings s) => FutureBuilder(
+    future: _savedLogins ??= _gateway!.savedLogins(),
+    builder: (context, snapshot) {
+      final logins = snapshot.data;
+      if (logins == null || logins.isEmpty) return const SizedBox.shrink();
+      return Padding(
+        padding: const EdgeInsets.only(bottom: HermesSpace.x2),
+        child: HermesSelectField<String>(
+          decoration: InputDecoration(labelText: s.sshGatewaySavedLogin),
+          value: _selectedLogin ?? '',
+          options: [
+            HermesOption(value: '', label: s.sshGatewayNewLogin),
+            for (final login in logins)
+              HermesOption(
+                value: login.id,
+                label: '${login.label} · ${login.target}',
               ),
-              const SizedBox(height: HermesSpace.x2),
-              OnbSegmented<SshAuthMethod>(
-                value: _sshAuth,
-                onChanged: (v) => setState(() {
-                  if (v == _sshAuth) return;
-                  // A password and a key never share the field.
-                  _sshAuth = v;
-                  _sshSecret.clear();
-                  _sshPassphrase.clear();
-                  _keyState = SshKeyState.empty;
+          ],
+          onChanged: _busy
+              ? null
+              : (value) => setState(() {
+                  _draft.sshSavedLoginId = value.isEmpty ? null : value;
                   _tunnelError = null;
                 }),
-                options: [
-                  (
-                    SshAuthMethod.password,
-                    s.cnxSshAuthPassword,
-                    const ValueKey('cnx-ssh-auth-password'),
-                  ),
-                  (
-                    SshAuthMethod.key,
-                    s.cnxSshAuthKey,
-                    const ValueKey('cnx-ssh-auth-key'),
-                  ),
-                ],
-              ),
-            ],
-          ),
         ),
-        _row(
-          4,
-          key
-              ? Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    HermesField(
-                      fieldKey: const ValueKey('cnx-ssh-key'),
-                      controller: _sshSecret,
-                      label: s.sshcPrivateKeyPem,
-                      minLines: 3,
-                      maxLines: 6,
-                      autocorrect: false,
-                      enableSuggestions: false,
-                      onChanged: (_) => _keyTyped(),
-                    ),
-                    if (_keyState == SshKeyState.publicKey)
-                      _note(
-                        s.sshTPublicKey,
-                        c.error,
-                        key: const ValueKey('cnx-ssh-key-public'),
-                      ),
-                    const SizedBox(height: HermesSpace.x2),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: OnbSmallPill(
-                        key: const ValueKey('cnx-ssh-import'),
-                        label: s.sshcImportFile,
-                        onTap: () => unawaited(_importKey()),
-                      ),
-                    ),
-                  ],
-                )
-              : HermesField(
-                  fieldKey: const ValueKey('cnx-ssh-password'),
-                  controller: _sshSecret,
-                  obscure: !_reveal,
-                  label: s.cnxSshPassword,
-                  autocorrect: false,
-                  enableSuggestions: false,
-                  enableIMEPersonalizedLearning: false,
-                  onChanged: changed,
-                  suffix: _revealButton(s),
-                ),
+      );
+    },
+  );
+
+  List<Widget> _ssh(Strings s, HermesThemeColors c) {
+    return [
+      if (_gateway != null) ...[
+        OnbSegmented<bool>(
+          value: _directGateway,
+          onChanged: (value) {
+            if (_busy) return;
+            setState(() {
+              _draft.sshGateway = value;
+              _failure = null;
+              _tunnelError = null;
+            });
+          },
+          options: [
+            (
+              false,
+              s.sshGatewayDashboardTunnel,
+              const ValueKey('cnx-ssh-dashboard'),
+            ),
+            (true, s.sshGatewayMode, const ValueKey('cnx-ssh-gateway')),
+          ],
         ),
-        if (key &&
-            (_keyState == SshKeyState.needsPassphrase ||
-                _sshPassphrase.text.isNotEmpty))
+        const SizedBox(height: HermesSpace.x3),
+      ],
+      HermesSectionHeader(s.cnxServer),
+      if (_directGateway) _savedLoginPicker(s),
+      _fields([
+        if (_selectedLogin == null) ..._sshLoginFields(s, c),
+        if (_directGateway)
           _row(
-            5,
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                HermesField(
-                  fieldKey: const ValueKey('cnx-ssh-passphrase'),
-                  controller: _sshPassphrase,
-                  obscure: !_reveal,
-                  label: s.sshTPassphraseLabel,
-                  autocorrect: false,
-                  enableSuggestions: false,
-                  enableIMEPersonalizedLearning: false,
-                  onChanged: (_) => _keyTyped(),
-                  suffix: _revealButton(s),
-                ),
-                if (_sshPassphrase.text.isEmpty)
-                  _note(
-                    s.sshTPassphraseNeeded,
-                    c.textSecondary,
-                    key: const ValueKey('cnx-ssh-passphrase-note'),
-                  ),
-              ],
+            6,
+            HermesField(
+              fieldKey: const ValueKey('cnx-ssh-gateway-name'),
+              controller: _name,
+              label: s.cnxNameLabel,
+              hint: s.cnxNameHint,
             ),
           ),
         Material(
@@ -979,33 +963,199 @@ class _ManualConnectPageState extends State<ManualConnectPage>
             onChanged: _busy ? null : (v) => setState(() => _sshRemember = v),
           ),
         ),
-        _row(
-          6,
-          HermesField(
-            fieldKey: const ValueKey('cnx-dash-host'),
-            controller: _dashHost,
-            label: s.cnxDashHost,
-            autocorrect: false,
-            enableSuggestions: false,
-            textInputAction: TextInputAction.next,
-            onChanged: changed,
-          ),
-        ),
-        _row(
-          7,
-          HermesField(
-            fieldKey: const ValueKey('cnx-dash-port'),
-            controller: _dashPort,
-            label: s.cnxDashPort,
-            keyboardType: TextInputType.number,
-            onChanged: changed,
-          ),
-        ),
+        if (!_directGateway) ..._sshDashboardTargetFields(s),
       ]),
-      _note(s.cnxSshNote, c.textSecondary),
-      ..._signIn(s, c),
+      if (_directGateway) ...[
+        _note(s.sshGatewayForeground, c.textSecondary),
+        _note(s.sshGatewayLimits, c.textSecondary),
+      ] else ...[
+        _note(s.cnxSshNote, c.textSecondary),
+        ..._signIn(s, c),
+      ],
     ];
   }
+
+  void _sshTargetChanged(String _) => setState(() => _tunnelError = null);
+
+  List<Widget> _sshLoginFields(Strings s, HermesThemeColors c) {
+    final key = _sshAuth == SshAuthMethod.key;
+    return [
+      _row(
+        0,
+        HermesField(
+          fieldKey: const ValueKey('cnx-ssh-host'),
+          controller: _sshHost,
+          label: s.cnxSshHost,
+          keyboardType: TextInputType.url,
+          autocorrect: false,
+          enableSuggestions: false,
+          textInputAction: TextInputAction.next,
+          onChanged: _sshTargetChanged,
+        ),
+      ),
+      _row(
+        1,
+        HermesField(
+          fieldKey: const ValueKey('cnx-ssh-user'),
+          controller: _sshUser,
+          label: s.cnxSshUser,
+          autocorrect: false,
+          enableSuggestions: false,
+          textInputAction: TextInputAction.next,
+          onChanged: _sshTargetChanged,
+        ),
+      ),
+      _row(
+        2,
+        HermesField(
+          fieldKey: const ValueKey('cnx-ssh-port'),
+          controller: _sshPort,
+          label: s.cnxSshPort,
+          keyboardType: TextInputType.number,
+          textInputAction: TextInputAction.next,
+          onChanged: _sshTargetChanged,
+        ),
+      ),
+      _row(
+        3,
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              s.cnxSshAuth,
+              style: HermesType.text.copyWith(
+                fontWeight: FontWeight.w600,
+                color: c.textPrimary,
+              ),
+            ),
+            const SizedBox(height: HermesSpace.x2),
+            OnbSegmented<SshAuthMethod>(
+              value: _sshAuth,
+              onChanged: (v) => setState(() {
+                if (v == _sshAuth) return;
+                // A password and a key never share the field.
+                _sshAuth = v;
+                _sshSecret.clear();
+                _sshPassphrase.clear();
+                _keyState = SshKeyState.empty;
+                _tunnelError = null;
+              }),
+              options: [
+                (
+                  SshAuthMethod.password,
+                  s.cnxSshAuthPassword,
+                  const ValueKey('cnx-ssh-auth-password'),
+                ),
+                (
+                  SshAuthMethod.key,
+                  s.cnxSshAuthKey,
+                  const ValueKey('cnx-ssh-auth-key'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+      _row(
+        4,
+        key
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  HermesField(
+                    fieldKey: const ValueKey('cnx-ssh-key'),
+                    controller: _sshSecret,
+                    label: s.sshcPrivateKeyPem,
+                    minLines: 3,
+                    maxLines: 6,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    onChanged: (_) => _keyTyped(),
+                  ),
+                  if (_keyState == SshKeyState.publicKey)
+                    _note(
+                      s.sshTPublicKey,
+                      c.error,
+                      key: const ValueKey('cnx-ssh-key-public'),
+                    ),
+                  const SizedBox(height: HermesSpace.x2),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: OnbSmallPill(
+                      key: const ValueKey('cnx-ssh-import'),
+                      label: s.sshcImportFile,
+                      onTap: () => unawaited(_importKey()),
+                    ),
+                  ),
+                ],
+              )
+            : HermesField(
+                fieldKey: const ValueKey('cnx-ssh-password'),
+                controller: _sshSecret,
+                obscure: !_reveal,
+                label: s.cnxSshPassword,
+                autocorrect: false,
+                enableSuggestions: false,
+                enableIMEPersonalizedLearning: false,
+                onChanged: _sshTargetChanged,
+                suffix: _revealButton(s),
+              ),
+      ),
+      if (key &&
+          (_keyState == SshKeyState.needsPassphrase ||
+              _sshPassphrase.text.isNotEmpty))
+        _row(
+          5,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              HermesField(
+                fieldKey: const ValueKey('cnx-ssh-passphrase'),
+                controller: _sshPassphrase,
+                obscure: !_reveal,
+                label: s.sshTPassphraseLabel,
+                autocorrect: false,
+                enableSuggestions: false,
+                enableIMEPersonalizedLearning: false,
+                onChanged: (_) => _keyTyped(),
+                suffix: _revealButton(s),
+              ),
+              if (_sshPassphrase.text.isEmpty)
+                _note(
+                  s.sshTPassphraseNeeded,
+                  c.textSecondary,
+                  key: const ValueKey('cnx-ssh-passphrase-note'),
+                ),
+            ],
+          ),
+        ),
+    ];
+  }
+
+  List<Widget> _sshDashboardTargetFields(Strings s) => [
+    _row(
+      6,
+      HermesField(
+        fieldKey: const ValueKey('cnx-dash-host'),
+        controller: _dashHost,
+        label: s.cnxDashHost,
+        autocorrect: false,
+        enableSuggestions: false,
+        textInputAction: TextInputAction.next,
+        onChanged: _sshTargetChanged,
+      ),
+    ),
+    _row(
+      7,
+      HermesField(
+        fieldKey: const ValueKey('cnx-dash-port'),
+        controller: _dashPort,
+        label: s.cnxDashPort,
+        keyboardType: TextInputType.number,
+        onChanged: _sshTargetChanged,
+      ),
+    ),
+  ];
 
   @override
   Widget build(BuildContext context) {
@@ -1024,11 +1174,16 @@ class _ManualConnectPageState extends State<ManualConnectPage>
           };
     final tunnelError = _tunnelError;
     final error = tunnelError != null
-        ? localizedTunnelError(s, tunnelError)
+        ? (_directGateway
+              ? localizedSshGatewayError(s, tunnelError)
+              : localizedTunnelError(s, tunnelError))
         : _errorText(s);
     final direct = _route == ConnectRoute.direct;
     final waitingForBrowser =
-        _busy && !_tunnelOpening && _method == ConnectMethod.browser;
+        _busy &&
+        !_directGateway &&
+        !_tunnelOpening &&
+        _method == ConnectMethod.browser;
     return Scaffold(
       backgroundColor: c.background,
       resizeToAvoidBottomInset: true,
@@ -1130,7 +1285,12 @@ class _ManualConnectPageState extends State<ManualConnectPage>
                                 value: _route,
                                 onChanged: _busy
                                     ? (_) {}
-                                    : (v) => setState(() => _route = v),
+                                    : (v) => setState(() {
+                                        _route = v;
+                                        if (_draft.sshGateway) {
+                                          _tunnelError = null;
+                                        }
+                                      }),
                                 options: [
                                   (
                                     ConnectRoute.direct,

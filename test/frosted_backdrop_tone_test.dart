@@ -1,9 +1,11 @@
 // Foot glass: FrostedBackdrop hands the smoked tone to its band, so the
-// dock (dock_style.dart) can wear the same glass as the chat's foot: one
-// blur, never the shader, the user's transparency as a floor, and the
-// fallback of before where the policy says no blur. The dock's wiring and
-// which inks it guards are Terminal's; this pins the shared API it uses,
-// with inks that read on the tone (the bar's), so the band gets it.
+// dock (dock_style.dart) can wear the same glass as the chat's foot: never
+// the shader, the user's transparency as a floor. solido-1459 (the owner: solid
+// surfaces like the official app, the same on every phone): the band never
+// blurs, so a toned band paints the fallback of before, the tint laid on the
+// page, even on a known high-end device. The dock's wiring and which inks it
+// guards are Terminal's; this pins the shared API it uses, with inks that
+// read on the tone (the bar's).
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show BackdropFilterLayer;
 import 'package:flutter_test/flutter_test.dart';
@@ -93,16 +95,23 @@ void main() {
   final tint = const Color(0xFF363636).withValues(alpha: 0.592);
   final tone = HermesSmokedGlass.of(chrome).withVeilFloor(tint.a);
 
-  testWidgets('the tone reaches the band: its veil, one blur, its tone', (
+  testWidgets('the tone reaches the band, which still paints solid '
+      '(solido-1459): the tint laid on the page, no blur, no veil', (
     tester,
   ) async {
     await tester.pumpWidget(_app(tone: tone, tint: tint));
     await tester.pumpAndSettle();
-    expect(_fillOf(tester), tone.veilOf(chrome));
     expect(tone.veil, tint.a);
-    expect(_filters(tester), 1);
-    final glass = HermesGlassStrip.of(tester.element(find.byKey(_fill)));
-    expect(glass?.tone, tone);
+    expect(_filters(tester), 0);
+    expect(find.byType(BackdropFilter), findsNothing);
+    expect(_fillOf(tester), Color.alphaBlend(tint, colors.background));
+    expect(_fillOf(tester).a, 1);
+    expect(_fillOf(tester), isNot(tone.veilOf(chrome)));
+    final context = tester.element(find.byKey(_fill));
+    // The band knows it is toned; it hands no glass down.
+    expect(HermesGlassStrip.tonedAround(context), isTrue);
+    expect(HermesGlassStrip.of(context), isNull);
+    expect(HermesGlassStrip.toneOf(context), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

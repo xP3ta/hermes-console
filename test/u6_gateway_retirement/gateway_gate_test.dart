@@ -29,6 +29,25 @@ final _retiredSymbols = RegExp(
   r'run_event_normalizer|\bModelInfo\b',
 );
 
+/// Console Agents is a separate service with its own `GET /v1/health`: not a
+/// Gateway route. Only that path and only in its folder is let through, in
+/// comments and in these lines, pinned one by one: a new call there is a new
+/// decision, and a stale entry fails too.
+const _consoleAgentsDir = 'lib/core/console_agents/';
+const _consoleAgentsHealth = '/v1/health';
+const _consoleAgentsHealthLines = {
+  'lib/core/console_agents/console_agents_endpoint.dart': {
+    r"if (bridge) throw StateError('the bridge has no /v1/health');",
+    r"return _at('/v1/health');",
+  },
+  // The setup steps' health check through the bridge's own socket
+  // (`curl --unix-socket`, DESPLIEGUE.md step 8): shown to be typed on the
+  // server, never requested by the app.
+  'lib/core/console_agents/console_agents_bridge_contract.dart': {
+    r"'http://console-agents/v1/health';",
+  },
+};
+
 /// Session, message and profile URLs built on the Gateway origin: the
 /// `/p/<profile>/` prefix and anything joined to a `baseUrl`/`gatewayUrl`.
 /// 1.3.0 retired the Gateway, but [_gatewayCall] only knew the `v1/` and
@@ -52,6 +71,11 @@ const _noDashboardLines = 10;
 /// Lines whose `baseUrl` is not the Gateway, pinned one by one: a new line in
 /// these files is a new decision, and a stale entry fails too.
 const _otherOriginLines = {
+  // Gateway SSH mode: a cache identity (`ssh://host:port/<id>`), never
+  // requested. DashboardClient sends to its private `_baseUrl`.
+  'lib/core/services/connection_manager.dart': {
+    r": _sshIdentity = '${connection.baseUrl}/${Uri.encodeComponent(connection.id)}',",
+  },
   // The Dashboard origin (`host:9119`).
   'lib/core/services/cron_runs_client.dart': {
     r"final res = await _http.get(Uri.parse('$baseUrl/')).timeout(_kTimeout);",
@@ -87,13 +111,27 @@ void main() {
   test('lib has no Gateway REST call but the two marked liveness lines', () {
     final hits = <String>[];
     final marked = <String>[];
+    final agentsHealth = <String, Set<String>>{};
     for (final source in _libSources()) {
       if (_liteRtFiles.contains(source.key)) continue;
+      final agents = source.key.startsWith(_consoleAgentsDir);
+      final pinned = _consoleAgentsHealthLines[source.key] ?? const <String>{};
       for (var i = 0; i < source.value.length; i++) {
         final line = source.value[i];
         final where = '${source.key}:${i + 1}: ${line.trim()}';
-        if (_gatewayCall.hasMatch(line)) hits.add(where);
         if (line.contains(_marker)) marked.add(where);
+        if (!_gatewayCall.hasMatch(line)) continue;
+        final comment = line.trim().startsWith('//');
+        final listed = pinned.contains(line.trim());
+        if (agents &&
+            (comment || listed) &&
+            !_gatewayCall.hasMatch(line.replaceAll(_consoleAgentsHealth, ''))) {
+          if (listed) {
+            (agentsHealth[source.key] ??= <String>{}).add(line.trim());
+          }
+          continue;
+        }
+        hits.add(where);
       }
     }
     expect(
@@ -106,6 +144,11 @@ void main() {
       marked,
       hits,
       reason: '`$_marker` is only for the 2 whitelisted lines',
+    );
+    expect(
+      agentsHealth,
+      _consoleAgentsHealthLines,
+      reason: 'every Console Agents entry still names a line in lib',
     );
   });
 

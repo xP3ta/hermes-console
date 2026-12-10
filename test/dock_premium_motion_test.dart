@@ -82,7 +82,8 @@ void main() {
       _indicatorCenterX(tester),
       closeTo(_tileCenterX(tester, 'bots'), 0.5),
     );
-    expect(find.byKey(const ValueKey('dock-top-hairline')), findsOneWidget);
+    // L3 (solid): the bar has no top light, only its border.
+    expect(find.byKey(const ValueKey('dock-top-hairline')), findsNothing);
     expect(
       find.ancestor(
         of: find.byKey(const ValueKey('general-mode-floating-dock')),

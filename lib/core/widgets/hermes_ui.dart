@@ -17,6 +17,7 @@ import 'package:flutter/services.dart';
 import '../theme/app_theme.dart';
 import '../theme/box_fill.dart';
 import '../design/ambient_backdrop.dart';
+import '../design/hermes_contrast.dart';
 import '../design/box_edge.dart' show HermesBoxEdges;
 import '../design/liquid_sheen.dart';
 import '../design/tokens.dart';
@@ -249,8 +250,9 @@ class HermesField extends StatelessWidget {
 
 /// The "Apple light" look of groups, panels and cards on a light page: a
 /// translucent white body with a soft, diffuse shadow instead of a hard
-/// border, and generous radii. Dark themes, high contrast and profiles that
-/// outline their resting controls keep what they had.
+/// border, and generous radii. Dark themes and profiles that outline their
+/// resting controls keep what they had; the system's high contrast changes
+/// nothing ([HermesContrast], r150-contraste).
 ///
 /// The body is [HermesChrome.fill] (white at 88 %), which is lighter than the
 /// tint it replaces, so every ink that read on it reads better; the shadow is
@@ -262,12 +264,12 @@ abstract final class HermesSoftLight {
     if (HermesGlassLook.of(context) != null) return true;
     final components = Theme.of(context).hermesComponents.profile;
     return !HermesChrome.ofContext(context).dark &&
-        !MediaQuery.highContrastOf(context) &&
+        !HermesContrast.isHigh(context) &&
         !components.border.outlinesRestingControls;
   }
 
   /// Body of a group or panel: the glass of the theme when it wears one, and
-  /// where it does not (high contrast, a level that is off) the same solid
+  /// where it does not (a level that is off) the same solid
   /// body, derived from the page ([HermesBoxFill]): never a transparency.
   static Color fill(BuildContext context) =>
       HermesGlassLook.of(context)?.groupFill ??
@@ -296,20 +298,22 @@ abstract final class HermesSoftLight {
     return glass != null && glass.dark ? null : shadow(colors);
   }
 
-  /// The soft shadow: the ink of the page at a few percent, wide and low.
+  /// The soft shadow: the ink of the page at a few percent, at contact.
+  /// Solid (L3b): the wide layer (blur 24) was the glass's depth and is
+  /// gone; the box's [contour] cuts the body out of the page instead.
   static List<BoxShadow> shadow(HermesThemeColors colors) => [
-    BoxShadow(
-      color: colors.textPrimary.withValues(alpha: 0.07),
-      blurRadius: 24,
-      spreadRadius: -6,
-      offset: const Offset(0, 8),
-    ),
     BoxShadow(
       color: colors.textPrimary.withValues(alpha: 0.04),
       blurRadius: 3,
       offset: const Offset(0, 1),
     ),
   ];
+
+  /// The contour of a group or panel on a light page without glass: the
+  /// line of a box against the page ([HermesLines.contourOn]), as the glass
+  /// one wears its own (L3).
+  static Border contour(BuildContext context, HermesThemeColors colors) =>
+      Border.all(color: HermesLines.of(colors).contourOn(fill(context)));
 
   /// A radius at least as generous as a card of the floating chrome's row.
   static double radius(double base) => math.max(base, HermesRadius.row);
@@ -391,6 +395,8 @@ class HermesGroup extends StatelessWidget {
                   color: colors.divider,
                   width: components.border.width,
                 )
+              : soft
+              ? HermesSoftLight.contour(context, colors)
               : null,
         ),
         clipBehavior: Clip.antiAlias,
@@ -505,6 +511,8 @@ class HermesPanel extends StatelessWidget {
             ? Border.all(color: glass.line)
             : components.border.outlinesRestingControls
             ? Border.all(color: colors.divider, width: components.border.width)
+            : soft
+            ? HermesSoftLight.contour(context, colors)
             : null,
       ),
       clipBehavior: Clip.antiAlias,
@@ -1230,10 +1238,8 @@ class HermesInfoBanner extends StatelessWidget {
             )
           : Color.alphaBlend(t.withValues(alpha: 0.06), glass.cardFill),
       surfaceTintColor: Colors.transparent,
-      elevation: 3,
-      shadowColor: glass?.shadow ?? Colors.black.withValues(alpha: 0.32),
-      // On glass the contour is the box's own, in two tones
-      // ([HermesBoxEdges]); the Material keeps the elevation's shadow.
+      // On glass the contour is the box's own ([HermesBoxEdges]); without
+      // it, the tone's side. No elevation's shadow (L3b).
       shape: RoundedRectangleBorder(
         borderRadius: radius,
         side: glass == null

@@ -347,20 +347,48 @@ void main() {
       findsOneWidget,
     );
     expect(
-      find.descendant(of: sheet, matching: find.text('Memoria actualizada')),
+      find.descendant(
+        of: sheet,
+        matching: find.text('Hecho por Hermes tras tu último turno'),
+      ),
+      findsOneWidget,
+    );
+    final row0 = find.byKey(const ValueKey(('review-notice-action', 0)));
+    final row1 = find.byKey(const ValueKey(('review-notice-action', 1)));
+    expect(row0, findsOneWidget);
+    expect(row1, findsOneWidget);
+    expect(
+      find.descendant(of: row0, matching: find.text('Memoria actualizada')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: row1,
+        matching: find.text('html-mockup-iteration'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: row1,
+        matching: find.text('references/mobile-prototype-verification.md'),
+      ),
       findsOneWidget,
     );
     expect(
       find.descendant(
         of: sheet,
-        matching: find.text(
-          "Skill 'html-mockup-iteration' parchada "
-          '(references/mobile-prototype-verification.md)',
-        ),
+        matching: find.byKey(const ValueKey('notice-detail-copy')),
       ),
       findsOneWidget,
     );
-    expect(find.byType(SelectableText), findsNWidgets(2));
+    expect(
+      find.descendant(
+        of: sheet,
+        matching: find.byKey(const ValueKey('notice-detail-close')),
+      ),
+      findsOneWidget,
+    );
     expect(tester.takeException(), isNull);
   });
 

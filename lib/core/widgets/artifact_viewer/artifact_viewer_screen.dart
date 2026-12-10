@@ -5,6 +5,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:flutter/gestures.dart' show kTouchSlop;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:highlight/highlight.dart' show highlight, Node;
@@ -16,8 +17,10 @@ import '../../services/artifact_viewer_kind.dart';
 import '../../design/modal.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/code_syntax_palette.dart';
+import '../../browser/webview_render_guard.dart';
 import '../chat/chat_markdown_body.dart';
 import '../hermes_app_bar.dart';
+import '../hermes_premium_ui.dart' show showHermesConfirmDialog;
 import 'artifact_html_policy.dart';
 import 'code_view_prefs.dart';
 import 'pdf_document_view.dart';
@@ -83,7 +86,10 @@ class ArtifactViewerScreen extends StatefulWidget {
     this.onSave,
     this.onEdit,
     this.launchExternalLink,
+    this.confirmExternalLink,
     this.webViewSettingsFor = defaultArtifactWebViewSettings,
+    this.platformHardening = defaultArtifactPlatformHardening,
+    this.rendererWatch,
     this.highlightLanguage,
     this.sourcePath,
     this.initialLine,
@@ -108,10 +114,23 @@ class ArtifactViewerScreen extends StatefulWidget {
   /// Shown as an "Editar" action when the caller can write the file back.
   final VoidCallback? onEdit;
 
-  /// External opener for links tapped inside an HTML document. Defaults to
+  /// External opener for links tapped inside an HTML document (after the
+  /// user confirmed it) or an SVG. Defaults to
   /// `launchUrl(..., mode: LaunchMode.externalApplication)`.
   final Future<bool> Function(Uri uri)? launchExternalLink;
+
+  /// Replaces the «¿Abrir este enlace?» question before a tapped link of an
+  /// HTML page leaves the app (tests); true opens it.
+  final Future<bool> Function(BuildContext context, Uri uri)?
+  confirmExternalLink;
   final ArtifactWebViewSettingsFactory webViewSettingsFor;
+
+  /// Silences an HTML page's dialogs.
+  final ArtifactPlatformHardening platformHardening;
+
+  /// Watches an HTML page's renderer; [WebViewRenderGuard.instance] when
+  /// null.
+  final WebViewRendererWatch? rendererWatch;
 
   /// `highlight` language for text whose name carries no extension (a chat
   /// code block); null derives it from [name]/[mimeType].
@@ -413,7 +432,10 @@ class _ArtifactViewerScreenState extends State<ArtifactViewerScreen> {
         return _HtmlArtifactView(
           html: _decode(bytes),
           launchExternalLink: widget.launchExternalLink,
+          confirmExternalLink: widget.confirmExternalLink,
           settingsFor: widget.webViewSettingsFor,
+          platformHardening: widget.platformHardening,
+          rendererWatch: widget.rendererWatch,
         );
       case ArtifactViewerKind.svg:
         return _HtmlArtifactView(
@@ -604,18 +626,40 @@ class _NoticeBanner extends StatelessWidget {
 
 // ── HTML / SVG ────────────────────────────────────────────────────────────
 
+/// An HTML page or an SVG, full screen.
+///
+/// An HTML page runs an agent's script, so it is guarded as the live preview
+/// in the chat is: it never navigates, its dialogs are answered silently, and
+/// a dead renderer becomes a failure with Retry. A link the user TAPPED (a
+/// touch that did not move, not the end of a drag) asks «¿Abrir este
+/// enlace?» with the whole address, and only Open sends it to the browser:
+/// a script can turn any tap into a navigation that carries what was typed
+/// into the page, so the user must see where it goes. Navigations without a
+/// tap stay blocked. Desktop never opens a link from an agent page
+/// (`preview-artifact.tsx:79-101`, `sandbox="allow-scripts"` without
+/// `allow-popups`); asking first is the owner's choice for Console. An SVG
+/// runs no script and has none of that.
 class _HtmlArtifactView extends StatefulWidget {
   const _HtmlArtifactView({
     required this.html,
     required this.settingsFor,
     this.svg = false,
     this.launchExternalLink,
+    this.confirmExternalLink,
+    this.platformHardening = defaultArtifactPlatformHardening,
+    this.rendererWatch,
   });
 
   final String html;
   final bool svg;
   final Future<bool> Function(Uri uri)? launchExternalLink;
+
+  /// Replaces the «¿Abrir este enlace?» dialog (tests).
+  final Future<bool> Function(BuildContext context, Uri uri)?
+  confirmExternalLink;
   final ArtifactWebViewSettingsFactory settingsFor;
+  final ArtifactPlatformHardening platformHardening;
+  final WebViewRendererWatch? rendererWatch;
 
   @override
   State<_HtmlArtifactView> createState() => _HtmlArtifactViewState();
@@ -623,16 +667,51 @@ class _HtmlArtifactView extends StatefulWidget {
 
 class _HtmlArtifactViewState extends State<_HtmlArtifactView> {
   late final ArtifactHtmlNavigationPolicy _policy =
-      ArtifactHtmlNavigationPolicy(launchExternal: _launch);
-  late final WebViewController _controller = WebViewController(
-    onPermissionRequest: denyArtifactPermissionRequest,
-  );
+      ArtifactHtmlNavigationPolicy(
+        launchExternal: _launch,
+        confirmExternal: widget.svg ? null : _confirm,
+      );
+
+  /// Where the touch now on the page went down: only a touch that ends
+  /// where it started (within the touch slop) is a tap.
+  int? _downPointer;
+  Offset? _downAt;
+
+  /// Null once its renderer died, until Retry.
+  WebViewController? _controller;
+
+  /// Counts the WebViews made: callbacks of an older one are ignored.
+  int _generation = 0;
   Future<void> _pending = Future<void>.value();
+
+  WebViewRendererWatch get _watch =>
+      widget.rendererWatch ?? WebViewRenderGuard.instance;
 
   @override
   void initState() {
     super.initState();
-    _pending = _configureAndLoad();
+    _start();
+  }
+
+  @override
+  void dispose() {
+    _dropController();
+    super.dispose();
+  }
+
+  void _start() {
+    final controller = WebViewController(
+      onPermissionRequest: denyArtifactPermissionRequest,
+    );
+    _controller = controller;
+    _pending = _configureAndLoad(controller, ++_generation);
+  }
+
+  void _dropController() {
+    final controller = _controller;
+    _controller = null;
+    _generation++;
+    if (controller != null && !widget.svg) _watch.forget(controller);
   }
 
   Future<bool> _launch(Uri uri) async {
@@ -648,27 +727,84 @@ class _HtmlArtifactViewState extends State<_HtmlArtifactView> {
     return ok;
   }
 
-  Future<void> _configureAndLoad() async {
+  Future<bool> _confirm(Uri uri) async {
+    if (!mounted) return false;
+    final custom = widget.confirmExternalLink;
+    if (custom != null) return custom(context, uri);
+    final strings = Strings.of(context);
+    final accepted = await showHermesConfirmDialog(
+      context: context,
+      title: strings.vwHtmlLinkConfirmTitle,
+      // The whole address, as it will be opened: nothing is cut.
+      message: uri.toString(),
+      confirmLabel: strings.commonOpen,
+      cancelLabel: strings.commonCancel,
+    );
+    return accepted && mounted;
+  }
+
+  void _pointerDown(PointerDownEvent event) {
+    _downPointer = event.pointer;
+    _downAt = event.position;
+  }
+
+  void _pointerUp(PointerUpEvent event) {
+    final at = _downAt;
+    final tap =
+        event.pointer == _downPointer &&
+        at != null &&
+        (event.position - at).distance < kTouchSlop;
+    _downPointer = null;
+    _downAt = null;
+    if (tap) _policy.registerUserTap();
+  }
+
+  void _pointerCancel(PointerCancelEvent event) {
+    _downPointer = null;
+    _downAt = null;
+  }
+
+  Future<void> _configureAndLoad(
+    WebViewController controller,
+    int generation,
+  ) async {
+    bool current() => mounted && generation == _generation;
     await configureArtifactWebView(
-      _controller,
+      controller,
       policy: _policy,
       settingsFor: widget.settingsFor,
     );
-    await _load();
+    if (!widget.svg) {
+      await widget.platformHardening(controller);
+      if (!current()) return;
+      // After the navigation delegate (the guard wraps its client) and before
+      // the page is loaded.
+      await _watch.watch(controller, () {
+        if (current()) setState(_dropController);
+      });
+      if (!current()) {
+        _watch.forget(controller);
+        return;
+      }
+    }
+    await _load(controller);
   }
 
   /// Inline scripts always run for HTML (never for SVG, which is embedded as
   /// an image). Isolation comes from [configureArtifactWebView] and the guard
   /// document, not from asking the user: see [ArtifactHtmlNavigationPolicy].
-  Future<void> _load() async {
+  Future<void> _load(WebViewController controller) async {
     final scripts = !widget.svg;
-    await _controller.setJavaScriptMode(
+    await controller.setJavaScriptMode(
       scripts ? JavaScriptMode.unrestricted : JavaScriptMode.disabled,
     );
-    await _controller.loadHtmlString(
+    await controller.loadHtmlString(
       widget.svg
           ? buildGuardedSvgHtml(widget.html)
-          : buildGuardedArtifactHtml(widget.html, scriptsEnabled: scripts),
+          : buildGuardedArtifactHtml(
+              neutralizeHtmlMetaRefresh(widget.html),
+              scriptsEnabled: scripts,
+            ),
     );
   }
 
@@ -676,19 +812,40 @@ class _HtmlArtifactViewState extends State<_HtmlArtifactView> {
   void didUpdateWidget(covariant _HtmlArtifactView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.html != widget.html) {
-      _pending = _pending.then((_) => _load());
+      final generation = _generation;
+      _pending = _pending.then((_) async {
+        final controller = _controller;
+        if (controller != null && generation == _generation) {
+          await _load(controller);
+        }
+      });
     }
   }
 
   @override
-  Widget build(BuildContext context) => Listener(
-    behavior: HitTestBehavior.translucent,
-    onPointerUp: (_) => _policy.registerUserTap(),
-    child: WebViewWidget(
-      key: const ValueKey('artifact-viewer-webview'),
-      controller: _controller,
-    ),
-  );
+  Widget build(BuildContext context) {
+    final controller = _controller;
+    if (controller == null) {
+      return WebPageFailureView(
+        failure: const WebPageFailure(
+          WebPageFailureKind.notMade,
+          cause: 'renderer gone',
+        ),
+        onRetry: () => setState(_start),
+      );
+    }
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      // A tap, not the end of a drag, may open a link (HTML: after asking).
+      onPointerDown: _pointerDown,
+      onPointerUp: _pointerUp,
+      onPointerCancel: _pointerCancel,
+      child: WebViewWidget(
+        key: const ValueKey('artifact-viewer-webview'),
+        controller: controller,
+      ),
+    );
+  }
 }
 
 // ── Markdown ──────────────────────────────────────────────────────────────

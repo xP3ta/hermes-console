@@ -1,7 +1,8 @@
 // «Artefactos» across conversations: Desktop's loadArtifactsForSessions
 // (recent sessions of every profile, transcripts in pages of 100 oldest
 // first, one page at a time, failures skipped and counted), bounded for a
-// phone (batches of 10 up to 30, a page cap per conversation, cancel).
+// phone (batches of 10 up to 30, a page cap per conversation, cancel), four
+// conversations at a time (lentitud 14079).
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -45,6 +46,9 @@ class _FakeSource implements GlobalArtifactsSource {
   /// While set, every page waits for it.
   Completer<void>? gate;
 
+  /// A conversation's pages wait for its own gate while it is set.
+  final held = <String, Completer<void>>{};
+
   @override
   Future<List<Session>> recentSessions(int limit) async {
     listCalls++;
@@ -66,6 +70,8 @@ class _FakeSource implements GlobalArtifactsSource {
       await Future<void>.value();
       final wait = gate;
       if (wait != null) await wait.future;
+      final own = held[session.id];
+      if (own != null) await own.future;
       if (failing.contains(session.id)) throw StateError('read failed');
       if (tooLarge.contains(session.id)) {
         throw const SessionTranscriptTooLargeException();
@@ -97,8 +103,8 @@ GlobalArtifactsController _controller(_FakeSource source, {int pages = 20}) =>
 void main() {
   setUp(GlobalArtifactsController.clearMemory);
 
-  test('lists 30 recent conversations and reads the first 10, one page at '
-      'a time, pages of 100 oldest first', () async {
+  test('lists 30 recent conversations and reads the first 10, each one page '
+      'at a time, pages of 100 oldest first', () async {
     final sessions = [for (var i = 0; i < 30; i++) _session('s$i')];
     final source = _FakeSource(sessions, {
       for (var i = 0; i < 30; i++)
@@ -112,11 +118,16 @@ void main() {
 
     expect(source.listCalls, 1);
     expect(source.listLimit, 30);
-    expect(source.maxActive, 1);
+    // Four conversations at a time (lentitud 14079), each page by page.
+    expect(source.maxActive, 4);
     // 151 rows: a full page of 100 at 0, then 51 at 100, then stop.
-    expect(source.pages.take(2), ['s0@0', 's0@100']);
+    for (var i = 0; i < 10; i++) {
+      expect(source.pages.where((p) => p.startsWith('s$i@')).toList(), [
+        's$i@0',
+        's$i@100',
+      ]);
+    }
     expect(source.pages, hasLength(20));
-    expect(source.pages.last, 's9@100');
     final state = controller.state;
     expect(state.phase, GlobalArtifactsPhase.ready);
     expect(state.listed, 30);
@@ -199,7 +210,7 @@ void main() {
     expect(source.pages, isEmpty);
   });
 
-  test('cancel stops after the page in flight; loadMore resumes', () async {
+  test('cancel stops after the pages in flight; loadMore resumes', () async {
     final source = _FakeSource([_session('s0'), _session('s1')], {
       's0': [_media('/out/a.png')],
       's1': [_media('/out/b.png')],
@@ -208,7 +219,7 @@ void main() {
     final controller = _controller(source);
     final running = controller.refresh();
     await pumpEventQueue();
-    expect(source.pages, ['s0@0']);
+    expect(source.pages, ['s0@0', 's1@0']);
     expect(controller.state.phase, GlobalArtifactsPhase.indexing);
 
     controller.cancel();
@@ -217,12 +228,12 @@ void main() {
     expect(controller.state.phase, GlobalArtifactsPhase.ready);
     expect(controller.state.indexed, 0);
     expect(controller.state.artifacts, isEmpty);
-    expect(source.pages, ['s0@0']);
+    expect(source.pages, ['s0@0', 's1@0']);
 
     source.gate = null;
     await controller.loadMore();
     expect(controller.state.indexed, 2);
-    expect(source.pages, ['s0@0', 's0@0', 's1@0']);
+    expect(source.pages, ['s0@0', 's1@0', 's0@0', 's1@0']);
   });
 
   test('a conversation past the page cap is read up to it', () async {
@@ -329,23 +340,29 @@ void main() {
       final controller = GlobalArtifactsController(
         source: source,
         cacheKey: 'test',
-        // About 100 KB a page: the second page of the first conversation
-        // passes the budget.
+        // About 100 KB a page: the second page read passes the budget.
         batchByteBudget: 150 * 1000,
       );
       await controller.refresh();
-      expect(source.pages, ['s0@0', 's0@100']);
+      // Four conversations at a time (lentitud 14079): the ones in hand
+      // stop after their page in flight, the fifth is not started.
+      expect(source.pages, ['s0@0', 's1@0', 's2@0', 's3@0', 's0@100']);
       var state = controller.state;
-      expect(state.indexed, 1);
+      expect(state.indexed, 4);
       expect(state.budgetReached, isTrue);
-      expect(state.truncated, 1);
+      expect(state.truncated, 4);
       expect(state.hasMore, isTrue);
-      expect(state.artifacts.single.item.label, 's0.pdf');
+      expect(state.artifacts.map((a) => a.item.label).toSet(), {
+        's0.pdf',
+        's1.pdf',
+        's2.pdf',
+        's3.pdf',
+      });
 
       await controller.loadMore();
       state = controller.state;
-      expect(source.pages.skip(2), ['s1@0', 's1@100']);
-      expect(state.indexed, 2);
+      expect(source.pages.skip(5), ['s4@0', 's4@100']);
+      expect(state.indexed, 5);
       expect(state.budgetReached, isTrue);
     });
 
@@ -440,6 +457,124 @@ void main() {
         GlobalArtifactsController(source: source, cacheKey: 'c1').hasRead,
         isFalse,
       );
+    });
+  });
+
+  // Lentitud medida en la APK 14079: ~37 `GET /api/sessions/:id/messages`
+  // una tras otra (~7 s). Desktop también lee en serie
+  // (`artifact-utils.ts` `loadArtifactsForSessions`) y no hay índice de
+  // artefactos en el servidor: unas pocas conversaciones a la vez, cada una
+  // página a página, y se pinta cada una al llegar.
+  group('lentitud 14079', () {
+    Map<String, List<Map<String, dynamic>>> transcripts(int n, {int rows = 0}) =>
+        {
+          for (var i = 0; i < n; i++)
+            's$i': [
+              for (var row = 0; row < rows; row++)
+                {'role': 'user', 'content': 'x'},
+              _media('/out/s$i.pdf'),
+            ],
+        };
+
+    test('reads up to four conversations at a time, never more', () async {
+      final source = _FakeSource(
+        [for (var i = 0; i < 10; i++) _session('s$i')],
+        transcripts(10, rows: 150),
+      );
+      final controller = _controller(source);
+      await controller.refresh();
+
+      expect(source.maxActive, 4);
+      // The same pages as before: two per conversation, each in order.
+      expect(source.pages, hasLength(20));
+      for (var i = 0; i < 10; i++) {
+        expect(
+          source.pages.where((p) => p.startsWith('s$i@')).toList(),
+          ['s$i@0', 's$i@100'],
+        );
+      }
+      expect(controller.state.indexed, 10);
+      expect(controller.state.artifacts, hasLength(10));
+      expect(controller.state.phase, GlobalArtifactsPhase.ready);
+    });
+
+    test('a slow conversation does not hold back the ones after it', () async {
+      final source = _FakeSource(
+        [for (var i = 0; i < 5; i++) _session('s$i')],
+        transcripts(5),
+      );
+      final slow = source.held['s0'] = Completer<void>();
+      final controller = _controller(source);
+      final running = controller.refresh();
+      await pumpEventQueue();
+
+      expect(controller.state.phase, GlobalArtifactsPhase.indexing);
+      expect(controller.state.indexed, 4);
+      expect(controller.state.artifacts.map((a) => a.session.id).toSet(), {
+        's1',
+        's2',
+        's3',
+        's4',
+      });
+
+      slow.complete();
+      await running;
+      expect(controller.state.indexed, 5);
+      expect(controller.state.artifacts, hasLength(5));
+      expect(controller.state.hasMore, isFalse);
+    });
+
+    test('cancel with later conversations read: loadMore reads only the '
+        'rest and lists each item once', () async {
+      final source = _FakeSource(
+        [for (var i = 0; i < 3; i++) _session('s$i')],
+        transcripts(3),
+      );
+      final slow = source.held['s0'] = Completer<void>();
+      final controller = _controller(source);
+      final running = controller.refresh();
+      await pumpEventQueue();
+      expect(controller.state.indexed, 2);
+
+      controller.cancel();
+      slow.complete();
+      await running;
+      expect(controller.state.phase, GlobalArtifactsPhase.ready);
+      expect(controller.state.indexed, 2);
+      expect(controller.state.hasMore, isTrue);
+
+      source.held.clear();
+      await controller.loadMore();
+      expect(source.pages, ['s0@0', 's1@0', 's2@0', 's0@0']);
+      expect(controller.state.indexed, 3);
+      expect(controller.state.hasMore, isFalse);
+      expect(
+        controller.state.artifacts.map((a) => a.key).toList(),
+        unorderedEquals(['s0:/out/s0.pdf', 's1:/out/s1.pdf', 's2:/out/s2.pdf']),
+      );
+
+      // Reopened, it resumes from the same place.
+      final reopened = _controller(source);
+      expect(reopened.state.indexed, 3);
+      expect(reopened.state.hasMore, isFalse);
+    });
+
+    test('equal times: the earlier conversation of the window goes first, '
+        'whichever arrives first', () async {
+      final source = _FakeSource([_session('a'), _session('b')], {
+        'a': [_media('/out/a.png')],
+        'b': [_media('/out/b.png')],
+      });
+      final slow = source.held['a'] = Completer<void>();
+      final controller = _controller(source);
+      final running = controller.refresh();
+      await pumpEventQueue();
+      slow.complete();
+      await running;
+      expect([for (final a in controller.state.artifacts) a.session.id], [
+        'a',
+        'b',
+      ]);
     });
   });
 }

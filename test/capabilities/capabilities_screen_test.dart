@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/capabilities/capabilities_repository.dart';
@@ -21,6 +23,8 @@ Future<void> _pumpHub(
   CapabilitiesRpc? rpc,
   ExtensionsTab? tab,
   CapabilitiesSegment segment = CapabilitiesSegment.installed,
+  bool connectors = false,
+  bool settle = true,
 }) async {
   await setPhone(tester);
   await tester.pumpWidget(
@@ -31,11 +35,12 @@ Future<void> _pumpHub(
         toolsBuilder: tools,
         initialTab: tab,
         initialSegment: segment,
+        connectorsOnly: connectors,
         searchDebounce: Duration.zero,
       ),
     ),
   );
-  await tester.pumpAndSettle();
+  if (settle) await tester.pumpAndSettle();
 }
 
 Future<void> _tab(WidgetTester tester, ExtensionsTab tab) async {
@@ -126,7 +131,7 @@ void main() {
 
     expect(find.text('arxiv'), findsOneWidget);
     expect(find.text('notes'), findsOneWidget);
-    expect(find.text('Weather'), findsNothing);
+    expect(find.text('weather'), findsNothing);
     expect(find.text('docker'), findsNothing);
     // The state is the switch: the hand-made skill is off.
     expect(
@@ -138,26 +143,23 @@ void main() {
       isFalse,
     );
     await _tab(tester, ExtensionsTab.plugins);
-    expect(find.text('Weather'), findsOneWidget);
+    expect(find.text('weather'), findsOneWidget);
     expect(find.text('arxiv'), findsNothing);
   });
 
-  testWidgets('the MCP tab shows the servers and an honest accounts note', (
-    tester,
-  ) async {
+  testWidgets('the MCP tab shows the servers, and no accounts', (tester) async {
     await _pumpHub(tester, populatedServer());
     await _tab(tester, ExtensionsTab.mcp);
 
+    expect(find.text('MCP'), findsOneWidget);
     expect(find.text('docs'), findsOneWidget);
     expect(
       find.text('0 herramientas · Activa · https://mcp.example.com/docs'),
       findsOneWidget,
     );
-    // No RPC in this repository → hosted connectors are unsupported.
-    expect(
-      find.text('Este servidor no ofrece conectores de cuenta.'),
-      findsOneWidget,
-    );
+    // The accounts are «Conectores», a page of its own (official app).
+    expect(find.byKey(const ValueKey('cph-accounts-note')), findsNothing);
+    expect(find.text('Conectores'), findsNothing);
     // The tabs search what is installed: the facet filter is for the hubs.
     expect(find.byTooltip('Filtrar'), findsNothing);
   });
@@ -220,7 +222,8 @@ void main() {
     expect(find.textContaining('0 herramientas · Activa ·'), findsOneWidget);
   });
 
-  group('hosted connector rows', () {
+  // The Nous apps live in «Conectores», apart from the MCP tab.
+  group('hosted connector rows on «Conectores»', () {
     Future<Map<String, dynamic>> hosted(
       String method,
       Map<String, dynamic> params, {
@@ -263,8 +266,11 @@ void main() {
         tester,
         populatedServer(),
         rpc: (m, p) => hosted(m, p, policy: true),
+        connectors: true,
       );
-      await _tab(tester, ExtensionsTab.mcp);
+      expect(find.byKey(const ValueKey('exu-tab-mcp')), findsNothing);
+      // No MCP server is a card here.
+      expect(find.text('docs'), findsNothing);
       await tester.tap(find.byKey(const ValueKey('cph-account-github')));
       await tester.pumpAndSettle();
 
@@ -278,13 +284,101 @@ void main() {
         tester,
         populatedServer(),
         rpc: (m, p) => hosted(m, p, policy: false),
+        connectors: true,
       );
-      await _tab(tester, ExtensionsTab.mcp);
       expect(find.byKey(const ValueKey('cph-account-github')), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('cph-account-github')));
       await tester.pumpAndSettle();
 
       expect(find.byType(ConnectorDetailScreen), findsNothing);
+    });
+  });
+
+  group('plugins and MCP lists (owner, 28 nov: «no me salen las listas»)', () {
+    setUp(
+      () => CapabilitiesSnapshot.enrichmentWait = const Duration(seconds: 2),
+    );
+    tearDown(
+      () => CapabilitiesSnapshot.enrichmentWait = const Duration(seconds: 15),
+    );
+
+    testWidgets('they paint when REST answers, while the gateway never does', (
+      tester,
+    ) async {
+      final asked = <String>[];
+      // `plugins.manage`, `mcp.servers.status`: never answered.
+      await _pumpHub(
+        tester,
+        populatedServer(),
+        rpc: (method, params) {
+          asked.add(method);
+          return Completer<Map<String, dynamic>>().future;
+        },
+        settle: false,
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.tap(find.byKey(const ValueKey('exu-tab-plugins')));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('weather'), findsOneWidget);
+      expect(find.byKey(const ValueKey('cph-loading-installed')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('exu-tab-mcp')));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('docs'), findsOneWidget);
+      expect(find.byKey(const ValueKey('cph-loading-installed')), findsNothing);
+      // The page still says it is refining them.
+      expect(find.byKey(const ValueKey('cph-loading-more')), findsOneWidget);
+      expect(asked, contains('plugins.manage'));
+
+      // Each gateway read gives up after its bound: the page completes.
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(seconds: 2));
+      }
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('cph-loading-more')), findsNothing);
+      expect(find.text('docs'), findsOneWidget);
+    });
+
+    testWidgets('a failed list says why and retries, never «nothing»', (
+      tester,
+    ) async {
+      final rest = populatedServer()
+        ..gets['dashboard/plugins/catalog'] = {'entries': <Object>[]}
+        ..gets['dashboard/plugins/hub'] = const DashboardHttpException(503)
+        ..gets['mcp/servers'] = const DashboardHttpException(
+          404,
+          body: '{"detail":"Profile \'trabajo\' does not exist."}',
+        );
+      await _pumpHub(tester, rest);
+
+      await _tab(tester, ExtensionsTab.plugins);
+      expect(
+        find.byKey(const ValueKey('cph-list-failed-plugins')),
+        findsOneWidget,
+      );
+      expect(find.text('No se pudo cargar esta lista'), findsOneWidget);
+      expect(
+        find.text(
+          'El servidor no respondió. Revisa la conexión y vuelve a intentarlo.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('cph-empty-installed')), findsNothing);
+
+      await _tab(tester, ExtensionsTab.mcp);
+      expect(find.byKey(const ValueKey('cph-list-failed-mcp')), findsOneWidget);
+      expect(
+        find.text("El servidor respondió: Profile 'trabajo' does not exist."),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('cph-no-mcp')), findsNothing);
+
+      // The server answers again: the retry brings the list.
+      rest.gets['mcp/servers'] = populatedServer().gets['mcp/servers']!;
+      await tester.tap(find.byKey(const ValueKey('cph-list-retry-mcp')));
+      await tester.pumpAndSettle();
+      expect(find.text('docs'), findsOneWidget);
+      expect(find.byKey(const ValueKey('cph-list-failed-mcp')), findsNothing);
     });
   });
 

@@ -505,6 +505,9 @@ class ActivityStepRow extends StatelessWidget {
         ? formatTurnElapsed(shown)
         : formatStepDuration(shown, languageCode: lang);
     final name = activityStepTitle(s, step);
+    // v61: only a detail that adds something (never the name again, a file
+    // without its «File »).
+    final detail = activityStepShownDetail(s, step);
     final status = switch (step.status) {
       ActivityStepStatus.done => s.liveStepDone,
       ActivityStepStatus.failed => s.liveStepFailed,
@@ -513,7 +516,7 @@ class ActivityStepRow extends StatelessWidget {
     final running = step.isRunning;
     return Semantics(
       container: true,
-      label: [name, ?step.detail, status, if (!running) ?timeText].join(', '),
+      label: [name, ?detail, status, if (!running) ?timeText].join(', '),
       excludeSemantics: true,
       child: Padding(
         // tp1216: dense rows (history detail) sit tighter.
@@ -544,9 +547,9 @@ class ActivityStepRow extends StatelessWidget {
                                       : colors.textSecondary),
                           ),
                         ),
-                        if (step.detail != null)
+                        if (detail != null)
                           TextSpan(
-                            text: ' · ${step.detail}',
+                            text: ' · $detail',
                             style: TextStyle(color: colors.textSecondary),
                           ),
                       ],

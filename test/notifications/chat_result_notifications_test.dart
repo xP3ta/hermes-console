@@ -1,4 +1,4 @@
-// How a normal chat's turn ends in the tray: the first line of the reply in
+// How a normal chat's turn ends in the tray: the reply (#233: all of it) in
 // that chat's own conversation (silent, with Reply and Mark read), or a
 // failure that alerts. The lock screen names who, never the chat.
 import 'dart:convert';
@@ -142,7 +142,7 @@ void main() {
 
     final tag = RichNotificationIds.chatTag('conn-a', 'default', 'sess-1');
 
-    test('a reply: its first line, in the chat, silent', () async {
+    test('a reply: all of it, line by line, in the chat, silent', () async {
       await setUpService();
       await reply();
       final card = sink.posts.single;
@@ -151,15 +151,19 @@ void main() {
       expect(card['channel'], 'conversations');
       expect(card['title'], 'Arreglar el modelo de reserva');
       expect(card['isGroup'], isTrue);
-      expect(card['text'], 'Arreglado. El modelo de reserva ya es Sonnet.');
+      // #233: collapsed, Android shows the first line; expanded, the rest.
+      expect(
+        card['text'],
+        'Arreglado. El modelo de reserva ya es Sonnet.\ndetalle que no cabe',
+      );
       expect(card['subText'], 'Listo');
       expect(card['alert'], isFalse);
       expect(card['accent'], RichAccent.done);
       final message = (card['messages']! as List).single as Map;
       expect(message['senderName'], 'Hermes');
       expect(message['iconPath'], isA<String>());
-      expect(card.toString(), isNot(contains('detalle que no cabe')));
       expect(card.toString(), isNot(contains('**')));
+      expect(card.toString(), isNot(contains('- detalle')));
       // Never the plain template next to it.
       expect(pluginCalls.where((c) => c.method == 'show'), isEmpty);
     });

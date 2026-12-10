@@ -23,7 +23,61 @@ String? resolveLinkBrandSlug(String hostname) {
   return null;
 }
 
+/// Services whose bundled mark stands for a connected app, a Git forge or a
+/// tool server of exactly that name. A short list on purpose: a server its
+/// owner called `go` or `x` is not that brand.
+const Set<String> serviceBrandSlugs = {
+  'asana', 'atlassian', 'bitbucket', 'circleci', 'cloudflare', 'codecov', //
+  'confluence', 'datadog', 'digitalocean', 'discord', 'dropbox', 'figma',
+  'firebase', 'github', 'gitlab', 'gmail', 'googledocs', 'googledrive',
+  'googlemaps', 'grafana', 'huggingface', 'jira', 'linear', 'miro',
+  'mongodb', 'netlify', 'notion', 'paypal', 'postman', 'sentry', 'shopify',
+  'snyk', 'stripe', 'supabase', 'telegram', 'trello', 'vercel', 'webflow',
+  'wordpress', 'youtube', 'zoom',
+};
+
+/// The bundled mark of the service called [name] (`google_drive`, `Sentry`),
+/// or null when none is bundled: the caller shows initials then.
+String? serviceBrandSlug(String name) {
+  final slug = name.toLowerCase().replaceAll(RegExp('[^a-z0-9]'), '');
+  return serviceBrandSlugs.contains(slug) ? slug : null;
+}
+
 final Map<String, ui.Path> _glyphCache = {};
+
+ui.Path _brandPath(String slug, String data) =>
+    _glyphCache.putIfAbsent(slug, () => parseSvgPathData(data));
+
+/// The bundled glyph of a service ([serviceBrandSlug]) in one theme [color].
+/// Nothing is fetched to draw it.
+class ServiceBrandIcon extends StatelessWidget {
+  const ServiceBrandIcon({
+    required this.slug,
+    required this.color,
+    this.size = 18,
+    super.key,
+  });
+
+  final String slug;
+  final Color color;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final data = linkBrandGlyphPaths[slug];
+    if (data == null) return SizedBox.square(dimension: size);
+    return SizedBox.square(
+      key: ValueKey('service-brand-$slug'),
+      dimension: size,
+      child: CustomPaint(
+        painter: ProviderGlyphPainter(
+          path: _brandPath(slug, data),
+          color: color,
+        ),
+      ),
+    );
+  }
+}
 
 /// The brand glyph of [url]'s host in one theme [color], or the generic link
 /// icon when Desktop has no mark for it. Drawn from bundled path data: never
@@ -47,7 +101,7 @@ class LinkBrandIcon extends StatelessWidget {
     if (slug == null || data == null) {
       return Icon(HIcons.link_rounded, size: size, color: color);
     }
-    final path = _glyphCache.putIfAbsent(slug, () => parseSvgPathData(data));
+    final path = _brandPath(slug, data);
     return SizedBox.square(
       key: ValueKey('link-brand-$slug'),
       dimension: size,

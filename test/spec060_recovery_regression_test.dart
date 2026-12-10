@@ -125,6 +125,11 @@ void main() {
   );
 
   test('replay overflow abandonment keeps the global held budget balanced', () {
+    // CHAT-02 (82d320fe): 512 held frames per session, 4096 in total.
+    expect(ReplayCoordinator.maxHeldEvents, 512);
+    expect(ReplayCoordinator.maxTotalHeldEvents, 4096);
+    const perRuntime = ReplayCoordinator.maxHeldEvents;
+    const total = ReplayCoordinator.maxTotalHeldEvents;
     final coordinator = ReplayCoordinator();
     final replayChannel = Object();
     expect(
@@ -138,7 +143,7 @@ void main() {
       channel: replayChannel,
       epoch: 'epoch-a',
     );
-    for (var sequence = 2; sequence <= 65; sequence++) {
+    for (var sequence = 2; sequence <= perRuntime + 1; sequence++) {
       expect(
         coordinator.acceptLive(
           SessionGatewayEvent(
@@ -156,7 +161,12 @@ void main() {
     }
     expect(
       coordinator.acceptLive(
-        const SessionGatewayEvent('message.delta', 'stale-runtime', 66, {}),
+        const SessionGatewayEvent(
+          'message.delta',
+          'stale-runtime',
+          perRuntime + 2,
+          {},
+        ),
         socketGeneration: 1,
         channel: replayChannel,
         replayEpoch: 'epoch-a',
@@ -193,7 +203,7 @@ void main() {
     );
 
     coordinator.quarantine('stale-runtime');
-    for (var sequence = 1; sequence <= 64; sequence++) {
+    for (var sequence = 1; sequence <= perRuntime; sequence++) {
       expect(
         coordinator.acceptLive(
           SessionGatewayEvent(
@@ -206,24 +216,36 @@ void main() {
         ReplayLiveDisposition.held,
       );
     }
-    for (var runtimeIndex = 0; runtimeIndex < 30; runtimeIndex++) {
+    // Fill the rest of the global budget exactly. Had the abandoned replay
+    // leaked its 512 frames, the last of these would come back quarantined.
+    const fillers = total ~/ perRuntime - 1;
+    for (var runtimeIndex = 0; runtimeIndex < fillers; runtimeIndex++) {
       final runtime = 'held-runtime-$runtimeIndex';
       coordinator.quarantine(runtime);
-      for (var sequence = 1; sequence <= 64; sequence++) {
+      for (var sequence = 1; sequence <= perRuntime; sequence++) {
         expect(
           coordinator.acceptLive(
             SessionGatewayEvent('message.delta', runtime, sequence, const {}),
           ),
           ReplayLiveDisposition.held,
+          reason: '$runtime #$sequence',
         );
       }
     }
+    // The budget is full: the next hold fails closed for its own session only.
     coordinator.quarantine('last-runtime');
     expect(
       coordinator.acceptLive(
         const SessionGatewayEvent('message.delta', 'last-runtime', 1, {}),
       ),
-      ReplayLiveDisposition.held,
+      ReplayLiveDisposition.quarantined,
+    );
+    expect(
+      coordinator.acceptLive(
+        const SessionGatewayEvent('message.delta', 'held-runtime-0', 1, {}),
+      ),
+      ReplayLiveDisposition.ignored,
+      reason: 'a full budget does not drop what other sessions already hold',
     );
   });
 }

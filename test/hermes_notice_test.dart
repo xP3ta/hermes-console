@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hermes_android/core/design/tokens.dart' show HermesChrome;
 import 'package:hermes_android/core/theme/app_theme.dart';
 import 'package:hermes_android/core/theme/theme_contrast.dart';
+import 'package:hermes_android/core/widgets/chat_status_pill.dart';
+import 'package:hermes_android/core/widgets/hermes_app_bar.dart';
 import 'package:hermes_android/core/widgets/hermes_notice.dart';
 import 'package:hermes_android/core/widgets/island.dart';
 import 'package:hermes_android/l10n/app_localizations.dart';
@@ -71,9 +74,13 @@ BuildContext _ctx(WidgetTester tester) =>
 
 Finder get _notices => find.byType(HermesNoticeCard);
 
-/// The floating shape of the notice in the top lane (the island's shape).
-Finder get _surface =>
-    find.descendant(of: _notices, matching: find.byType(IslandSurface)).first;
+/// The floating drawn pill of the notice in the top lane (30 dp subtle pill).
+Finder get _surface => find
+    .descendant(
+      of: _notices,
+      matching: find.byKey(const ValueKey('hermes-notice-pill-surface')),
+    )
+    .first;
 Finder get _line => find.byKey(const ValueKey('island-event-line'));
 
 Future<void> _settle(WidgetTester tester) async {
@@ -181,7 +188,7 @@ void main() {
       inView = false;
       IslandPresenters.changed();
       await _settle(tester);
-      expect(tester.getRect(_surface).top, 40 + 8);
+      expect(tester.getRect(_notices).top, 40 + HermesNotice.laneTop);
       expect(find.text('No se pudo copiar'), findsOneWidget);
       // In view again: back in the island.
       inView = true;
@@ -196,10 +203,10 @@ void main() {
       IslandPresenters.release(owner);
       HermesNotice.of(_ctx(tester)).show(message: 'Otra vez');
       await _settle(tester);
-      expect(tester.getRect(_surface).top, 40 + 8);
+      expect(tester.getRect(_notices).top, 40 + HermesNotice.laneTop);
     });
 
-    testWidgets('flota ARRIBA, bajo la barra de estado (safe area)', (
+    testWidgets('flota ARRIBA, bajo la barra de estado y la AppBar', (
       tester,
     ) async {
       _phone(tester, top: 40, bottom: 24);
@@ -209,12 +216,16 @@ void main() {
 
       expect(_notices, findsOneWidget);
       final rect = tester.getRect(_surface);
-      expect(rect.top, 40 + 8, reason: 'safe area + 8 dp de respiro');
-      // La forma de la isla: centrada, tan ancha como su linea.
+      expect(
+        tester.getRect(_notices).top,
+        40 + HermesNotice.laneTop,
+        reason: 'safe area + la fila de la AppBar, nunca dentro de ella',
+      );
+      // Píldora sutil centrada de 30 dp de dibujo.
       expect(rect.center.dx, closeTo(160, 0.5));
       expect(rect.left, greaterThanOrEqualTo(16));
       expect(rect.right, lessThanOrEqualTo(320 - 16));
-      expect(rect.height, IslandMetrics.eventHeight);
+      expect(rect.height, ChatStatusPill.capsuleHeight);
       expect(rect.bottom, lessThan(640 / 3));
       expect(find.byType(SnackBar), findsNothing);
     });
@@ -259,7 +270,7 @@ void main() {
         for (final other in [composer, dock, keyboard]) {
           expect(notice.overlaps(other), isFalse, reason: '$notice vs $other');
         }
-        expect(notice.top, 24 + 8);
+        expect(tester.getRect(_notices).top, 24 + HermesNotice.laneTop);
         expect(notice.bottom, lessThan(640 / 2));
         // Una linea y una accion: el texto largo se corta, la accion no.
         expect(tester.widget<Text>(_line).maxLines, 1);
@@ -273,7 +284,7 @@ void main() {
         await tester.tap(_line);
         await _settle(tester);
         final open = tester.getRect(_surface);
-        expect(open.top, 24 + 8);
+        expect(open.top, 24 + HermesNotice.laneTop);
         expect(open.height, greaterThan(notice.height));
         for (final other in [composer, dock, keyboard]) {
           expect(open.overlaps(other), isFalse, reason: '$open vs $other');
@@ -281,6 +292,83 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+
+    // Ronda 150: el aviso nunca bloquea un control de la AppBar. La «×» y la
+    // acción responden MIENTRAS el aviso sigue a la vista (no porque caduque).
+    for (final (label, size, message) in const [
+      (
+        '390 dp, aviso corto',
+        Size(390, 844),
+        'Este servidor no admite esta acción.',
+      ),
+      (
+        '320 dp, aviso largo',
+        Size(320, 640),
+        'No se pudo guardar la habilidad porque este servidor no admite '
+            'esta acción todavía.',
+      ),
+    ]) {
+      testWidgets('con un aviso visible, la «×» y la acción de la AppBar '
+          'responden ($label)', (tester) async {
+        _phone(tester, top: 24, bottom: 24, size: size);
+        var closed = 0;
+        var submitted = 0;
+        await tester.pumpWidget(
+          _app(
+            body: Scaffold(
+              appBar: HermesAppBar(
+                centerTitle: false,
+                leading: IconButton(
+                  key: const ValueKey('bar-close'),
+                  icon: const Icon(Icons.close),
+                  onPressed: () => closed++,
+                ),
+                title: const Text('Nueva habilidad'),
+                actions: [
+                  Padding(
+                    padding: const EdgeInsets.only(right: 10),
+                    child: FilledButton(
+                      key: const ValueKey('bar-submit'),
+                      onPressed: () => submitted++,
+                      child: const Text('Crear'),
+                    ),
+                  ),
+                ],
+              ),
+              body: const SizedBox.expand(),
+            ),
+          ),
+        );
+        HermesNotice.of(
+          _ctx(tester),
+        ).show(message: message, kind: HermesNoticeKind.warning);
+        await _settle(tester);
+        expect(_notices, findsOneWidget);
+
+        final close = find.byKey(const ValueKey('bar-close'));
+        final submit = find.byKey(const ValueKey('bar-submit'));
+        await tester.tap(close);
+        await tester.pump();
+        expect(closed, 1, reason: 'la «×» no respondió con el aviso visible');
+        await tester.tap(submit);
+        await tester.pump();
+        expect(submitted, 1, reason: 'la acción no respondió con el aviso');
+        final touch = tester.getRect(
+          find.byKey(const ValueKey('island-event')),
+        );
+        for (final control in [close, submit]) {
+          final rect = tester.getRect(control);
+          expect(
+            touch.overlaps(rect),
+            isFalse,
+            reason: 'la zona táctil del aviso $touch tapa $control $rect',
+          );
+        }
+        // El aviso sigue ahí: no respondió porque caducara.
+        expect(_notices, findsOneWidget);
+        expect(find.text(message), findsOneWidget);
+      });
+    }
   });
 
   group('HermesNotice: carril unico', () {
@@ -518,14 +606,14 @@ void main() {
       );
       await _settle(tester);
       await tester.pump(const Duration(seconds: 30));
-      const approval = 'Necesita tu permiso · Aprobacion pendiente';
-      expect(find.text(approval), findsOneWidget);
+      const approvalTitle = 'Necesita tu permiso';
+      expect(find.text(approvalTitle), findsOneWidget);
 
       notices.show(message: 'Copiado');
       await _settle(tester);
       expect(_notices, findsOneWidget);
       expect(find.text('Copiado'), findsOneWidget);
-      expect(find.text(approval), findsNothing);
+      expect(find.text(approvalTitle), findsNothing);
       expect(closed, 0, reason: 'aparcado, no cerrado');
       // El que espera asoma detras.
       expect(
@@ -539,10 +627,10 @@ void main() {
       await tester.pump(const Duration(seconds: 4));
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('Copiado'), findsNothing);
-      expect(find.text(approval), findsOneWidget);
+      expect(find.text(approvalTitle), findsOneWidget);
       expect(closed, 0);
       await tester.pump(const Duration(seconds: 30));
-      expect(find.text(approval), findsOneWidget);
+      expect(find.text(approvalTitle), findsOneWidget);
     });
 
     testWidgets('hideCurrentSnackBar nunca retira un aviso importante', (
@@ -664,7 +752,7 @@ void main() {
         dismissLabel: 'Descartar',
       );
       await _settle(tester);
-      await tester.tap(find.text('Respuesta lista · Toca para abrir'));
+      await tester.tap(_line);
       await tester.pump();
       expect(opened, 1);
       expect(_notices, findsOneWidget, reason: 'onTap propio no cierra');
@@ -747,11 +835,11 @@ void main() {
       HermesNotice.of(_ctx(tester)).show(message: 'Copiado');
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 30));
-      final early = tester.getRect(_surface);
+      final early = tester.getRect(_notices);
       await tester.pump(const Duration(milliseconds: 400));
-      final settled = tester.getRect(_surface);
+      final settled = tester.getRect(_notices);
       expect(early.top, lessThan(settled.top), reason: 'viene desde arriba');
-      expect(settled.top, 8);
+      expect(settled.top, HermesNotice.laneTop);
     });
 
     testWidgets('con reducir movimiento aparece ya en su sitio', (
@@ -761,7 +849,7 @@ void main() {
       await tester.pumpWidget(_app(reduceMotion: true));
       HermesNotice.of(_ctx(tester)).show(message: 'Copiado');
       await tester.pump();
-      expect(tester.getRect(_surface).top, 8);
+      expect(tester.getRect(_notices).top, HermesNotice.laneTop);
       final opacity = tester.widget<Opacity>(
         find.ancestor(of: _notices, matching: find.byType(Opacity)).first,
       );
@@ -873,51 +961,48 @@ void main() {
         );
         final notice = find.byKey(const ValueKey('neutral-style'));
         final colors = Theme.of(tester.element(notice)).hermes;
+        final chrome = HermesChrome.of(colors);
 
         final material = tester.widget<Material>(
           find.descendant(of: notice, matching: find.byType(Material)).first,
         );
-        expect(material.color, colors.surface);
+        // Variante A (K2): superficie neutra del tema (chrome.opaque), sin
+        // tinte de estado ni sombra de elevacion.
+        expect(material.color, chrome.opaque);
         final decorations = find
             .descendant(of: notice, matching: find.byType(DecoratedBox))
             .evaluate()
             .map((e) => (e.widget as DecoratedBox).decoration)
             .whereType<BoxDecoration>()
             .toList();
+        expect(material.elevation, 0);
         final hairline = Border.all(
-          color: colors.divider.withValues(alpha: 0.78),
+          color: chrome.line.withValues(alpha: chrome.line.a * 0.5),
         );
         expect(decorations.any((d) => d.border == hairline), isTrue);
 
-        // Sin barra lateral ni bloques de color: el unico color de estado es
-        // el circulo suave de 32 dp (tinte al 14 %) y su glifo.
+        // Sin barra lateral ni insignia de 32 dp: el estado vive solo en el
+        // punto de color con contraste >= 3:1 sobre el relleno neutro.
         expect(
           find.descendant(of: notice, matching: find.byType(ColoredBox)),
           findsNothing,
         );
-        final badge = tester.widget<Container>(
-          find.byKey(const ValueKey('hermes-notice-badge')),
-        );
-        final badgeDecoration = badge.decoration! as BoxDecoration;
-        expect(badgeDecoration.shape, BoxShape.circle);
+        final dotFinder = find.byKey(const ValueKey('hermes-notice-dot'));
+        final dot = tester.widget<DecoratedBox>(dotFinder);
+        final dotDecoration = dot.decoration as BoxDecoration;
+        expect(dotDecoration.shape, BoxShape.circle);
         expect(
-          badgeDecoration.color,
-          Color.alphaBlend(tint.withValues(alpha: 0.14), colors.surface),
+          dotDecoration.color,
+          ThemeContrast.adjustForContrast(tint, [chrome.opaque], minimum: 3.0),
         );
-        expect(
-          tester.getSize(find.byKey(const ValueKey('hermes-notice-badge'))),
-          const Size(32, 32),
-        );
+        expect(tester.getSize(dotFinder), const Size.square(7));
         for (final decoration in decorations) {
           if (decoration.color != null && decoration.shape != BoxShape.circle) {
             expect(decoration.color!.withValues(alpha: 1), isNot(tint));
           }
         }
-        final glyph = tester.widget<Icon>(
-          find.byKey(const ValueKey('hermes-notice-icon')),
-        );
         expect(
-          ThemeContrast.ratio(glyph.color!, badgeDecoration.color!),
+          ThemeContrast.ratio(dotDecoration.color!, chrome.opaque),
           greaterThanOrEqualTo(3.0),
         );
         expect(
@@ -944,7 +1029,8 @@ void main() {
         ),
       );
       final size = tester.getSize(find.byKey(_card));
-      expect(size.height, lessThanOrEqualTo(80));
+      // Variante A: con titulo, detalle y fila de botones debajo (toque 48 dp).
+      expect(size.height, lessThanOrEqualTo(104));
       expect(size.height, greaterThanOrEqualTo(56));
       // Solo mensaje, sin titulo ni botones: una pastilla baja.
       await tester.pumpWidget(
@@ -1046,30 +1132,30 @@ void main() {
         final colors = Theme.of(
           tester.element(find.byKey(const ValueKey('card-info'))),
         ).hermes;
+        final chrome = HermesChrome.of(colors);
         for (final kind in HermesNoticeKind.values) {
           final card = find.byKey(ValueKey('card-${kind.name}'));
-          final badge = tester.widget<Container>(
+          final dot = tester.widget<DecoratedBox>(
             find.descendant(
               of: card,
-              matching: find.byKey(const ValueKey('hermes-notice-badge')),
+              matching: find.byKey(const ValueKey('hermes-notice-dot')),
             ),
           );
-          final fill = (badge.decoration! as BoxDecoration).color!;
-          final glyph = tester.widget<Icon>(
-            find.descendant(
-              of: card,
-              matching: find.byKey(const ValueKey('hermes-notice-icon')),
-            ),
-          );
+          final dotColor = (dot.decoration as BoxDecoration).color!;
           expect(
-            ThemeContrast.ratio(glyph.color!, fill),
+            ThemeContrast.ratio(dotColor, chrome.opaque),
             greaterThanOrEqualTo(3.0),
             reason: '${preset.id}/${kind.name}',
           );
           expect(
-            ThemeContrast.ratio(colors.textPrimary, colors.surface),
+            ThemeContrast.ratio(colors.textPrimary, chrome.opaque),
             greaterThanOrEqualTo(4.5),
             reason: '${preset.id} texto',
+          );
+          expect(
+            ThemeContrast.ratio(colors.textSecondary, chrome.opaque),
+            greaterThanOrEqualTo(4.5),
+            reason: '${preset.id} secundario',
           );
         }
         expect(tester.takeException(), isNull, reason: preset.id);

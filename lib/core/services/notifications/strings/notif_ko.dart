@@ -218,4 +218,14 @@ const Map<String, String> notifKo = {
   // Korean name lists retain the localized conjunction placeholder.
   "joinNamesPair": "{first} {conjunction} {second}",
   "joinNamesHead": "{first} · {second}",
+  "hilNeedApproval": "권한 요청",
+  "hilNeedSignedOut": "로그인 필요",
+  "hilNeedProposal": "확인 대기",
+  "hilNeedHostKey": "컴퓨터 확인 필요",
+  "hilNeedLimit": "대기 중: 자리 대기",
+  "workNeedSignedOut": "{who}이(가) 로그인되어 있지 않습니다",
+  "workNeedHostKey": "{host}의 지문을 확인하세요",
+  "workNeedProposal": "{bot}이(가) “{title}”을(를) 제안합니다",
+  "workNeedProposalAny": "스레드가 확인을 기다리고 있습니다",
+  "workNeedHelper": "{by}이(가) {agent}을(를) 도우미로 시작하게 할까요?",
 };

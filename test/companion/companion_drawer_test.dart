@@ -1,8 +1,10 @@
-// Verifica que "Mascotas" vive en Ajustes de la app y que, SIN instancia
-// configurada, queda bloqueada como el resto de apartados.
+// Verifica que "Mascotas" vive en Ajustes de la app (L7: dentro de la fila
+// única «Aspecto», que la búsqueda encuentra por «Mascotas») y que, SIN
+// instancia configurada, queda bloqueada como el resto de apartados.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/screens/companion/mascotas_screen.dart';
+import 'package:hermes_android/core/screens/look_feel_screen.dart';
 import 'package:hermes_android/core/screens/tools_hub_screen.dart';
 import 'package:hermes_android/core/services/connection_manager.dart';
 import 'package:hermes_android/core/theme/app_theme.dart';
@@ -56,9 +58,8 @@ Future<GlobalKey<ScaffoldState>> _pumpDrawer(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('el drawer lleva "Mascotas y personajes" a Ajustes de la app', (
-    tester,
-  ) async {
+  testWidgets('el drawer lleva "Mascotas" a Ajustes de la app, dentro de '
+      'Aspecto', (tester) async {
     final manager = await _emptyManager();
     await _pumpDrawer(tester, manager);
 
@@ -68,7 +69,15 @@ void main() {
     await tester.tap(find.text('Ajustes'));
     await tester.pumpAndSettle();
     expect(find.byType(ToolsHubScreen), findsOneWidget);
-    expect(find.text('Mascotas y personajes'), findsOneWidget);
+    await tester.enterText(
+      find.descendant(
+        of: find.byType(ToolsHubScreen),
+        matching: find.byType(TextField),
+      ),
+      'Mascotas',
+    );
+    await tester.pump();
+    expect(find.byKey(const ValueKey('tool-appearance')), findsOneWidget);
   });
 
   testWidgets('el scroll del drawer usa clamping local sin rebote', (
@@ -90,10 +99,12 @@ void main() {
 
     await tester.tap(find.text('Ajustes'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Mascotas y personajes'));
+    await tester.tap(find.byKey(const ValueKey('tool-appearance')));
     await tester.pumpAndSettle();
 
-    // Bloqueado: no navega a la pantalla (como el resto de apartados).
+    // Bloqueado: no navega a Aspecto, donde vive Mascotas (como el resto de
+    // apartados).
+    expect(find.byType(LookFeelScreen), findsNothing);
     expect(find.byType(MascotasScreen), findsNothing);
   });
 

@@ -81,7 +81,15 @@ final class SealedLocalFiles {
   SealedLocalFiles(
     this.family, {
     FlutterSecureStorage secureStorage = const FlutterSecureStorage(),
+    this.legacyFree,
   }) : _secure = secureStorage;
+
+  /// Entries no older version ever wrote to secure storage: there is
+  /// nothing to move or delete there, so it is never asked (each ask is a
+  /// Keystore round trip).
+  final bool Function(String entry)? legacyFree;
+
+  bool _free(String entry) => legacyFree?.call(entry) ?? false;
 
   /// One directory per family.
   final String family;
@@ -189,10 +197,7 @@ final class SealedLocalFiles {
     }
   }
 
-  Future<T> _serializeMove<T>(
-    String entry,
-    Future<T> Function() operation,
-  ) {
+  Future<T> _serializeMove<T>(String entry, Future<T> Function() operation) {
     final id = (family, entry);
     final zone = Zone.current.errorZone;
     final prev = _moveTails[id];
@@ -362,6 +367,11 @@ final class SealedLocalFiles {
         return null;
       }
     }
+    if (_free(name.key)) {
+      if (unreadable) throw const SealedFileUnreadable();
+      onSettled?.call();
+      return null;
+    }
     final readEpoch = _epochOf(name.key);
     final legacy = await _secure.read(key: name.key);
     fence?.call();
@@ -443,7 +453,7 @@ final class SealedLocalFiles {
   /// The entry an older version kept is deleted once per process (a file
   /// that opens is newer than it, or the same).
   Future<void> _settle(_FileKey key, String entry) async {
-    if (key.settled(entry)) return;
+    if (key.settled(entry) || _free(entry)) return;
     await _secure.delete(key: entry);
     key.settle(entry);
   }
@@ -479,7 +489,7 @@ final class SealedLocalFiles {
   Future<void> delete(SealedName name, {bool unfinished = false}) =>
       _mutateEntry(name.key, () async {
         final key = await _key();
-        if (key == null || !key.settled(name.key)) {
+        if (!_free(name.key) && (key == null || !key.settled(name.key))) {
           await _secure.delete(key: name.key);
           key?.settle(name.key);
         }

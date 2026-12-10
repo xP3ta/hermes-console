@@ -5,6 +5,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 const List<String> retiredPrefKeys = [
   // Quick reply chips (removed in 1.2.15).
   'chat_quick_replies_enabled',
+  // «Collapse thinking by default» (removed in vivo-1458: always closed).
+  'chat_reasoning_collapsed_by_default',
 ];
 
 Future<void> clearRetiredPrefs(SharedPreferences prefs) async {

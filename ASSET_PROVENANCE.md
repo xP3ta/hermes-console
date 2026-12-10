@@ -88,6 +88,56 @@ sha256sum assets/branding/console_mark.svg \
   assets/companions/*/spritesheet.webp
 ```
 
+## Coding agent marks (Hilos)
+
+`lib/core/widgets/agent_mark_glyphs.dart` holds the `d` strings of the marks
+of Console Code's `src/assets/agents/`, which that project records as
+byte-identical to npm `@lobehub/icons-static-svg@1.106.0`
+([LobeHub Icons](https://github.com/lobehub/lobe-icons), MIT, Copyright (c)
+2023 LobeHub; checked there on 26 Nov 2026). The strings are copied unchanged
+by a script; fills follow the source (solid colour, its linear gradient, or the
+theme's text colour where the source paints `currentColor`). Brand marks remain
+their owners'; they only name the agent next to them. Nothing is downloaded at
+run time.
+
+| Agent | Source file | Fill |
+|---|---|---|
+| Claude Code | `claudecode-color.svg` | `#D97757` |
+| Codex | `codex-color.svg`, second path only (no white plate) | the source's gradient |
+| OpenCode | `opencode.svg` | theme text colour |
+| Gemini CLI | `geminicli-color.svg` | the source's gradient and `#1E1E2E` |
+| Qwen Code | `qwen-color.svg` | `#082DFF` |
+| Copilot CLI | `githubcopilot.svg` | theme text colour |
+| Cline | `cline.svg` | theme text colour |
+
+Antigravity has no mark in that set. `assets/agent_marks/antigravity.png`
+(128×128 RGBA) is a byte copy of T3 Code's
+`apps/mobile/assets/antigravity.png` (MIT, Copyright (c) 2026 T3 Tools Inc.;
+drawn by its `ProviderIcon.tsx:78-84`). The mark is Google's; it only names
+the agent next to it.
+
+## Provider marks of the work pill
+
+`lib/core/widgets/chat/work_provider_logos.dart` holds the `d` strings,
+view boxes and fills of seven provider marks, copied unchanged by a script
+from an MIT-licensed mobile client (its `apps/mobile/src/components/
+ProviderIcon.tsx` for Claude, and `packages/provider-*/src/client.ts` for the
+rest; commit 7c4f88239e968328a36bb84ae9f0acdceb2355e4, 29 Nov 2026; MIT,
+Copyright (c) 2026 T3 Tools Inc., notice in `THIRD_PARTY_NOTICES.md`). Their
+colours live in `lib/core/theme/provider_mark_colors.dart`. Codex reuses the
+mark above and Hermes the Nous Research logo below. Brand marks remain their
+owners'; they only name the provider. Nothing is downloaded at run time.
+
+| Provider | Source | Fill |
+|---|---|---|
+| Claude | `ProviderIcon.tsx` | `#D97757` |
+| Cursor | `provider-cursor` | `#26251E` light / `#EDECEC` dark |
+| OpenCode | `provider-opencode`, two paths | its light / dark pair per path |
+| Grok | `provider-grok`, two paths | `#0F0F0F` light / `#F5F5F5` dark |
+| Pi | `provider-pi`, even-odd | `#0F0F0F` light / `#F5F5F5` dark |
+| FX | `provider-fx` | `#0F0F0F` light / `#F5F5F5` dark |
+| Muse | `provider-muse`, three paths | `#0081FB` and the source's gradients |
+
 ## Provider logos (model picker and Models)
 
 Models and providers are identified by a small monochrome mark. The path data
@@ -104,6 +154,7 @@ connector glyphs), so nothing is taken from it.
 |---|---|---|
 | Alibaba Cloud | `alibabacloud` | CC0-1.0 |
 | Anthropic | `anthropic` | CC0-1.0 |
+| Claude (Claude models) | `claude` (Simple Icons 16.8.0, the same data as the link glyphs) | CC0-1.0 |
 | Cloudflare | `cloudflare` | CC0-1.0 |
 | Google Gemini | `googlegemini` | CC0-1.0 |
 | GitHub Copilot | `githubcopilot` | CC0-1.0 |
@@ -167,7 +218,37 @@ path is used, tinted with the app's theme colours; brand colours are not.
 Marks remain trademarks of their owners and only tell which site a link
 opens; nothing is fetched from those sites to draw them.
 
+In Hilos (a thread's team) and on a Git forge's page of «Conectores» the same glyphs
+name a connected service, only for the slugs listed in `serviceBrandSlugs`
+(`lib/core/widgets/link_brand_icon.dart`); any other service shows initials.
+
 Simple Icons slugs (166, all `CC0-1.0`): `anthropic`, `archlinux`, `arxiv`, `asana`, `atlassian`, `behance`, `bitbucket`, `blender`, `bluesky`, `bun`, `buymeacoffee`, `circleci`, `claude`, `cloudflare`, `codeberg`, `codecov`, `codesandbox`, `confluence`, `coursera`, `crunchbase`, `cursor`, `datadog`, `debian`, `deno`, `devdotto`, `digitalocean`, `discord`, `django`, `docker`, `dropbox`, `electron`, `eslint`, `excalidraw`, `facebook`, `fastapi`, `figma`, `firebase`, `flask`, `forgejo`, `ghost`, `gitea`, `github`, `gitlab`, `gmail`, `go`, `godotengine`, `goodreads`, `google`, `googledocs`, `googledrive`, `googlegemini`, `googlemaps`, `googlescholar`, `grafana`, `graphql`, `hashnode`, `homebrew`, `huggingface`, `imdb`, `instagram`, `internetarchive`, `itchdotio`, `jenkins`, `jira`, `jupyter`, `kaggle`, `kofi`, `kotlin`, `kubernetes`, `laravel`, `leetcode`, `linear`, `mastodon`, `mdnwebdocs`, `medium`, `miro`, `mistralai`, `mongodb`, `netflix`, `netlify`, `nodedotjs`, `notion`, `npm`, `nvidia`, `obsidian`, `ollama`, `openrouter`, `openstreetmap`, `overleaf`, `patreon`, `paypal`, `perplexity`, `php`, `pinterest`, `pnpm`, `postgresql`, `postman`, `prisma`, `producthunt`, `pypi`, `python`, `pytorch`, `quora`, `railway`, `raspberrypi`, `raycast`, `react`, `readthedocs`, `reddit`, `redis`, `render`, `replicate`, `replit`, `researchgate`, `ruby`, `rubyonrails`, `rust`, `scikitlearn`, `semanticscholar`, `sentry`, `serverfault`, `shopify`, `snyk`, `soundcloud`, `sourcehut`, `spotify`, `stackblitz`, `stackexchange`, `stackoverflow`, `steam`, `storybook`, `stripe`, `substack`, `supabase`, `superuser`, `swift`, `tailwindcss`, `tauri`, `telegram`, `tensorflow`, `threedotjs`, `tiktok`, `tldraw`, `trello`, `turborepo`, `twitch`, `typescript`, `ubuntu`, `udemy`, `unity`, `unsplash`, `vercel`, `vimeo`, `vite`, `warp`, `webflow`, `weightsandbiases`, `wikipedia`, `windsurf`, `wordpress`, `x`, `ycombinator`, `youtube`, `zedindustries`, `zoom`, `zotero`.
+
+### Connector marks in «Conectores» (Simple Icons, CC0)
+
+«Conectores» marks each connector as Hermes Desktop does
+(`apps/desktop/src/components/ui/connector-logo.tsx`): the curated brand
+glyph first, by Desktop's name table `MCP_BRAND_ICONS`
+(`apps/desktop/src/lib/mcp-brands.tsx`, MIT, Copyright (c) 2025 Nous
+Research), copied unchanged into `lib/core/widgets/connector_brand_glyphs.dart`
+without its one Tabler entry (Slack). The glyphs that
+`link_brand_glyphs.dart` does not already carry are copied there unchanged
+from the same package as above, npm `@icons-pack/react-simple-icons@13.11.1`
+(Simple Icons 16.8.0, `CC0-1.0`); the file is generated by
+`tool/brand_icons/build_connector_brand_glyphs.py`. Only the vector path is
+used, tinted with the app's theme colours. Added slugs (9, all `CC0-1.0`):
+`airtable`, `googlecalendar`, `googlesheets`, `intercom`, `n8n`, `square`,
+`todoist`, `unrealengine`, `zapier`.
+
+No icon file is bundled for the rest. For a Nous managed app with no bundled
+glyph the app reads, at run time, the vendor's public mark that Desktop also
+shows (`https://logos.composio.dev/api/<slug>`, `connectorIconUrl` in
+`apps/desktop/src/lib/connector-tools.ts`): a plain GET with no cookies,
+credentials, extra headers, user agent or redirects, at most 64 KiB, kept in
+memory for the run and never written to disk or the APK
+(`lib/core/capabilities/connector_vendor_icon.dart`). Those marks belong to
+their owners and only identify the app; an SVG the app cannot draw falls back
+to the initial. Desktop's favicon rung is not used.
 
 ## README buttons
 

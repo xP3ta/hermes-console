@@ -76,7 +76,7 @@ Future<void> showInstanceStatusSheet(
 
 enum _Health { ok, warn, bad, unknown }
 
-enum _LabelKind { dashboard, notifications }
+enum _LabelKind { dashboard, notifications, sshGateway }
 
 enum _DetailKind {
   connected,
@@ -185,6 +185,30 @@ class _InstanceStatusPanelState extends State<InstanceStatusPanel> {
     final generation = ++_generation;
     setState(() => _loading = true);
     final conn = widget.connection;
+    if (conn.sshGateway) {
+      final client = DashboardClient.lazy(conn);
+      var connected = false;
+      try {
+        connected = await client.publicStatusCode() == 200;
+      } catch (_) {
+        // The status row reflects failure to reach this transport.
+      } finally {
+        client.close();
+      }
+      if (_current(generation)) {
+        setState(() {
+          _rows = [
+            _RawRow(
+              _LabelKind.sshGateway,
+              connected ? _Health.ok : _Health.bad,
+              connected ? _DetailKind.connected : _DetailKind.offline,
+            ),
+          ];
+          _loading = false;
+        });
+      }
+      return;
+    }
 
     final dashboardFuture = _reachable(
       '${conn.effectiveDashboardUrl}/api/status',
@@ -279,6 +303,7 @@ class _InstanceStatusPanelState extends State<InstanceStatusPanel> {
 
   String _label(_LabelKind kind, Strings s) => switch (kind) {
     _LabelKind.dashboard => 'Dashboard',
+    _LabelKind.sshGateway => s.sshGatewayMode,
     _LabelKind.notifications => s.statusNotifications,
   };
 
@@ -345,6 +370,7 @@ class _InstanceStatusPanelState extends State<InstanceStatusPanel> {
             else
               for (final row in _rows ?? const <_RawRow>[])
                 _rowTile(row, colors, s),
+            if (widget.connection.sshGateway) Text(s.sshGatewayForeground),
           ],
         ),
       ),

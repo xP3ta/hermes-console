@@ -1,0 +1,44 @@
+{
+  "event": "plan",
+  "frame": {
+    "jsonrpc": "2.0",
+    "method": "event",
+    "params": {
+      "type": "plan",
+      "session_id": "cas_C0deAAAAAAAAAAAAAAAAAA",
+      "seq": 57,
+      "payload": {
+        "entries": [
+          {
+            "text": "Buscar la causa",
+            "status": "completed"
+          },
+          {
+            "text": "Cambiar sesion.js y ajustes.js",
+            "status": "completed"
+          },
+          {
+            "text": "Pasar las pruebas",
+            "status": "in_progress"
+          }
+        ],
+        "source": "todo",
+        "items": [
+          {
+            "text": "Buscar la causa",
+            "status": "completed"
+          },
+          {
+            "text": "Cambiar sesion.js y ajustes.js",
+            "status": "completed"
+          },
+          {
+            "text": "Pasar las pruebas",
+            "status": "in_progress"
+          }
+        ]
+      }
+    }
+  },
+  "notes": "Whole list each time; only when the agent publishes one. items = entries (change 1.2.0-c3)."
+}

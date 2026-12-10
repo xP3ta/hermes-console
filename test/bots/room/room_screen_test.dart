@@ -601,6 +601,11 @@ Future<void> _sendRoomComposer(WidgetTester tester, String text) async {
   await tester.pump();
 }
 
+/// barra-1463 tramo 12 (the owner): no pill at rest; the room's title line (its
+/// logo and name) answers the touches the pill at rest did: a tap opens the
+/// detail, a long press the room's menu.
+final Finder _roomTitle = find.byKey(const ValueKey('chat-header-title-tap'));
+
 void main() {
   setUpAll(loadInterFont);
 
@@ -891,7 +896,7 @@ void main() {
         findsNothing,
       );
 
-      await tester.tap(find.byKey(const ValueKey('room-header')));
+      await tester.tap(_roomTitle);
       // A working face animates forever: pump frames instead of settling.
       await tester.pump(const Duration(milliseconds: 300));
       expect(
@@ -1086,7 +1091,7 @@ void main() {
     expect(opened, ['builder']);
 
     // The thread page offers the same working links.
-    await tester.longPress(find.byKey(const ValueKey('room-header')));
+    await tester.longPress(_roomTitle);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('room-menu-threads')));
     await tester.pumpAndSettle();
@@ -1111,7 +1116,7 @@ void main() {
           m.handle == 'builder' ? AgentProfile(name: 'builder') : null,
       onOpenMember: (_) {},
     );
-    await tester.longPress(find.byKey(const ValueKey('room-header')));
+    await tester.longPress(_roomTitle);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('room-menu-threads')));
     await tester.pumpAndSettle();
@@ -1628,7 +1633,7 @@ void main() {
   ) async {
     final seq = EventSeq();
     final gateway = await _pump(tester, events: [seq.user('hi')]);
-    await tester.longPress(find.byKey(const ValueKey('room-header')));
+    await tester.longPress(_roomTitle);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('room-overflow-menu')), findsOneWidget);
     for (final item in [
@@ -1655,7 +1660,7 @@ void main() {
   testWidgets('notifications level persists per room', (tester) async {
     final prefs = MemoryRoomPrefs();
     await _pump(tester, events: const [], prefs: prefs);
-    await tester.longPress(find.byKey(const ValueKey('room-header')));
+    await tester.longPress(_roomTitle);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('room-menu-notifications')));
     await tester.pumpAndSettle();
@@ -1676,7 +1681,7 @@ void main() {
       caps: RoomCapabilities.none,
       prefs: prefs,
     );
-    await tester.longPress(find.byKey(const ValueKey('room-header')));
+    await tester.longPress(_roomTitle);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('room-menu-settings')), findsNothing);
     await tester.tap(find.byKey(const ValueKey('room-menu-notifications')));
@@ -1710,7 +1715,7 @@ void main() {
       caps: _compressCaps,
       memberCompressor: compressor,
     );
-    await tester.longPress(find.byKey(const ValueKey('room-header')));
+    await tester.longPress(_roomTitle);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('room-menu-settings')));
     await tester.pumpAndSettle();
@@ -1757,7 +1762,7 @@ void main() {
       caps: _compressCaps,
       memberCompressor: compressor,
     );
-    await tester.longPress(find.byKey(const ValueKey('room-header')));
+    await tester.longPress(_roomTitle);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('room-menu-settings')));
     await tester.pumpAndSettle();
@@ -1775,7 +1780,7 @@ void main() {
       events: const [],
       caps: const RoomCapabilities(canRename: true),
     );
-    await tester.longPress(find.byKey(const ValueKey('room-header')));
+    await tester.longPress(_roomTitle);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('room-menu-settings')));
     await tester.pumpAndSettle();
@@ -1789,7 +1794,7 @@ void main() {
       return const <String, dynamic>{};
     });
     await _pump(tester, events: const [], memberCompressor: compressor);
-    await tester.longPress(find.byKey(const ValueKey('room-header')));
+    await tester.longPress(_roomTitle);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('room-menu-settings')));
     await tester.pumpAndSettle();
@@ -1817,7 +1822,7 @@ void main() {
       caps: _compressCaps,
       memberCompressor: compressor,
     );
-    await tester.longPress(find.byKey(const ValueKey('room-header')));
+    await tester.longPress(_roomTitle);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('room-menu-settings')));
     await tester.pumpAndSettle();
@@ -1844,7 +1849,7 @@ void main() {
       caps: _compressCaps,
       memberCompressor: compressor,
     );
-    await tester.longPress(find.byKey(const ValueKey('room-header')));
+    await tester.longPress(_roomTitle);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('room-menu-settings')));
     await tester.pumpAndSettle();
@@ -1910,7 +1915,7 @@ void main() {
     ).pop();
     await tester.pumpAndSettle();
     // The old entry point stays.
-    await tester.longPress(find.byKey(const ValueKey('room-header')));
+    await tester.longPress(_roomTitle);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('room-overflow-menu')), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -2710,11 +2715,7 @@ void main() {
       preferences = await SharedPreferences.getInstance();
       // An app without App Lock: drafts are readable.
       final issuer = Object();
-      AppLockSensitiveReadFence.bind(
-        issuer,
-        preferences,
-        ValueNotifier(false),
-      );
+      AppLockSensitiveReadFence.bind(issuer, preferences, ValueNotifier(false));
       addTearDown(() => AppLockSensitiveReadFence.unbind(issuer));
       values = <String, String>{};
       sealed = SealedValues(values);
@@ -3130,11 +3131,7 @@ void main() {
       _mockPathProvider();
       _useFilePicker([_pickedFile('notes.md', 1024)]);
       final uploader = _FlakyUploader();
-      final gateway = await _pump(
-        tester,
-        events: const [],
-        uploader: uploader,
-      );
+      final gateway = await _pump(tester, events: const [], uploader: uploader);
       gateway.sendFailures = 1;
       await attachAndSend(tester, 'read this');
       await _settlePaste(
@@ -3197,7 +3194,7 @@ void main() {
 
   group('the Files sheet lists the room store', () {
     Future<Finder> openFiles(WidgetTester tester) async {
-      await tester.longPress(find.byKey(const ValueKey('room-header')));
+      await tester.longPress(_roomTitle);
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('room-menu-files')));
       await tester.pumpAndSettle();
@@ -3224,7 +3221,7 @@ void main() {
       final actions = _StoreActions();
       await _pump(tester, events: [first, second, third], actions: actions);
 
-      await tester.longPress(find.byKey(const ValueKey('room-header')));
+      await tester.longPress(_roomTitle);
       await tester.pumpAndSettle();
       expect(
         find.descendant(

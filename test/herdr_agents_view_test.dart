@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hermes_android/core/design/gel_surface.dart';
 import 'package:hermes_android/core/screens/herdr_agents_screen.dart';
 import 'package:hermes_android/core/services/agent_processes.dart';
 import 'package:hermes_android/core/services/herdr_agents.dart';
@@ -1319,13 +1320,31 @@ void main() {
 
   // The accent gels of the Herdr screens cast a glow outside their box; no
   // layer or clip above one may cut it to a straight edge.
+  // solido-1459 (the owner, v39 móvil 3): the gel is flat (HermesGel.solid), so
+  // each of these buttons is still an accent gel but casts no glow; no layer
+  // or clip around it may cut one, and there is none left to cut.
   group('the accent gels keep their whole glow', () {
-    void expectUncut(WidgetTester tester, String key) => expectGlowsUncut(
-      tester,
-      find.byKey(ValueKey(key)),
-      expected: 1,
-      reason: key,
-    );
+    void expectUncut(WidgetTester tester, String key) {
+      expect(
+        find.descendant(
+          of: find.byKey(ValueKey(key)),
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is HermesGelSurface &&
+                widget.tone == HermesGelTone.accent,
+          ),
+          matchRoot: true,
+        ),
+        findsOneWidget,
+        reason: '$key is on screen, an accent gel',
+      );
+      expectGlowsUncut(
+        tester,
+        find.byKey(ValueKey(key)),
+        expected: 0,
+        reason: key,
+      );
+    }
 
     testWidgets('the new-agent button of the list', (tester) async {
       await _open(tester);

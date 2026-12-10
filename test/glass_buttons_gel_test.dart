@@ -110,7 +110,12 @@ void main() {
     await gesture.up();
   });
 
-  testWidgets('high contrast: the gel paints no sheen or rims', (tester) async {
+  // r150-contraste (the owner): the system's high contrast no longer changes the
+  // look (HermesContrast.isHigh is always false). The flat gel below still
+  // holds because every surface is solid anyway (solido-1459), not because of
+  // high contrast.
+  testWidgets('high contrast changes nothing: the gel stays flat, no sheen '
+      'or rims (solido-1459)', (tester) async {
     await tester.pumpWidget(
       _app(
         HermesFloatingIconButton(

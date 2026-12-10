@@ -464,6 +464,14 @@ List<HomeBoardRoom> homeBoardRooms(
     // the Bots needs-you dot counts (acks already applied).
     var mentions = 0;
     final failed = <String>[];
+    // A turn Hermes lost track of waits on the user's Discard (lane S): it
+    // is raised as a retry item, but it did not fail.
+    final discardTasks = {
+      for (final action
+          in groups.driverStatusFor(room.roomId)?.pendingActions ?? const [])
+        if (action is RoomDiscardAction) action.taskId,
+    };
+    final discardPending = <String>[];
     for (final item in attention?.room(room.roomId)?.items ?? const []) {
       switch (item.kind) {
         case AttentionKind.mention:
@@ -473,7 +481,12 @@ List<HomeBoardRoom> homeBoardRooms(
               .where((m) => m.memberId == item.memberId)
               .firstOrNull;
           final name = member == null ? null : nameOf(member);
-          if (name != null && !failed.contains(name)) failed.add(name);
+          final list =
+              item.kind == AttentionKind.retry &&
+                  discardTasks.contains(item.taskId)
+              ? discardPending
+              : failed;
+          if (name != null && !list.contains(name)) list.add(name);
         case AttentionKind.approval:
           break;
       }
@@ -498,6 +511,7 @@ List<HomeBoardRoom> homeBoardRooms(
         unread: unread,
         mentions: mentions,
         failed: List.unmodifiable(failed),
+        discardPending: List.unmodifiable(discardPending),
         lines: List.unmodifiable(lines.reversed),
         responding: [for (final row in working) nameOf(row.member)],
         respondingProfiles: [

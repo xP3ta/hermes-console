@@ -5,7 +5,6 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/design/hermes_design.dart';
 import 'package:hermes_android/core/design/glass_strip.dart';
-import 'package:hermes_android/core/design/liquid_glass.dart';
 import 'package:hermes_android/core/models/dock_config.dart';
 import 'package:hermes_android/core/theme/app_theme.dart';
 import 'package:hermes_android/core/widgets/dock_style.dart';
@@ -146,14 +145,16 @@ void main() {
     FrostedBackdropPolicy.knownHighEnd.value = false;
   });
 
+  // solido-1459: the shared header and dock are solid on every phone: no
+  // filter at the top, at the foot or under a row, whatever the ceiling.
   for (final size in _sizes) {
     for (final theme in ['classic-dark', 'classic']) {
       testWidgets(
-        '$theme $size: actual shared components, stable fallback geometry',
+        '$theme $size: actual shared components, solid, stable geometry',
         (tester) async {
           await _pump(tester, size: size, theme: theme, scale: 2);
           expect(tester.takeException(), isNull);
-          expect(_layers(tester), 2, reason: 'top and bottom, no row filters');
+          expect(_layers(tester), 0, reason: 'no filter: top, bottom or rows');
           final header = tester.getRect(find.byType(HermesAppBar));
           final dock = tester.getRect(find.byType(DockBar));
           final rows = tester.getRect(find.byKey(_list));
@@ -171,20 +172,61 @@ void main() {
             ),
             findsNothing,
           );
+          // Carril M (barrido de cristal líquido): HermesAppBar ya no envuelve
+          // su barra en HermesGlassStrip ni declara material líquido.
           expect(
-            tester
-                .widget<HermesGlassStrip>(
-                  find.descendant(
-                    of: find.byType(HermesAppBar),
-                    matching: find.byType(HermesGlassStrip),
-                  ),
-                )
-                .liquid,
-            HermesLiquid.header,
+            find.descendant(
+              of: find.byType(HermesAppBar),
+              matching: find.byType(HermesGlassStrip),
+            ),
+            findsNothing,
           );
+          expect(
+            find.descendant(
+              of: find.byType(DockBar),
+              matching: find.byType(FrostedBackdrop),
+            ),
+            findsNothing,
+          );
+          // The header hands out no glass: its pieces are solid.
+          expect(
+            HermesGlassStrip.of(
+              tester.element(
+                find
+                    .descendant(
+                      of: find.byType(HermesAppBar),
+                      matching: find.byType(AppBar),
+                    )
+                    .first,
+              ),
+            ),
+            isNull,
+          );
+          // The dock's «transparency» is a solid tone: its tint laid on the
+          // page, opaque, with its border.
+          final colors = AppTheme.fromId(theme).hermes;
+          final visual = resolveDockVisual(
+            colors,
+            const DockStyle(transparency: .6),
+          );
+          final dockSurface = find
+              .descendant(
+                of: find.byType(DockBar),
+                matching: find.byType(DecoratedBox),
+              )
+              .first;
+          expect(HermesGlassStrip.of(tester.element(dockSurface)), isNull);
+          BoxDecoration dockFill() =>
+              tester.widget<DecoratedBox>(dockSurface).decoration
+                  as BoxDecoration;
+          final solid = Color.alphaBlend(visual.background, colors.background);
+          expect(dockFill().color!.a, 1);
+          expect(dockFill().color, solid);
+          expect(dockFill().border, Border.all(color: visual.border));
           FrostedBackdropPolicy.effectCeiling.value = HermesGlassTier.chrome;
           await tester.pump();
           expect(_layers(tester), 0);
+          expect(dockFill().color, solid);
           expect(tester.getRect(find.byType(HermesAppBar)), header);
           expect(tester.getRect(find.byType(DockBar)), dock);
           expect(tester.getRect(find.byKey(_list)), rows);
@@ -212,13 +254,6 @@ void main() {
       }
       await tester.pumpAndSettle();
       final surface = find.byKey(const ValueKey('hermes-menu'));
-      expect(
-        find.descendant(
-          of: surface,
-          matching: find.byType(HermesLiquidSurface),
-        ),
-        findsNothing,
-      );
       expect(
         find.descendant(of: surface, matching: find.byType(HermesGlassStrip)),
         findsNothing,

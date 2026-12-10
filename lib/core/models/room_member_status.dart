@@ -140,8 +140,11 @@ final class BotLiveStatus {
         running = null;
       }
       if (e.kind == 'message.user') {
-        // A new user message answers the room's previous request for input.
-        if (question?.threadId == e.threadId) question = null;
+        // A new user message answers the room's previous request for input;
+        // a cron job's post (issue #238) is no answer from the owner.
+        if (e.actor.isOwner && question?.threadId == e.threadId) {
+          question = null;
+        }
         if (running?.activity.threadId == e.threadId) running = null;
       }
       if (!belongs(e)) continue;

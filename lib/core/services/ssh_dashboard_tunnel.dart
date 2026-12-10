@@ -66,6 +66,53 @@ abstract interface class TunnelClient {
 /// The person's answer to a new or changed server key.
 typedef HostKeyDecision = Future<bool> Function(SshHostKeyPrompt prompt);
 
+/// A connection timeout that does not count the time the person spends
+/// reading a server key: the clock stops while a [wrap]ped decision is open
+/// and starts again, whole, after the answer. Without it, reading the
+/// fingerprint and then trusting it ended in «Timed out (host/port
+/// unreachable)» (Android integration, 28 Nov: 20 s tunnel / 15 s terminal).
+final class HostKeyClock {
+  HostKeyClock(this.limit);
+
+  final Duration limit;
+  final Completer<void> _expired = Completer<void>();
+  Timer? _timer;
+  int _deciding = 0;
+  bool _stopped = false;
+
+  /// [decide], with the clock stopped while it is open.
+  HostKeyDecision wrap(HostKeyDecision decide) => (prompt) async {
+    _deciding++;
+    _timer?.cancel();
+    try {
+      return await decide(prompt);
+    } finally {
+      _deciding--;
+      _arm();
+    }
+  };
+
+  void _arm() {
+    if (_stopped || _deciding > 0) return;
+    _timer?.cancel();
+    _timer = Timer(limit, () {
+      if (!_expired.isCompleted) _expired.complete();
+    });
+  }
+
+  /// [work], or a [TimeoutException] once [limit] passed outside decisions.
+  Future<T> guard<T>(Future<T> work) {
+    _arm();
+    return Future.any<T>([
+      work,
+      _expired.future.then<T>((_) => throw TimeoutException(null, limit)),
+    ]).whenComplete(() {
+      _stopped = true;
+      _timer?.cancel();
+    });
+  }
+}
+
 /// What a tunnel needs to exist: the SSH login and the Dashboard it reaches.
 class TunnelSpec {
   const TunnelSpec({
@@ -309,10 +356,11 @@ class SshDashboardTunnel {
 
   Future<TunnelClient> _connect(HostKeyDecision onHostKey) async {
     try {
-      final client = await clientFactory(
-        spec,
-        onHostKey,
-      ).timeout(limits.connectTimeout);
+      // The time spent reading a server key does not count (HostKeyClock).
+      final clock = HostKeyClock(limits.connectTimeout);
+      final client = await clock.guard(
+        clientFactory(spec, clock.wrap(onHostKey)),
+      );
       unawaited(
         client.done.then((_) {}, onError: (Object _) {}).whenComplete(() {
           if (identical(_client, client)) _client = null;
@@ -339,7 +387,18 @@ class SshDashboardTunnel {
   }
 
   Future<void> _bind() async {
+    final gen = _generation;
     final server = await serverFactory(_lastPort);
+    if (gen != _generation) {
+      // Suspended or closed while the port was being bound: nobody owns
+      // this listener any more. Throwing also keeps a resume from dialling.
+      try {
+        await server.close();
+      } catch (_) {
+        // Already gone.
+      }
+      throw const SshTunnelException(SshTunnelFailure.ssh);
+    }
     final previous = _lastPort;
     _server = server;
     _lastPort = server.port;
@@ -456,6 +515,10 @@ class SshDashboardTunnels with WidgetsBindingObserver {
   final TunnelServerFactory serverFactory;
   final _tunnels = <String, SshDashboardTunnel>{};
   final _holds = <String, int>{};
+
+  /// The pending hold timers of each tunnel. A hold no longer listed here
+  /// was dropped with its tunnel: releasing it later changes nothing.
+  final _holdTimers = <String, Set<Timer>>{};
   Timer? _graceTimer;
   bool _background = false;
 
@@ -545,6 +608,9 @@ class SshDashboardTunnels with WidgetsBindingObserver {
   Future<void> close(String id) async {
     final t = _tunnels.remove(id);
     _holds.remove(id);
+    for (final timer in _holdTimers.remove(id) ?? const <Timer>{}) {
+      timer.cancel();
+    }
     await t?.close();
   }
 
@@ -566,12 +632,14 @@ class SshDashboardTunnels with WidgetsBindingObserver {
   /// lets go by itself after [maxHold].
   VoidCallback hold(String id) {
     _holds[id] = (_holds[id] ?? 0) + 1;
-    var released = false;
     late final Timer timer;
     void release() {
-      if (released) return;
-      released = true;
+      // Released already, or its tunnel was closed (and maybe opened again
+      // under the same id): the count is no longer this hold's to lower.
+      final timers = _holdTimers[id];
+      if (timers == null || !timers.remove(timer)) return;
       timer.cancel();
+      if (timers.isEmpty) _holdTimers.remove(id);
       final left = (_holds[id] ?? 1) - 1;
       if (left <= 0) {
         _holds.remove(id);
@@ -582,6 +650,7 @@ class SshDashboardTunnels with WidgetsBindingObserver {
     }
 
     timer = Timer(maxHold, release);
+    (_holdTimers[id] ??= <Timer>{}).add(timer);
     return release;
   }
 
@@ -667,6 +736,9 @@ TunnelClientFactory sshTunnelClientFactory(SshManager manager) =>
         spec.credentials,
         hostKeyScopes: [SshManager.serverScope(spec.ssh.host, spec.ssh.port)],
         onHostKey: onHostKey,
+        // A key accepted here also replaces an older one kept by the
+        // connection's own record (its terminal and files).
+        replaceScopes: [spec.id],
       );
       // The transport can fail on its own too; nobody awaits that future.
       unawaited(client.done.then((_) {}, onError: (Object _) {}));

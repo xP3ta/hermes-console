@@ -162,9 +162,9 @@ const List<SherpaSttModel> kSherpaSttModels = [
     encoder: 'encoder.int8.onnx',
     decoder: 'decoder.int8.onnx',
     joiner: 'joiner.int8.onnx',
-    archiveBytes: 487170055,
+    archiveBytes: 487211443,
     archiveSha256:
-        '5793d0fd397c5778d2cf2126994d58e9d56b1be7c04d13c7a15bb1b4eafb16bf',
+        '1495e91b59d7fc53ddca91f3431758ec99f8fa253fdb0e1e851be0f72b14b0f9',
   ),
 ];
 

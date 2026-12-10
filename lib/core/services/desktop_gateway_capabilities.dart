@@ -28,6 +28,10 @@ enum DesktopGatewayCapability {
   turnSide,
   turnBranch,
   gitReview,
+
+  /// `GET /api/git/review/rev-parse` alone («Último turno»): a Hermes with
+  /// the Git panel but without this route keeps the panel (review 3 F2-1).
+  gitLastTurn,
 }
 
 enum DesktopGatewayCapabilityState { unknown, supported, unsupported, invalid }

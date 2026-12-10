@@ -7,6 +7,7 @@ import 'package:hermes_android/core/bots/ui/room/room_prefs.dart';
 import 'package:hermes_android/core/bots/ui/room/room_screen.dart';
 import 'package:hermes_android/core/models/hosted_groups.dart';
 import 'package:hermes_android/core/theme/app_theme.dart';
+import 'package:hermes_android/core/widgets/floating_chat_header.dart';
 import 'package:hermes_android/l10n/app_localizations.dart';
 
 import '../../support/inter_font.dart';
@@ -167,6 +168,15 @@ Map<String, dynamic> _inThread(Map<String, dynamic> event, String thread) {
 Finder get _transcript => find.byKey(const ValueKey('room-transcript'));
 Finder get _pill => find.byKey(const ValueKey('room-new-pill'));
 Finder get _divider => find.byKey(const ValueKey('room-new-since'));
+
+/// The transcript runs under the floating header, which reserves its whole
+/// extent above the first row: 104 dp since the notice lane counts in it
+/// (2b218b6f; it was 64). The test view has no status bar inset.
+final double _headerHeight = FloatingChatHeader.heightFor(TextScaler.noScaling);
+
+/// What a landing may leave between the header and the divider: the room's
+/// landing context (56) and some slack, as when the header was 64 (< 160).
+const double _aboveDivider = 96;
 
 String? _pillText(WidgetTester tester) {
   if (_pill.evaluate().isEmpty) return null;
@@ -530,12 +540,12 @@ void main() {
       final dividerTop = tester.getTopLeft(_divider).dy;
       expect(
         dividerTop,
-        greaterThanOrEqualTo(listTop),
-        reason: 'the divider is on screen',
+        greaterThanOrEqualTo(listTop + _headerHeight),
+        reason: 'the divider is on screen, below the header',
       );
       expect(
         dividerTop,
-        lessThan(listTop + 160),
+        lessThan(listTop + _headerHeight + _aboveDivider),
         reason: 'the divider sits at the top, with a little context',
       );
       final first = 'room-message-${replies.first['event_id']}';
@@ -641,7 +651,10 @@ void main() {
       final listTop = tester.getTopLeft(_transcript).dy;
       expect(
         tester.getTopLeft(_divider).dy,
-        inInclusiveRange(listTop, listTop + 160),
+        inInclusiveRange(
+          listTop + _headerHeight,
+          listTop + _headerHeight + _aboveDivider,
+        ),
       );
       expect(_pill, findsNothing);
     });

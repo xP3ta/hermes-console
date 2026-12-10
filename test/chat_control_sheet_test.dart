@@ -35,7 +35,6 @@ ChatControlLabels _labels({String? panelOpen}) => ChatControlLabels(
   extensions: 'Extensions',
   content: 'Artifacts',
   prompts: 'Prompts',
-  showPinnedPrompt: 'Show pinned prompt',
   branch: 'Branch chat',
   findInChat: 'Search this chat',
   newChat: 'New chat',
@@ -49,7 +48,6 @@ const _actionOrder = <String>[
   'refresh',
   'content',
   'prompts',
-  'show-pinned-prompt',
   'branch',
   'details',
   'cron',
@@ -71,7 +69,6 @@ Widget _app({
   bool showCron = true,
   bool branch = true,
   bool recovery = true,
-  bool pinned = true,
   bool extensions = true,
   List<ChatWorkspaceEntry>? workspace,
   ThemeData? theme,
@@ -127,7 +124,6 @@ Widget _app({
         onRefresh: hit('refresh'),
         onContent: hit('content'),
         onPrompts: hit('prompts'),
-        onShowPinnedPrompt: pinned ? hit('show-pinned-prompt') : null,
         onBranch: branch ? hit('branch') : null,
         onDetails: hit('details'),
         onCron: hit('cron'),
@@ -427,18 +423,20 @@ void main() {
       // the raw token gave 2.93:1 in Console dark), its hue kept.
       final red = HermesFloatingSurface.windowInk(colors, colors.error);
       expect(text.style?.color, red);
-      final hue = (HSLColor.fromColor(red).hue -
-              HSLColor.fromColor(colors.error).hue)
-          .abs();
+      final hue =
+          (HSLColor.fromColor(red).hue - HSLColor.fromColor(colors.error).hue)
+              .abs();
       expect(hue > 180 ? 360 - hue : hue, lessThan(2));
       expect(
         ThemeContrast.ratio(red, HermesChrome.of(colors).opaque),
         greaterThanOrEqualTo(4.5 - 0.01),
       );
       expect(
-        tester.widget<Icon>(
-          find.descendant(of: _row('delete'), matching: find.byType(Icon)),
-        ).color,
+        tester
+            .widget<Icon>(
+              find.descendant(of: _row('delete'), matching: find.byType(Icon)),
+            )
+            .color,
         red,
       );
       // A line keeps it apart from the actions.
@@ -465,10 +463,7 @@ void main() {
           matching: find.text('Delete conversation'),
         ),
       );
-      expect(
-        text.style?.color,
-        AppTheme.hermesRedDark.hermes.textDisabled,
-      );
+      expect(text.style?.color, AppTheme.hermesRedDark.hermes.textDisabled);
       semantics.dispose();
     });
 
@@ -485,20 +480,12 @@ void main() {
       _app(
         branch: false,
         recovery: false,
-        pinned: false,
         showCron: false,
         showDetails: false,
         extensions: false,
       ),
     );
-    for (final id in [
-      'branch',
-      'recovery',
-      'show-pinned-prompt',
-      'cron',
-      'details',
-      'extensions',
-    ]) {
+    for (final id in ['branch', 'recovery', 'cron', 'details', 'extensions']) {
       expect(_row(id), findsNothing, reason: id);
     }
     for (final id in ['refresh', 'content', 'prompts']) {
@@ -527,9 +514,14 @@ void main() {
           HermesFloatingSurface.windowInk(colors, colors.textPrimary),
         );
         expect(
-          tester.widget<Icon>(
-            find.descendant(of: _row('content'), matching: find.byType(Icon)),
-          ).color,
+          tester
+              .widget<Icon>(
+                find.descendant(
+                  of: _row('content'),
+                  matching: find.byType(Icon),
+                ),
+              )
+              .color,
           chrome.mutedInk,
         );
         final title = tester.widget<Text>(find.text('Synthetic conversation'));
@@ -749,4 +741,51 @@ void main() {
       expect(find.text('PANELS'), findsOneWidget);
     });
   }
+
+  testWidgets('«What\'s shown» sits after Artifacts, with its value, only '
+      'when the chat offers it', (tester) async {
+    var opened = 0;
+    Widget sheet({required bool offered}) => MaterialApp(
+      theme: AppTheme.hermesRedDark,
+      home: Scaffold(
+        body: ChatControlSheet(
+          labels: ChatControlLabels(
+            title: 'This conversation',
+            refresh: 'Refresh',
+            details: 'Details',
+            cron: 'Schedule',
+            delete: 'Delete conversation',
+            readOnly: 'Read only',
+            content: 'Artifacts',
+            prompts: 'Prompts',
+            display: offered ? "What's shown" : null,
+            displayValue: offered ? 'Custom' : null,
+          ),
+          conversationTitle: 'Synthetic conversation',
+          onRefresh: () {},
+          onContent: () {},
+          onPrompts: () {},
+          onDisplay: offered ? () => opened++ : null,
+        ),
+      ),
+    );
+    await tester.pumpWidget(sheet(offered: false));
+    expect(_row('display'), findsNothing);
+    await tester.pumpWidget(sheet(offered: true));
+    expect(_row('display'), findsOneWidget);
+    expect(
+      tester.getTopLeft(_row('display')).dy,
+      greaterThan(tester.getTopLeft(_row('content')).dy),
+    );
+    expect(
+      tester.getTopLeft(_row('display')).dy,
+      lessThan(tester.getTopLeft(_row('prompts')).dy),
+    );
+    expect(
+      find.descendant(of: _row('display'), matching: find.text('Custom')),
+      findsOneWidget,
+    );
+    await tester.tap(_row('display'));
+    expect(opened, 1);
+  });
 }

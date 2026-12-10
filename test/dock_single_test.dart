@@ -16,7 +16,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/config/feature_flags.dart';
 import 'package:hermes_android/core/screens/cron_screen.dart';
 import 'package:hermes_android/core/screens/gesture_dock_settings_screen.dart';
-import 'package:hermes_android/core/screens/settings_screen.dart';
+import 'package:hermes_android/core/screens/look_feel_screen.dart';
 import 'package:hermes_android/core/services/connection_manager.dart';
 import 'package:hermes_android/core/services/dock_preferences_store.dart';
 import 'package:hermes_android/core/shell/dock_geometry.dart';
@@ -181,8 +181,9 @@ void main() {
       final manager = await ConnectionManager.create(
         await SharedPreferences.getInstance(),
       );
+      // L7: both live on the one Aspecto screen of Ajustes.
       await tester.pumpWidget(
-        _app(SettingsScreen(connection: _connection, connManager: manager)),
+        _app(LookFeelScreen(connection: _connection, connManager: manager)),
       );
       await tester.pump();
       final list = find.byType(Scrollable).first;

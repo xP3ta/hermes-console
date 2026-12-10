@@ -24,13 +24,19 @@ final class DashboardCapabilitiesRest implements CapabilitiesRest {
     }
   }
 
+  /// How long one list read may take: a margin for six lists asked at once
+  /// of a server that discovers its ~80 plugins for the plugins hub, the
+  /// plugin catalog and the MCP servers (~3.5 s each measured out of
+  /// process); the default is 10 s. Desktop's fetch deadline is 30 s.
+  static const Duration readTimeout = Duration(seconds: 30);
+
   @override
   Future<Map<String, dynamic>> get(String endpoint) async {
     // `GET /api/skills` answers a bare JSON list.
     if (endpoint.split('?').first == 'skills') {
       return {'data': await client.apiGetList(endpoint)};
     }
-    return client.apiGet(endpoint);
+    return client.apiGetWithin(endpoint, timeout: readTimeout);
   }
 
   @override

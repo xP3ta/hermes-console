@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/screens/about_screen.dart';
 import 'package:hermes_android/core/screens/app_settings_screen.dart';
 import 'package:hermes_android/core/screens/gateway_manager_screen.dart';
+import 'package:hermes_android/core/screens/look_feel_screen.dart';
 import 'package:hermes_android/core/screens/notification_settings_screen.dart';
 import 'package:hermes_android/core/screens/settings_screen.dart';
 import 'package:hermes_android/core/screens/tools_hub_screen.dart';
@@ -19,7 +20,7 @@ import 'support/nav_harness.dart';
 /// The row of Ajustes that leads to each part of the full list.
 const _rowOf = <SettingsSection, String>{
   SettingsSection.connection: 'instances',
-  SettingsSection.appearance: 'appearance-more',
+  SettingsSection.appearance: 'appearance',
   SettingsSection.chat: 'chat',
   SettingsSection.voice: 'voice-app',
   SettingsSection.notifications: 'notifications',
@@ -30,8 +31,9 @@ const _rowOf = <SettingsSection, String>{
 };
 
 /// A key each part's screen must show, proof that its cards came along.
+/// Aspecto is not a [SettingsSectionScreen] (L7: it is its one screen,
+/// [LookFeelScreen]); its proof is below, apart.
 const _proof = <SettingsSection, String>{
-  SettingsSection.appearance: 'settings-dock',
   SettingsSection.chat: 'settings-reactions',
   SettingsSection.security: 'settings-vault',
   SettingsSection.system: 'maint-nav-test',
@@ -98,6 +100,16 @@ void main() {
     });
   }
 
+  testWidgets('appearance: one tap on its row shows the Aspecto screen and '
+      'its controls', (tester) async {
+    await _pump(tester, size: const Size(390, 6000));
+    await tester.tap(find.byKey(const ValueKey('tool-appearance')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(LookFeelScreen), findsOneWidget);
+    expect(find.byKey(const ValueKey('settings-dock')), findsOneWidget);
+  });
+
   testWidgets('Voz, which only the full list had, opens from its own row', (
     tester,
   ) async {
@@ -157,7 +169,8 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.byKey(const ValueKey('settings-all-badge')), findsNothing);
-    for (final key in _proof.values) {
+    // Aspecto is one row there, the way into its screen (L7).
+    for (final key in [..._proof.values, 'settings-appearance']) {
       expect(find.byKey(ValueKey(key)), findsOneWidget, reason: key);
     }
   });

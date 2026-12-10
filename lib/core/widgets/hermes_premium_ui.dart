@@ -844,6 +844,11 @@ class HermesSegment<T> {
   /// segment may still be the selected one.
   final bool enabled;
 
+  /// The shorter form of [label] (without its count) a control with
+  /// [HermesSegmentedControl.fitLabels] shows when the whole one does not
+  /// fit. Screen readers still hear [label].
+  final String? compactLabel;
+
   const HermesSegment({
     required this.value,
     required this.label,
@@ -852,6 +857,7 @@ class HermesSegment<T> {
     this.flex = 1,
     this.horizontalPadding = 13,
     this.enabled = true,
+    this.compactLabel,
   }) : assert(flex > 0),
        assert(horizontalPadding >= 0);
 }
@@ -866,14 +872,150 @@ class HermesSegmentedControl<T> extends StatelessWidget {
   /// in place over a list scrolling under it.
   final bool floating;
 
+  /// How tall each segment is at least (its touch target).
+  final double minSegmentHeight;
+
+  /// Every label is read whole, never cut with «…» (m1474: «Pull requests ·
+  /// 2» on a 390 dp phone). Equal shares while each label fits its own;
+  /// otherwise each segment takes its label's width and the rest is shared;
+  /// then the segments' padding narrows to [fitPadding]; then, one segment
+  /// at a time, its [HermesSegment.compactLabel]; and if not even that fits,
+  /// the segments scroll, whole, as with the reader's large text.
+  final bool fitLabels;
+
+  /// The narrowest side padding of a segment with [fitLabels].
+  static const double fitPadding = 6;
+
   const HermesSegmentedControl({
     required this.value,
     required this.segments,
     required this.onChanged,
     this.semanticLabel,
     this.floating = false,
+    this.minSegmentHeight = componentMinimumTapTarget - 4,
+    this.fitLabels = false,
     super.key,
   });
+
+  /// The text of a segment's label (selected or not, measured bold so the
+  /// widths never move with the selection).
+  static TextStyle? labelStyle(ThemeData theme, {required bool selected}) =>
+      theme.textTheme.labelLarge?.copyWith(
+        color: selected ? theme.hermes.textPrimary : theme.hermes.textSecondary,
+        // The chosen one is bold, in every look.
+        fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+        letterSpacing: 0,
+      );
+
+  /// How [fitLabels] lays the segments in [width]: each one's width, label
+  /// and side padding; null when no form fits (the segments scroll).
+  List<({double width, String label, double padding})>? _fit(
+    BuildContext context,
+    double width,
+  ) {
+    final theme = Theme.of(context);
+    final style = labelStyle(theme, selected: true);
+    final scaler = MediaQuery.textScalerOf(context);
+    final direction = Directionality.of(context);
+    final locale = Localizations.maybeLocaleOf(context);
+    double measure(String text) {
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: style),
+        textDirection: direction,
+        textScaler: scaler,
+        // As the label paints: the locale picks the fallback fonts.
+        locale: locale,
+        maxLines: 1,
+      )..layout();
+      final measured = painter.width;
+      painter.dispose();
+      // A pixel of margin for rounding: a label is never one short.
+      return measured.ceilToDouble() + 1;
+    }
+
+    final full = [
+      for (final s in segments)
+        s.count == null ? s.label : '${s.label} ${s.count}',
+    ];
+    final fullWidths = [for (final label in full) measure(label)];
+    // Equal shares (by flex), as without [fitLabels], when each fits.
+    var flexes = 0;
+    for (final s in segments) {
+      flexes += s.flex;
+    }
+    final shares = [for (final s in segments) width * s.flex / flexes];
+    var even = true;
+    for (var i = 0; i < segments.length; i++) {
+      if (fullWidths[i] + 2 * segments[i].horizontalPadding > shares[i]) {
+        even = false;
+        break;
+      }
+    }
+    if (even) {
+      return [
+        for (var i = 0; i < segments.length; i++)
+          (
+            width: shares[i],
+            label: full[i],
+            padding: segments[i].horizontalPadding,
+          ),
+      ];
+    }
+    // The forms tried, in order: every label whole; then, one segment at a
+    // time (the one that saves most first), its compact label, so a count
+    // that fits is never dropped with another that does not.
+    final forms = [(labels: full, measured: fullWidths)];
+    final shorter =
+        [
+          for (var i = 0; i < segments.length; i++)
+            if (segments[i].compactLabel case final compact?
+                when compact != full[i])
+              (index: i, label: compact, width: measure(compact)),
+        ]..sort(
+          (a, b) => (fullWidths[b.index] - b.width).compareTo(
+            fullWidths[a.index] - a.width,
+          ),
+        );
+    for (final short in shorter) {
+      final last = forms.last;
+      forms.add((
+        labels: [...last.labels]..[short.index] = short.label,
+        measured: [...last.measured]..[short.index] = short.width,
+      ));
+    }
+    for (final (:labels, :measured) in forms) {
+      // Each by its content, the rest shared by flex: the segments' own
+      // padding, then the narrow one.
+      for (final narrow in [false, true]) {
+        final paddings = [
+          for (final s in segments)
+            narrow
+                ? (s.horizontalPadding < fitPadding
+                      ? s.horizontalPadding
+                      : fitPadding)
+                : s.horizontalPadding,
+        ];
+        var needed = 0.0;
+        for (var i = 0; i < segments.length; i++) {
+          needed += measured[i] + 2 * paddings[i];
+        }
+        if (needed > width) continue;
+        final extra = width - needed;
+        return [
+          for (var i = 0; i < segments.length; i++)
+            (
+              width:
+                  measured[i] +
+                  2 * paddings[i] +
+                  extra * segments[i].flex / flexes,
+              label: labels[i],
+              padding: paddings[i],
+            ),
+        ];
+      }
+    }
+    return null;
+  }
 
   /// Pill: the track and the selected segment are fully round.
   static final BorderRadius pill = BorderRadius.circular(HermesRadius.tag);
@@ -916,66 +1058,17 @@ class HermesSegmentedControl<T> extends StatelessWidget {
     final scale = MediaQuery.textScalerOf(context).scale(1);
     final useScrollable = scale > 1.35;
     final glass = HermesGlassLook.of(context);
-    final selectedIndex = [for (final s in segments) s.value].indexOf(value);
-    // The selected pill slides from segment to segment (short, none with
-    // reduced motion). With the reader's large text the segments scroll and
-    // each one wears its own selected body instead.
-    final slides = !useScrollable && selectedIndex >= 0;
-    final children = [
-      for (final segment in segments)
-        _HermesSegmentButton<T>(
-          key: segment.key,
-          segment: segment,
-          selected: segment.value == value,
-          glass: glass,
-          paintsSelected: !slides,
-          onTap: segment.enabled ? () => onChanged(segment.value) : null,
-        ),
-    ];
-
-    final Widget row = useScrollable
-        ? SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(children: children),
-          )
-        : Row(
-            children: [
-              for (var index = 0; index < children.length; index++)
-                Expanded(flex: segments[index].flex, child: children[index]),
-            ],
-          );
-    final Widget inner = !slides
-        ? row
-        : LayoutBuilder(
+    final Widget inner = fitLabels && !useScrollable
+        ? LayoutBuilder(
             builder: (context, box) {
-              var total = 0;
-              var before = 0;
-              for (var i = 0; i < segments.length; i++) {
-                total += segments[i].flex;
-                if (i < selectedIndex) before += segments[i].flex;
-              }
-              final width = box.maxWidth.isFinite ? box.maxWidth : 0.0;
-              return Stack(
-                children: [
-                  AnimatedPositionedDirectional(
-                    key: const ValueKey('hermes-segmented-indicator'),
-                    duration: HermesMotion.duration(context, HermesMotion.base),
-                    curve: HermesMotion.standard,
-                    top: 0,
-                    bottom: 0,
-                    start: width * before / total,
-                    width: width * segments[selectedIndex].flex / total,
-                    child: IgnorePointer(
-                      child: DecoratedBox(
-                        decoration: selectedDecoration(theme, glass),
-                      ),
-                    ),
-                  ),
-                  row,
-                ],
-              );
+              final fit = box.maxWidth.isFinite
+                  ? _fit(context, box.maxWidth)
+                  : null;
+              // No form fits: the segments scroll, each one whole.
+              return _inner(theme, glass, scroll: fit == null, fit: fit);
             },
-          );
+          )
+        : _inner(theme, glass, scroll: useScrollable);
     final track = Padding(padding: const EdgeInsets.all(3), child: inner);
     return Semantics(
       container: true,
@@ -1004,6 +1097,98 @@ class HermesSegmentedControl<T> extends StatelessWidget {
             ),
     );
   }
+
+  /// The segments in a row ([fit]: each one's width, label and padding), or
+  /// scrolling whole ([scroll]).
+  Widget _inner(
+    ThemeData theme,
+    GlassMaterial? glass, {
+    required bool scroll,
+    List<({double width, String label, double padding})>? fit,
+  }) {
+    final selectedIndex = [for (final s in segments) s.value].indexOf(value);
+    // The selected pill slides from segment to segment (short, none with
+    // reduced motion). With the reader's large text the segments scroll and
+    // each one wears its own selected body instead.
+    final slides = !scroll && selectedIndex >= 0;
+    final children = [
+      for (var i = 0; i < segments.length; i++)
+        _HermesSegmentButton<T>(
+          key: segments[i].key,
+          segment: segments[i],
+          selected: segments[i].value == value,
+          glass: glass,
+          paintsSelected: !slides,
+          minHeight: minSegmentHeight,
+          shownLabel: fit?[i].label,
+          horizontalPadding: fit?[i].padding,
+          onTap: segments[i].enabled
+              ? () => onChanged(segments[i].value)
+              : null,
+        ),
+    ];
+
+    final Widget row = scroll
+        ? SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(children: children),
+          )
+        : Row(
+            children: [
+              for (var index = 0; index < children.length; index++)
+                fit == null
+                    ? Expanded(
+                        flex: segments[index].flex,
+                        child: children[index],
+                      )
+                    : SizedBox(width: fit[index].width, child: children[index]),
+            ],
+          );
+    if (!slides) return row;
+    return LayoutBuilder(
+      builder: (context, box) {
+        final double start;
+        final double width;
+        if (fit != null) {
+          var before = 0.0;
+          for (var i = 0; i < selectedIndex; i++) {
+            before += fit[i].width;
+          }
+          start = before;
+          width = fit[selectedIndex].width;
+        } else {
+          var total = 0;
+          var before = 0;
+          for (var i = 0; i < segments.length; i++) {
+            total += segments[i].flex;
+            if (i < selectedIndex) before += segments[i].flex;
+          }
+          final all = box.maxWidth.isFinite ? box.maxWidth : 0.0;
+          start = all * before / total;
+          width = all * segments[selectedIndex].flex / total;
+        }
+        return Stack(
+          children: [
+            AnimatedPositionedDirectional(
+              key: const ValueKey('hermes-segmented-indicator'),
+              duration: HermesMotion.duration(context, HermesMotion.base),
+              curve: HermesMotion.standard,
+              top: 0,
+              bottom: 0,
+              start: start,
+              width: width,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: selectedDecoration(theme, glass),
+                ),
+              ),
+            ),
+            row,
+          ],
+        );
+      },
+    );
+  }
 }
 
 class _HermesSegmentButton<T> extends StatelessWidget {
@@ -1022,30 +1207,36 @@ class _HermesSegmentButton<T> extends StatelessWidget {
     required this.segment,
     required this.selected,
     required this.onTap,
+    required this.minHeight,
     this.glass,
     this.paintsSelected = true,
+    this.shownLabel,
+    this.horizontalPadding,
     super.key,
   });
+
+  final double minHeight;
+
+  /// The label shown, when the control chose another form than the whole
+  /// one ([HermesSegment.compactLabel]); screen readers hear the whole one.
+  final String? shownLabel;
+
+  /// The side padding the control chose, or the segment's own.
+  final double? horizontalPadding;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.hermes;
     final profile = theme.hermesComponents.profile;
     final label = segment.count == null
         ? segment.label
         : '${segment.label} ${segment.count}';
     final corner = HermesSegmentedControl.pill;
     final text = Text(
-      label,
+      shownLabel ?? label,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: theme.textTheme.labelLarge?.copyWith(
-        color: selected ? colors.textPrimary : colors.textSecondary,
-        // The chosen one is bold, in every look.
-        fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-        letterSpacing: 0,
-      ),
+      style: HermesSegmentedControl.labelStyle(theme, selected: selected),
     );
 
     return Semantics(
@@ -1066,14 +1257,11 @@ class _HermesSegmentButton<T> extends StatelessWidget {
                   ? 0
                   : profile.motion.stateDurationMs.clamp(0, 220),
             ),
-            constraints: const BoxConstraints(
-              minHeight: componentMinimumTapTarget - 4,
-              minWidth: 92,
-            ),
-            padding: EdgeInsets.symmetric(
-              horizontal: segment.horizontalPadding,
-              vertical: 9,
-            ),
+            constraints: BoxConstraints(minHeight: minHeight, minWidth: 92),
+            // The side padding is not animated: with fitLabels it changes
+            // with the width the control gives at once, and animating it
+            // would cut the label with «…» for a moment.
+            padding: const EdgeInsets.symmetric(vertical: 9),
             decoration: selected && paintsSelected
                 ? HermesSegmentedControl.selectedDecoration(theme, glass)
                 : BoxDecoration(
@@ -1081,10 +1269,17 @@ class _HermesSegmentButton<T> extends StatelessWidget {
                     borderRadius: corner,
                   ),
             alignment: Alignment.center,
-            child: ExcludeSemantics(
-              // Only a segment that cannot be chosen is dimmed; every other
-              // segment is built exactly as before.
-              child: onTap == null ? Opacity(opacity: 0.45, child: text) : text,
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: horizontalPadding ?? segment.horizontalPadding,
+              ),
+              child: ExcludeSemantics(
+                // Only a segment that cannot be chosen is dimmed; every other
+                // segment is built exactly as before.
+                child: onTap == null
+                    ? Opacity(opacity: 0.45, child: text)
+                    : text,
+              ),
             ),
           ),
         ),
@@ -1625,26 +1820,25 @@ class _HermesEditorialBlock extends StatelessWidget {
 
     if (!floating) return content;
 
-    // Floating chrome: an opaque, shadowed shell so this row can be
-    // anchored as an overlay (e.g. above a chat composer) instead of
-    // sitting flat inside a Column. Radius 22 mirrors the app's other
-    // floating surfaces and still reads as a pill at a compact height.
-    // The shadow lives on an outer, unclipped box so the inner Material's
-    // antialiased clip never crops it.
+    // Floating chrome: an opaque shell, cut out by the chrome's hairline,
+    // so this row can be anchored as an overlay (e.g. above a chat
+    // composer) instead of sitting flat inside a Column. Radius 22 mirrors
+    // the app's other floating surfaces and still reads as a pill at a
+    // compact height. The chrome's shadow (none while solid, L3b) lives on
+    // an outer, unclipped box so the inner Material's antialiased clip never
+    // crops it.
+    final chrome = HermesChrome.of(colors);
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(22),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.32),
-            blurRadius: 24,
-            offset: const Offset(0, 10),
-          ),
-        ],
+        boxShadow: chrome.shadow,
       ),
       child: Material(
         color: colors.surface,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(22),
+          side: BorderSide(color: chrome.line),
+        ),
         clipBehavior: Clip.antiAlias,
         child: content,
       ),
@@ -1898,7 +2092,7 @@ class HermesComposerSurface extends StatelessWidget {
           width: focused ? 1.15 : 1,
         ),
         // Over the glass a shadow would darken what shows through.
-        boxShadow: glass == null ? chrome.shadow : null,
+        boxShadow: glass == null ? HermesChrome.floatingShadow : null,
       ),
       child: child,
     );

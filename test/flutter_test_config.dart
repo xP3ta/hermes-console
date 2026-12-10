@@ -1,9 +1,12 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/bots/ui/roster/living_bot_face.dart';
+import 'package:hermes_android/core/companion/render/spritesheet_renderer.dart';
 import 'package:hermes_android/core/config/feature_flags.dart';
 import 'package:hermes_android/core/services/cold_start_tail_cipher.dart';
+import 'package:hermes_android/core/services/screen_read_timing.dart';
 import 'package:hermes_android/core/services/shared_gateway_pool.dart';
 import 'package:hermes_android/core/widgets/mascot/mascot_sprite.dart';
 import 'package:sqflite/sqflite.dart' as sqflite;
@@ -19,6 +22,9 @@ Future<void> testExecutable(FutureOr<void> Function() testMain) async {
   debugLivingBotFacesStill = true;
   // Same for the header mascot: still poses, no frame timers.
   debugMascotSpritesStill = true;
+  // And the pets drawn from a spritesheet: the chat header's moves since
+  // barra-1463 (tramo 5); still frames, no frame timers.
+  debugSpritesheetRenderersStill = true;
   // The shared pool lingers 5 min after the last release in the app; widget
   // suites keep the immediate close so no timer outlives the tree. Pool and
   // listener tests opt in with SharedGatewayPool.forTesting(linger: …).
@@ -45,6 +51,11 @@ Future<void> testExecutable(FutureOr<void> Function() testMain) async {
   );
   await databaseFactoryFfi.setDatabasesPath(databaseDirectory.path);
   sqflite.databaseFactory = databaseFactoryFfi;
+  // `[lecturas]` keeps the open screen in static state: every test starts
+  // and ends with none, so a screen an earlier test mounted (or the 2 s
+  // claim of its opening) never leaks into the next one.
+  setUp(ScreenReadTiming.reset);
+  tearDown(ScreenReadTiming.reset);
   try {
     await testMain();
   } finally {

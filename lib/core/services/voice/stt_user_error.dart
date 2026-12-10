@@ -77,3 +77,38 @@ SttCaptureFailureKind? classifySttCaptureFailure(String message) {
   }
   return null;
 }
+
+/// Why the phone's recogniser ended the composer's dictation before any word.
+enum SttDictationEndKind {
+  /// It heard no words: a silence, or speech it could not make out.
+  nothingHeard,
+
+  /// The recogniser itself failed (Android's `error_client`).
+  recognizerFailed,
+}
+
+/// The phone's recogniser ended the composer's dictation on its own and no
+/// word was heard. The composer says so instead of recording with nothing.
+final class SttDictationEnded implements SttUserFacingError {
+  const SttDictationEnded(this.kind);
+
+  final SttDictationEndKind kind;
+
+  @override
+  String toString() => 'SttDictationEnded(${kind.name})';
+}
+
+/// How an Android recogniser [message] ends a continuous dictation, or null
+/// when it does not. Only the composer's dictation reads it: the voice
+/// conversation keeps treating a silence as an empty take.
+SttDictationEndKind? classifySttDictationEnd(String message) {
+  final text = message.toLowerCase();
+  if (text.contains('error_no_match') ||
+      text.contains('error_speech_timeout')) {
+    return SttDictationEndKind.nothingHeard;
+  }
+  if (text.contains('error_client')) {
+    return SttDictationEndKind.recognizerFailed;
+  }
+  return null;
+}

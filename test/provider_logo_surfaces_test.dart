@@ -124,10 +124,11 @@ void main() {
       await _pump(tester, theme);
       final colors = theme.hermes;
 
-      // Active card: the active model's maker, in the accent.
+      // Active card: the active model's family (L2: Claude's own mark for a
+      // Claude model), in the accent.
       final active = find.byKey(const ValueKey('provider-logo-active-model'));
       expect(active, findsOneWidget);
-      expect(tester.widget<ProviderLogo>(active).spec.id, 'anthropic');
+      expect(tester.widget<ProviderLogo>(active).spec.id, 'claude');
       expect(_tintOf(tester, active), colors.accent);
 
       // Provider rows.

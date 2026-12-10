@@ -1,4 +1,5 @@
 import 'package:hermes_android/core/design/hicons.dart';
+
 import 'dart:async';
 import 'dart:io';
 
@@ -22,6 +23,7 @@ import '../widgets/chat_content_thumbnail.dart';
 import '../widgets/console_loader.dart';
 import '../widgets/hermes_app_bar.dart';
 import '../widgets/hermes_ui.dart' show HermesSecondaryButton;
+import 'artifacts_screen.dart' show keptArtifactsFor;
 import 'chat_screen.dart';
 
 /// The widest a thumbnail grows before another column fits: more columns on
@@ -42,10 +44,15 @@ class GalleryScreen extends StatefulWidget {
     this.source,
     this.openChat,
     this.download,
+    this.connManager,
     super.key,
   });
 
   final SavedConnection connection;
+
+  /// Whose active profile keeps the last list on the phone; the app's by
+  /// default. Without one nothing is kept.
+  final ConnectionManager? connManager;
 
   /// Where the conversations are read from; the connection's Dashboard by
   /// default (tests inject a fake).
@@ -89,6 +96,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
     _controller = GlobalArtifactsController(
       source: source,
       cacheKey: widget.connection.id,
+      kept: keptArtifactsFor(context, widget.connection, widget.connManager),
     )..addListener(_changed);
     _thumbnails = ChatContentThumbnailLoader(
       fetch: (item) => artifactImageFile(
@@ -291,9 +299,30 @@ class _GalleryScreenState extends State<GalleryScreen> {
             ),
           ),
         ),
-      if (state.phase == GlobalArtifactsPhase.indexing ||
+      // Over the images already shown, a thin line while the read
+      // refreshes them.
+      if (_controller.showsPrevious)
+        const SliverToBoxAdapter(
+          child: Padding(
+            key: ValueKey('gallery-refreshing'),
+            padding: EdgeInsets.only(bottom: HermesSpace.x3),
+            child: LinearProgressIndicator(minHeight: 2),
+          ),
+        )
+      else if (state.phase == GlobalArtifactsPhase.indexing ||
           state.phase == GlobalArtifactsPhase.listing)
         SliverToBoxAdapter(child: _Progress(state: state)),
+      if (_controller.refreshFailed)
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: HermesSpace.x3),
+            child: Text(
+              strings.botDelivStale,
+              key: const ValueKey('gallery-stale'),
+              style: HermesType.support.copyWith(color: colors.warning),
+            ),
+          ),
+        ),
       if (state.skipped > 0)
         SliverToBoxAdapter(
           child: Padding(

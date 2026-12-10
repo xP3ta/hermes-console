@@ -218,4 +218,14 @@ const Map<String, String> notifZh = {
   // Chinese name-list punctuation templates.
   "joinNamesPair": "{first}{conjunction}{second}",
   "joinNamesHead": "{first}、{second}",
+  "hilNeedApproval": "请求许可",
+  "hilNeedSignedOut": "需要登录",
+  "hilNeedProposal": "等待你确认",
+  "hilNeedHostKey": "需要确认电脑",
+  "hilNeedLimit": "排队中：等待空位",
+  "workNeedSignedOut": "{who} 未登录",
+  "workNeedHostKey": "请核对 {host} 的指纹",
+  "workNeedProposal": "{bot} 提议“{title}”",
+  "workNeedProposalAny": "有一个线程等待你确认",
+  "workNeedHelper": "允许 {by} 将 {agent} 作为助手启动吗？",
 };

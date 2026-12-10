@@ -13,8 +13,10 @@ import '../theme/app_theme.dart';
 import 'capabilities_repository.dart';
 import 'capability_models.dart';
 import 'capability_ui.dart';
+import 'con_det_header.dart';
+import 'connector_logo.dart';
 import 'connector_policy.dart';
-import '../widgets/console_loader.dart';
+import '../console_agents/ui/work/work_chrome.dart';
 import '../feedback/feedback_policy.dart';
 
 class ConnectorDetailScreen extends StatefulWidget {
@@ -240,10 +242,13 @@ class _ConnectorDetailScreenState extends State<ConnectorDetailScreen> {
     return keep == true;
   }
 
+  /// The label of a facet's group: the server's own `facet` of each tool
+  /// (`connectors.tools`), never a guess from its name. A tool the server
+  /// did not classify reads «Sin clasificar», even when it is the only kind.
   String _facetLabel(Strings s, ToolFacet facet) => switch (facet) {
-    ToolFacet.read => s.cphToolFacetRead,
-    ToolFacet.write => s.cphToolFacetWrite,
-    ToolFacet.destructive => s.cphToolFacetDestructive,
+    ToolFacet.read => s.conDetFacetRead,
+    ToolFacet.write => s.conDetFacetWrite,
+    ToolFacet.destructive => s.conDetFacetDanger,
     ToolFacet.unclassified => s.cphToolFacetUnclassified,
   };
 
@@ -262,40 +267,47 @@ class _ConnectorDetailScreenState extends State<ConnectorDetailScreen> {
     } else if (widget.readOnly) {
       reason = s.cphReadOnly;
     } else if (policy != null && !policy.writable) {
-      reason = s.cphConnectorPolicyManaged;
+      // Only a policy with an organisation's or a role's layer is managed by
+      // someone else; one with no layers at all is just not editable here.
+      reason = policy.layers.isEmpty
+          ? s.hilSubConnectorRulesFixed
+          : s.cphConnectorPolicyManaged;
     }
 
-    final sections = <Widget>[];
+    final children = <Widget>[
+      ConDetHeader(
+        mark: ConnectorLogo(name: connector.slug, title: connector.name),
+        name: connector.name,
+        // The account's own name is not in the snapshot (it keeps only the
+        // connection ids), so the line says the state alone.
+        status: HermesStatusText(
+          key: const ValueKey('cph-connector-status'),
+          label: connector.connected ? s.conDetConnected : s.conDetNotConnected,
+          tone: connector.connected
+              ? HermesStatusTone.ok
+              : HermesStatusTone.neutral,
+        ),
+      ),
+      if (policy != null && !_loading)
+        HermesListGroup(children: [_enabledRow(s, policy)]),
+      if (reason != null) ...[
+        const SizedBox(height: HermesPaneScale.gap),
+        _error != null
+            ? WorkErrorLine(
+                message: reason,
+                retryLabel: _signedOut ? null : s.commonRetry,
+                onRetry: _signedOut ? null : _load,
+              )
+            : HermesInlineNotice(message: reason),
+      ],
+    ];
     if (_loading) {
-      sections.add(
-        const Padding(
-          padding: EdgeInsets.only(top: 48),
-          child: Center(
-            child: ConsoleLoader.large(key: ValueKey('cph-connector-busy')),
-          ),
-        ),
-      );
+      children.add(const WorkLoading(key: ValueKey('cph-connector-busy')));
     } else if (policy != null) {
-      final state = policy.connectorState(_slug);
-      sections.add(const SizedBox(height: HermesSpace.x4));
-      sections.add(
-        HermesListGroup(
-          children: [
-            HermesToggleRow(
-              key: const ValueKey('cph-connector-enabled'),
-              icon: HIcons.power_settings_new_rounded,
-              title: s.cphConnectorEnabled,
-              subtitle: state.locked ? s.cphConnectorLockedByOrg : null,
-              value: state.enabled,
-              onChanged: _editable && !state.locked ? _toggleConnector : null,
-            ),
-          ],
-        ),
-      );
       if (_toolsFailed) {
-        sections.add(
+        children.add(
           Padding(
-            padding: const EdgeInsets.only(top: HermesSpace.x3),
+            padding: const EdgeInsets.only(top: HermesPaneScale.gap),
             child: Text(
               s.cphConnectorToolsFailed,
               style: HermesType.support.copyWith(color: colors.textSecondary),
@@ -304,8 +316,8 @@ class _ConnectorDetailScreenState extends State<ConnectorDetailScreen> {
         );
       }
       for (final group in groupToolsByFacet(_tools)) {
-        sections.add(HermesSectionHeader(_facetLabel(s, group.facet)));
-        sections.add(
+        children.add(HermesSectionHeader(_facetLabel(s, group.facet)));
+        children.add(
           HermesListGroup(
             children: [
               for (final tool in group.tools) _toolRow(s, policy, tool),
@@ -315,33 +327,41 @@ class _ConnectorDetailScreenState extends State<ConnectorDetailScreen> {
       }
     }
 
-    return HermesDetailScaffold(
+    return WorkSubpage(
       listKey: const ValueKey('cph-connector-list'),
-      title: connector.name,
-      status: HermesStatusText(
-        label: connector.connected ? s.cphConnected : s.cphNotConnected,
-        tone: connector.connected
-            ? HermesStatusTone.ok
-            : HermesStatusTone.neutral,
-      ),
-      reason: reason,
-      primaryAction: _dirty && _editable
-          ? HermesActionButton(
+      title: s.conDetTitle,
+      bottom: _dirty && _editable
+          ? FilledButton.icon(
               key: const ValueKey('cph-connector-save'),
-              primary: true,
-              label: s.commonSave,
-              icon: HIcons.check_rounded,
+              style: const ButtonStyle(
+                minimumSize: WidgetStatePropertyAll(
+                  Size.fromHeight(HermesSpace.tap),
+                ),
+              ),
+              icon: const Icon(HIcons.check_rounded, size: 18),
+              label: Text(s.commonSave),
               onPressed: _save,
             )
           : null,
-      sections: sections,
+      children: children,
+    );
+  }
+
+  Widget _enabledRow(Strings s, ConnectorPolicy policy) {
+    final state = policy.connectorState(_slug);
+    return HermesToggleRow(
+      key: const ValueKey('cph-connector-enabled'),
+      title: s.cphConnectorEnabled,
+      subtitle: state.locked ? s.cphConnectorLockedByOrg : null,
+      value: state.enabled,
+      onChanged: _editable && !state.locked ? _toggleConnector : null,
     );
   }
 
   Widget _toolRow(Strings s, ConnectorPolicy policy, ConnectorTool tool) {
     final locked = policy.toolLocked(_slug, tool);
     final description = tool.description.trim();
-    return HermesToggleRow(
+    final row = HermesToggleRow(
       key: ValueKey('cph-tool-${tool.slug}'),
       title: tool.name,
       subtitle: locked
@@ -351,6 +371,32 @@ class _ConnectorDetailScreenState extends State<ConnectorDetailScreen> {
           : description,
       value: policy.toolEnabled(_slug, tool, _draft),
       onChanged: _editable && !locked ? (on) => _toggleTool(tool, on) : null,
+    );
+    return tool.facet == ToolFacet.destructive ? _Danger(child: row) : row;
+  }
+}
+
+/// A tool the server marks `destructive`: its title in the theme's error
+/// colour (the row keeps the shared toggle row; only the text colour it
+/// reads from the theme changes, and the section's «Peligroso» says it in
+/// words too).
+class _Danger extends StatelessWidget {
+  const _Danger({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.hermes;
+    return Theme(
+      data: theme.copyWith(
+        extensions: [
+          ...theme.extensions.values.where((e) => e is! HermesThemeColors),
+          colors.copyWith(textPrimary: colors.error),
+        ],
+      ),
+      child: child,
     );
   }
 }

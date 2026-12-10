@@ -357,10 +357,13 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
 
-    testWidgets('never under the live row: delegated children live in the '
-        'capsule only', (
-      tester,
-    ) async {
+    // Reescrito en L9 (el propietario, 04-dic: el chat principal añade la tarjeta de
+    // subagente de T3 sin quitar nada). Antes: «never under the live row:
+    // delegated children live in the capsule only». Lo que sigue valiendo:
+    // el diseño B (tarjetas con barra) no se monta. Lo que cambia: bajo la
+    // fila viva va una tarjeta T3 por hijo mientras dura el turno.
+    testWidgets('under the live row, the T3 card per child (never design B); '
+        'none once the turn ends', (tester) async {
       Widget turn(bool active) => _host(
         LiveTurnScope(
           inlineActivity: true,
@@ -385,8 +388,12 @@ void main() {
       expect(find.byKey(const ValueKey('chat-inline-activity')), findsOneWidget);
       expect(find.byKey(const ValueKey('delegated-child-cards')), findsNothing);
       expect(find.text('Subagente 1 · 0:04'), findsNothing);
+      expect(find.byKey(const ValueKey('turn-subagent-cards')), findsOneWidget);
+      expect(find.byKey(const ValueKey('turn-subagent-card-a')), findsOneWidget);
+      expect(find.byKey(const ValueKey('turn-subagent-card-b')), findsOneWidget);
       await tester.pumpWidget(turn(false));
       expect(find.byKey(const ValueKey('delegated-child-cards')), findsNothing);
+      expect(find.byKey(const ValueKey('turn-subagent-cards')), findsNothing);
       await tester.pumpWidget(const SizedBox());
     });
   });

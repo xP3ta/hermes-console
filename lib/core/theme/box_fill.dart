@@ -6,7 +6,7 @@
 // page (and from the glow under it); a light page's body is the page lifted a
 // little towards white. Nothing here depends on a transparency, a blur or the
 // ink drawn on it, so the same body holds wherever the glass does not reach
-// (the theme wears none, high contrast, an older level): the glass material
+// (the theme wears none, an older level): the glass material
 // and every fallback read it from here.
 //
 // The inks are derived AFTER the body ([HermesThemeColors.withReadableInk]):

@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'flavor.dart';
+
 /// Device-local switches for features that ship dark.
 ///
 /// A flag that is off must leave the app exactly as it was before the
@@ -32,6 +34,13 @@ class FeatureFlags {
   /// and it comes back by turning this on. Its code and suites stay; the
   /// suites turn it on (`test/flutter_test_config.dart`).
   bool agentsSection = false;
+
+  /// A2UI prototype: a finished reply's ```a2ui fence draws Console's own
+  /// catalog (NoticiaCard) and a new session is seeded with its instruction.
+  /// Off: the fence is the code block it always was, and nothing is seeded.
+  /// On only in a QA build that asks for it ([kA2uiCardsBuildEnabled]);
+  /// suites turn it on locally.
+  bool a2uiCards = kA2uiCardsBuildEnabled;
 
   bool _loaded = false;
 

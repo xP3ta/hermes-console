@@ -5,7 +5,6 @@ import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/models/activity_snapshot.dart';
 import 'package:hermes_android/core/models/agent_task_list.dart';
-import 'package:hermes_android/core/services/reasoning_disclosure_prefs.dart';
 import 'package:hermes_android/core/theme/app_theme.dart';
 import 'package:hermes_android/core/widgets/agent_task_widgets.dart';
 import 'package:hermes_android/core/widgets/chat_event_cards.dart';
@@ -13,7 +12,6 @@ import 'package:hermes_android/core/widgets/chat_turn_activity.dart';
 import 'package:hermes_android/core/widgets/compact_markdown.dart';
 import 'package:hermes_android/core/widgets/message_avatar_header.dart';
 import 'package:hermes_android/l10n/app_localizations.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/design_shots.dart' show loadDesignFonts;
 import 'package:hermes_android/core/design/hicons.dart';
@@ -251,10 +249,7 @@ void main() {
       }
 
       expect(await text(_live()), 'Pensando · 7s');
-      expect(
-        await text(_live(headline: 'Respondiendo…')),
-        'Respondiendo · 7s',
-      );
+      expect(await text(_live(headline: 'Respondiendo…')), 'Respondiendo · 7s');
       expect(
         await text(_live(waitingForUser: true)),
         'Esperando tu respuesta · 7s',
@@ -312,10 +307,8 @@ void main() {
       final thinking = [
         _thought('r', 'El usuario pregunta si puede', running: true),
       ];
-      Finder rows() => find.textContaining(
-        RegExp('^Pensando'),
-        findRichText: true,
-      );
+      Finder rows() =>
+          find.textContaining(RegExp('^Pensando'), findRichText: true);
       await tester.pumpWidget(
         _host(_turn(thinking, active: true), status: _live()),
       );
@@ -352,16 +345,8 @@ void main() {
   });
 
   group('while it works', () {
-    // Mock 137 A: by default the thought is one line the reader opens. These
-    // tests read its body, so they run with the setting off: open at six
-    // lines while it thinks (Console before 1.4.0).
-    setUp(() async {
-      SharedPreferences.setMockInitialValues({
-        ReasoningDisclosurePrefs.key: false,
-      });
-      await ReasoningDisclosurePrefs.load();
-    });
-    tearDown(() => ReasoningDisclosurePrefs.debugUse(null));
+    // Mock 137 A, and since vivo-1458 always: the thought is one line the
+    // reader opens (no setting). Tests that read its body tap it open.
 
     testWidgets('thought, tool in hand and plan, in that order, no card', (
       tester,
@@ -538,6 +523,9 @@ void main() {
           status: _live(),
         ),
       );
+      // Born closed, always (vivo-1458): the reader opens it.
+      await tester.tap(find.byKey(const ValueKey('turn-thought-toggle')));
+      await tester.pump(const Duration(milliseconds: 300));
       expect(_paintedSize(tester, 'Monto cinco'), TurnType.reasoning);
       // Look of 9 nov 2026: ~12.5 sp (12-13), under the 15 sp reply; Desktop
       // message-parts.tsx:326,346 sets the thought at the tool font size.
@@ -559,6 +547,9 @@ void main() {
 
       final body = List.filled(60, 'Pienso en cómo probarlo bien.').join(' ');
       await pumpThought('PRIMERA_FRASE. $body');
+      // Born closed, always (vivo-1458): the reader opens it.
+      await tester.tap(find.byKey(const ValueKey('turn-thought-toggle')));
+      await tester.pump(const Duration(milliseconds: 300));
       final medium = height();
       await pumpThought('PRIMERA_FRASE. $body\n\n$body\n\n$body ULTIMA_FRASE.');
       expect(medium, lessThan(height() + 1));
@@ -605,6 +596,9 @@ void main() {
       const first = 'Primero miro qué hay.';
       const second = 'Luego decido el orden.';
       await pumpThought('$first\n\n$second\n\nAhora escribo');
+      // Born closed, always (vivo-1458): the reader opens it.
+      await tester.tap(find.byKey(const ValueKey('turn-thought-toggle')));
+      await tester.pump(const Duration(milliseconds: 300));
       expect(block(0), findsOneWidget);
       expect(block(1), findsOneWidget);
       expect(open().data, 'Ahora escribo');
@@ -837,16 +831,22 @@ void main() {
         ),
       );
       await tester.tap(find.byKey(const ValueKey('thinking-trace-summary')));
+      // The turn unfolds with an AnimatedSize: one frame starts it, the
+      // next 300 ms finish it, so the rows can be tapped.
+      await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
-      // Mock 137 A: a finished thought is its line, «Pensamiento · …», and
-      // in a turn the reader opened it shows whole under that line.
-      expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('thinking-trace-step-r')),
-          matching: find.byKey(const ValueKey('turn-thought-toggle')),
-        ),
-        findsOneWidget,
+      // Mock 137 A: a finished thought is its line, «Pensamiento · …».
+      // Ronda 1 tramo 2 (the owner: «copia T3 tal cual»): it is closed until
+      // its line is tapped, even in a turn the reader opened.
+      final toggle = find.descendant(
+        of: find.byKey(const ValueKey('thinking-trace-step-r')),
+        matching: find.byKey(const ValueKey('turn-thought-toggle')),
       );
+      expect(toggle, findsOneWidget);
+      expect(find.byKey(const ValueKey('turn-reasoning')), findsNothing);
+      await tester.tap(toggle);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
       expect(find.byKey(const ValueKey('turn-reasoning')), findsOneWidget);
       expect(_paintedSize(tester, 'Me pide probar'), TurnType.reasoning);
       expect(find.byType(TurnToolRow), findsNWidgets(3));

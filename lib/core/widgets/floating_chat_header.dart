@@ -1,13 +1,27 @@
+import 'dart:math' as math;
+
 import 'package:hermes_android/core/design/hicons.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/rendering.dart'
+    show
+        BoxHitTestResult,
+        ContainerBoxParentData,
+        ContainerRenderObjectMixin,
+        RenderBoxContainerDefaultsMixin,
+        RenderProxyBox;
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter/services.dart';
 
+import '../../l10n/app_localizations.dart';
 import '../design/gel_surface.dart';
 import '../design/glass_strip.dart';
 import '../models/activity_snapshot.dart';
 import '../theme/app_theme.dart';
 import '../theme/hermes_tokens.dart';
+import '../theme/theme_contrast.dart';
+import '../utils/responsive.dart';
+import 'workspace/chat_workspace_host.dart' show chatWorkspaceWindowWidth;
 import 'island.dart';
 
 /// How a room's one status line reads. The island turns it into its dot.
@@ -34,6 +48,43 @@ extension FloatingHeaderToneIsland on FloatingHeaderTone {
   };
 }
 
+/// Where the chat header's title goes (tramo 11, the owner decides with the APK
+/// in his hand): centred on the screen, at the start after the menu's
+/// capsule, or not drawn (a screen reader still hears it).
+enum ChatHeaderTitlePlacement { centered, afterMenu, hidden }
+
+/// L2 (the owner, 04-dic, T3 on the Fold): the chat's connection, said in words
+/// under its title.
+enum ChatHeaderConnection { online, reconnecting, offline }
+
+/// The words of [connection] under the title: «En línea», «Reconectando…»,
+/// «Sin conexión».
+String chatHeaderConnectionWord(Strings s, ChatHeaderConnection connection) =>
+    switch (connection) {
+      ChatHeaderConnection.online => s.chatHeaderOnline,
+      ChatHeaderConnection.reconnecting => s.islandReconnecting,
+      ChatHeaderConnection.offline => s.fh1215Offline,
+    };
+
+/// L11 (the owner, 05-dic: T3's «proyecto · entorno», v73 móvil 3): where the
+/// chat works, under its title, only for a folder that is a git
+/// repository. A touch opens what [onTap] says (the chat's «Cambios»).
+@immutable
+class ChatHeaderPlace {
+  const ChatHeaderPlace({
+    required this.folder,
+    required this.onTap,
+    this.branch,
+  });
+
+  /// The folder's own name.
+  final String folder;
+
+  /// Null when detached or unknown: the folder alone, never a guess.
+  final String? branch;
+  final VoidCallback onTap;
+}
+
 /// What the header's mascot slot shows. Integration seam: the mascot engine
 /// (review/1215-mascot) maps it to `MascotSprite` / `MascotCluster`.
 enum HeaderMascotState { idle, thinking, working, speaking, waiting, offline }
@@ -52,7 +103,12 @@ class HeaderMascotRequest {
     this.name,
     this.size = FloatingChatHeader.faceSize,
     this.originalFace = false,
+    this.still = false,
   });
+
+  /// Draw the still pose: a copy of the face outside the header (the
+  /// answers' small face) never moves (barra-1463).
+  final bool still;
 
   /// Profile or bot name (plain chat, bot chat); the room id in rooms.
   final String identity;
@@ -123,15 +179,15 @@ class HeaderMascotScope extends InheritedWidget {
 /// left (back or menu), an optional round button on the right and, in the
 /// centre, the ISLAND with the face standing on its top edge: the pixel-art
 /// companion, the bot's own face or a room's members, always still, fully
-/// below the status bar. The header's band is solid down to its extent and
-/// only then fades out: the owner saw the reply read through the island and the
-/// buttons on the open Fold (APK 9708).
+/// below the status bar. Behind them, T3's header (barra-1463, the owner): an
+/// opaque band of the theme's surface ([bandColor]) down to the header's
+/// extent, and the transcript below it in T3's card, its top corners
+/// rounded [panelRadius] and, split ([splitsAround]), [splitInset] off the
+/// edges ([ChatHeaderBandPainter]). No fade: the text is cut by the card's
+/// edge.
 ///
-/// [glass] (Vistas v3, the owner: the header of the same glass as the composer)
-/// frosts the pieces instead, as one [HermesGlassStrip]: the transcript
-/// shows through them, blurred under the composer's veil, and the band is
-/// the strip's soft fade. Where the device or the reader asks for no blur
-/// the header is the solid one above.
+/// [glass] (Vistas v3) puts the pieces in one [HermesGlassStrip]; since
+/// solido-1459 it never frosts, and the band behind is the same.
 ///
 /// With [trailingSecondary] the right-hand side holds two round buttons,
 /// apart (Vistas v3: [Vistas] [Ajustes]), and the island is centred between
@@ -144,7 +200,8 @@ class HeaderMascotScope extends InheritedWidget {
 /// event makes it grow downwards and sideways, so the face stays where it
 /// is. The header's extent ([insetFor]) is that of an island showing an
 /// event and never depends on what the island says, so a turn starting or
-/// ending never moves the transcript.
+/// ending never moves the transcript. With a [title], the island says its
+/// events and notices in the lane under the row, inside that extent.
 class FloatingChatHeader extends StatelessWidget {
   const FloatingChatHeader({
     required this.faces,
@@ -155,13 +212,26 @@ class FloatingChatHeader extends StatelessWidget {
     this.mascot,
     this.headerMascotBuilder,
     this.compact = false,
+    this.title,
+    this.titleStatus,
+    this.titlePlace,
+    this.titlePlacement,
+    this.titleLogo,
+    this.titleTrailing,
+    this.titleSemanticsLabel,
     this.overlap = faceOverlap,
     this.faceHidden = false,
     this.faceHalo,
     this.glass = false,
     this.glassPriority = chatGlassPriority,
+    this.lane,
     super.key,
   });
+
+  /// L14 (the owner, 05-dic): a chat that keeps its notice lane only while the
+  /// lane says something. Null (rooms, threads): the lane is always kept
+  /// ([insetFor]), as since v71 C.
+  final FloatingHeaderLane? lane;
 
   /// The pieces frosted as one strip ([HermesGlassStrip]) over the soft
   /// fade, rather than solid over a solid band.
@@ -195,6 +265,80 @@ class FloatingChatHeader extends StatelessWidget {
 
   /// One thin row: no face above the island ([heightFor] with `compact`).
   final bool compact;
+
+  /// Tramo 11 (the owner, final): the chat's header is a title, centred on the
+  /// screen, between two capsules: the menu on the left, the panel and ⋯ on
+  /// the right. No face and no island at rest; [pill] (an island with
+  /// `restHidden`) only says the events and notices, in the top lane.
+  /// Null: the row of v46 A (rooms, threads).
+  final String? title;
+
+  /// L2 (the owner, 04-dic): the connection said under [title] («En línea»,
+  /// «Reconectando…», «Sin conexión»). Null: the title alone (rooms,
+  /// threads, where nothing says the connection).
+  final ChatHeaderConnection? titleStatus;
+
+  /// L11 (v73 móvil 3): where the chat works, under [title]
+  /// («console-150 · ⎇ integ3»); replaces «En línea» while connected to a
+  /// repository, and a touch on the title opens it when nothing else answers
+  /// there. Null: no repository, shows [titleStatus].
+  final ChatHeaderPlace? titlePlace;
+
+  /// Tramo 12 (the owner): the agent's (or the room's) logo, in one line with
+  /// [title], before it; never cropped, the text gives way. Null: the
+  /// title alone (the main chat: no logo, no sprite).
+  final Widget? titleLogo;
+
+  /// After the title, in its line (tramo 12): what the pill at rest said
+  /// after the name (a room's clock of who replies). Never cropped.
+  final Widget? titleTrailing;
+
+  /// What a screen reader hears for the title: what the island at rest
+  /// said (a room's name and state). Null: the title.
+  final String? titleSemanticsLabel;
+
+  /// The logo's height beside the title.
+  static const double titleLogoSize = HermesSpace.x6;
+
+  /// Between the logo and the title.
+  static const double titleLogoGap = HermesSpace.x2;
+
+  /// Where [title] goes; null: [defaultTitlePlacement]. Only tests set it:
+  /// the app follows the one point of change.
+  final ChatHeaderTitlePlacement? titlePlacement;
+
+  /// THE one point of change for where the chat's title goes (tramo 11).
+  /// L2 (the owner, 04-dic, T3 on the Fold): at the start, after the menu, with
+  /// the connection under it. It replaces the centred title.
+  static const ChatHeaderTitlePlacement defaultTitlePlacement =
+      ChatHeaderTitlePlacement.afterMenu;
+
+  /// Between the menu's capsule and a title placed after it.
+  static const double titleGap = HermesSpace.x2;
+
+  /// The left capsule (the menu): one target and its insets, 48 dp.
+  static const double menuCapsuleWidth = capsuleHeight + 2 * capsuleInset;
+
+  /// A capsule of buttons (tramo 11): 44 dp tall, fully rounded, its
+  /// targets 44 dp, its icons 22.
+  static const double capsuleHeight = HermesSize.iconButton;
+  static const double capsuleIconSize = 22;
+
+  /// From the screen's edge to a capsule.
+  static const double capsuleMargin = 10;
+
+  /// Between a capsule's border and its first or last target.
+  static const double capsuleInset = 2;
+
+  /// The right capsule (panel and ⋯): two targets and its insets, 92 dp.
+  static const double pairCapsuleWidth = 2 * capsuleHeight + 2 * capsuleInset;
+
+  /// The title keeps this much free on each side: the right capsule's width
+  /// and its margin, so it never steps on either capsule.
+  static const double titleSideRoom = capsuleMargin + pairCapsuleWidth;
+
+  /// The title: one line, 15 sp semibold.
+  static const double titleFontSize = 15;
 
   /// The face (chat, bot) or overlapping cluster (room) that stands on the
   /// island, up to [faceSize] tall. Shown unless a mascot builder takes the
@@ -235,20 +379,98 @@ class FloatingChatHeader extends StatelessWidget {
   static const double roomFaceOverlap = 3;
   static const double buttonSize = HermesSize.iconButton;
 
-  /// Above a face that does not reach into the island; one that does
-  /// ([overlap]) starts that much lower, so the island's top edge never
-  /// moves and neither does the header's extent.
-  static const double _top = 1;
-  static const double _bottom = 4;
+  /// barra-1463 ronda 2 (the owner, v46 A): the header is ONE row, as T3's
+  /// AndroidScreenHeader: the island as tall as an event and a little air
+  /// above and below it, 56 dp. Its height never depends on what the
+  /// island says.
+  ///
+  /// Tramo 10 (the owner, the 14065 on his phone: «se ve pequeña»): 64 dp, an
+  /// event's 48 and 8 dp of air above and below.
+  static const double rowHeight =
+      IslandMetrics.eventHeight + 2 * HermesSpace.x2;
 
-  /// From the header's top to the island's top edge.
-  static const double _islandTop = _top + faceSize;
+  /// Ronda 150 (the owner, v71 C): the notice lane's top edge, from the
+  /// header's top below the status bar: under the row, where the capsules'
+  /// 48 dp targets end.
+  static const double laneTop = rowHeight - HermesSpace.x2;
 
-  /// [compact]: from the header's top to the island's top edge.
-  static const double _compactTop = 4;
+  /// The notice lane is as tall as an event: the subtle pill's 48 dp touch
+  /// around its 30 dp drawing, or the island's event tile. It is part of
+  /// the header ([heightFor]), so the transcript keeps it clear and nothing
+  /// the lane says covers (or takes the touch of) the first row.
+  static const double laneHeight = IslandMetrics.eventHeight;
 
-  /// The scrim runs this far below the header's extent.
-  static const double scrimTail = 20;
+  /// L14: what a chat that keeps its lane only while it is used
+  /// ([FloatingHeaderLane]) covers at rest: the row alone, 40 dp less than
+  /// [heightFor]. With a notice it covers [heightFor], as always.
+  static double restInsetFor(BuildContext context) =>
+      MediaQuery.viewPaddingOf(context).top + rowHeight;
+
+  /// The face inside the row, left of the name: 26 dp, as v46 A's mock
+  /// (tramo 5, the owner: it leaves the island the room its state word needs).
+  static const double rowFaceSize = 26;
+
+  /// The bare icon of a button in the row (tramo 10, the owner): 26 dp inside its
+  /// 48 dp target, no circle.
+  static const double rowIconSize = 26;
+
+  /// Between the face and the name (v46 A).
+  static const double rowFaceGap = 6;
+
+  /// After the menu, before the face (or the name): 4 dp (tramo 8, the owner:
+  /// less room taken from the island).
+  static const double rowGap = HermesSpace.x1;
+
+  /// Narrower than this, the row has no face (tramo 8, the owner): the island
+  /// keeps the room its words need at their size, never shrunk under it.
+  static const double faceMinRowWidth = 340;
+
+  /// From the row's top to an event's top edge: an event fills the row but
+  /// for this air above and below it.
+  static const double _eventTop = (rowHeight - IslandMetrics.eventHeight) / 2;
+
+  /// barra-1463 (the owner, T3 on his Pixel): what the header covers below its
+  /// extent: the content card's rounded top corners, no fade.
+  static const double scrimTail = panelRadius;
+
+  /// T3's `ScreenContent` (Android): the content card under the header has
+  /// `rounded-t-[28px]`.
+  static const double panelRadius = HermesRadius.pane;
+
+  /// T3's `ScreenContent`: the card keeps `marginHorizontal: 4` off the
+  /// window's edges where the workspace is split ([splitsAround]).
+  static const double splitInset = HermesSpace.x1;
+
+  /// T3's `layout.usesSplitView` (width >= 600): Console's own "not
+  /// compact" size class ([Responsive.usesRail]), the open Fold and
+  /// tablets, read on the WINDOW ([chatWorkspaceWindowWidth]): a chat in a
+  /// pane beside the workspace sees its pane as the screen and is still
+  /// split. Read through [View], so the keyboard never rebuilds the header.
+  static bool splitsAround(BuildContext context) =>
+      Responsive.sizeClassForWidth(chatWorkspaceWindowWidth(context)) !=
+      WindowSizeClass.compact;
+
+  /// How far down the split card's side margins run: the window's height,
+  /// past the header's own box; whatever holds the chat clips the rest.
+  static double _frameDepth(BuildContext context) {
+    final view = View.of(context);
+    return view.physicalSize.height / view.devicePixelRatio;
+  }
+
+  /// T3's `bg-header`: the band behind the header, the theme's surface,
+  /// opaque over the page; a step lighter than the page on a dark theme.
+  /// The same band behind every screen's header ([HermesAppBar] too, L2).
+  static Color bandColor(HermesThemeColors colors) =>
+      ThemeContrast.composite(colors.surface, colors.background);
+
+  /// The hairline, [edgeWidth] wide, along the content card's rounded top
+  /// under every header (L2). Neutral: the separators' own subtle tone
+  /// (`colors.divider`), never the accent. the owner (Fold, 08-dic): the
+  /// accent-tinted line showed in the whole app and did not suit him.
+  static Color edgeColor(HermesThemeColors colors) => colors.divider;
+
+  /// The edge's width.
+  static const double edgeWidth = 1;
 
   /// Like an app bar title, the island's text follows the reader's size up
   /// to this factor; past it the semantics label carries the full text.
@@ -264,12 +486,12 @@ class FloatingChatHeader extends StatelessWidget {
   static bool compactFor({required double height, required double keyboard}) =>
       keyboard > 0 && height - keyboard < compactBelowHeight;
 
-  /// Height of the header below the top safe inset: the face, and the
-  /// island as tall as an event makes it. [compact]: the island alone.
+  /// Height of the header below the top safe inset: the row and, under it,
+  /// the notice lane ([laneTop] + [laneHeight]), with or without a notice
+  /// and with or without the face ([compact] has none), so what the island
+  /// says never moves the transcript.
   static double heightFor(TextScaler textScaler, {bool compact = false}) =>
-      (compact ? _compactTop : _islandTop) +
-      IslandMetrics.eventHeight +
-      _bottom;
+      laneTop + laneHeight;
 
   /// Distance from the top of the screen to the header's bottom: what the
   /// transcript reserves above its first row and what a landing keeps
@@ -349,25 +571,18 @@ class FloatingChatHeader extends StatelessWidget {
     );
     final extent = topPad + height;
     final dark = theme.brightness == Brightness.dark;
-    final bg = colors.background;
-    // The side buttons line up with the island at rest.
-    final islandTop = compact ? _compactTop : _islandTop;
-    final buttonTop =
-        topPad + islandTop + IslandMetrics.restHeight / 2 - _buttonSlot / 2;
     Widget side(Widget? button) => SizedBox.square(
       dimension: _buttonSlot,
       child: Center(child: button),
     );
+    // A piece of the row: centred on the row's height.
+    Widget inRow(Widget child) => SizedBox(
+      height: rowHeight,
+      child: Center(child: child),
+    );
     final secondary = trailingSecondary;
-    // Each side keeps the room of its buttons (on the right one button, or
-    // two apart); the island keeps the centre, the same room on both
-    // sides, unless that leaves it narrower than [minCentredIslandWidth] (a
-    // chat in a narrow panel, with «Vistas»): then it centres between its
-    // buttons, in the room they leave. It never touches either.
-    const leftRoom = _sideInset + _buttonSlot + _islandGap;
-    final rightRoom =
-        _sideInset + (secondary == null ? _buttonSlot : pairWidth) + _islandGap;
-    final total = extent + scrimTail;
+    // What a touch on the face does: set by the island (tramo 5).
+    final faceLink = IslandFaceLink();
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle(
         statusBarIconBrightness: dark ? Brightness.light : Brightness.dark,
@@ -376,124 +591,244 @@ class FloatingChatHeader extends StatelessWidget {
       // The stack is as tall as the header, or as an island opened to read
       // an event in full: that one may reach further down, and it must
       // still take its touches there.
+      // Clip.none: in split view the card's side margins run down the whole
+      // chat, past the header's own box.
       child: Stack(
         alignment: Alignment.topCenter,
+        clipBehavior: Clip.none,
         children: [
           SizedBox(
             key: const ValueKey('floating-header'),
             width: double.infinity,
             height: extent + scrimTail,
             child: IgnorePointer(
-              child: DecoratedBox(
+              // barra-1463 (the owner: calcar T3, ScreenContent.tsx): the band is
+              // `bg-header`, opaque down to the header's extent, and the
+              // transcript below reads as T3's card: its top corners
+              // rounded [panelRadius] and, split, [splitInset] off the
+              // edges. No fade, no veil, no line, no shadow.
+              // L2 (the owner, 04-dic): the card's edge goes up to the row, not
+              // under the notice lane, and it is drawn in the theme's
+              // colour. The transcript still keeps the lane clear
+              // ([insetFor]): only the frame moves.
+              child: CustomPaint(
                 key: const ValueKey('floating-header-scrim'),
-                decoration: BoxDecoration(
-                  // Frosting: the strip's soft fade, never solid. Else
-                  // solid to the header's extent, then the tail fades.
-                  gradient: HermesGlassStrip.of(context) != null
-                      ? HermesGlassStrip.fade(
-                          page: bg,
-                          statusInset: topPad,
-                          extent: extent,
-                        )
-                      : LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [bg, bg, bg.withValues(alpha: 0)],
-                          stops: [0, total <= 0 ? 1 : extent / total, 1],
-                        ),
+                painter: ChatHeaderBandPainter(
+                  color: bandColor(colors),
+                  extent: topPad + rowHeight,
+                  inset: splitsAround(context) ? splitInset : 0,
+                  depth: _frameDepth(context),
+                  edge: edgeColor(colors),
                 ),
               ),
             ),
           ),
-          Positioned(top: buttonTop, left: _sideInset, child: side(leading)),
-          if (secondary == null)
-            Positioned(top: buttonTop, right: _sideInset, child: side(trailing))
-          else
+          // barra-1463 ronda 2 (v46 A, T3's AndroidScreenHeader): one row.
+          // The menu on the left, the face and the name beside it, the
+          // panel and ⋯ on the right; the buttons are bare icons. Not
+          // positioned: an island opened to read an event grows down from
+          // its place at rest and the stack grows with it, so it still
+          // takes its touches there; the buttons and the face stay put.
+          if (title != null) ...[
             Positioned(
-              top: buttonTop,
-              right: _sideInset,
-              child: Row(
-                key: const ValueKey('floating-header-trailing-pair'),
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  side(secondary),
-                  const SizedBox(width: pairGap),
-                  side(trailing),
-                ],
+              key: const ValueKey('floating-header-row'),
+              top: topPad,
+              left: 0,
+              right: 0,
+              height: rowHeight,
+              child: ChatHeaderTitleRow(
+                title: title!,
+                status: titleStatus,
+                place: titlePlace,
+                logo: titleLogo,
+                after: titleTrailing,
+                semanticsLabel: titleSemanticsLabel,
+                placement: titlePlacement,
+                // A touch on the title does what one on the island at rest
+                // did (tramo 12): the island sets it. L11: else, with the
+                // chat's place under the title, it opens that place.
+                onTap: () {
+                  final face = faceLink.onTap;
+                  if (face != null) return face();
+                  titlePlace?.onTap();
+                },
+                onLongPress: () => faceLink.onLongPress?.call(),
+                leading: leading,
+                trailing: [?secondary, ?trailing],
               ),
             ),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final centred =
-                  constraints.maxWidth - rightRoom * 2 >= minCentredIslandWidth;
-              return Padding(
-                padding: EdgeInsets.fromLTRB(
-                  centred ? rightRoom : leftRoom,
-                  topPad + (compact ? _compactTop : _top + overlap),
-                  rightRoom,
-                  0,
+            // Ronda 150 (the owner, variante C de v71): the notice lane sits just
+            // under the header row, full width up to IslandMetrics.maxWidth,
+            // so the title and both capsules stay clear and reachable, and
+            // the 30 dp subtle pill has room to show the detail without
+            // clipping a word. Its transparent 48 dp touch area starts where
+            // the capsules' 48 dp target ends ([laneTop]) and ends at the
+            // header's extent ([laneHeight]): the transcript starts below it.
+            Padding(
+              key: const ValueKey('floating-header-lane'),
+              padding: EdgeInsetsDirectional.fromSTEB(
+                HermesSpace.x3,
+                topPad + laneTop,
+                HermesSpace.x3,
+                0,
+              ),
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    maxWidth: IslandMetrics.maxWidth,
+                  ),
+                  child: _laneGate(_island(context, faceLink)),
                 ),
-                child: _island(context),
-              );
-            },
-          ),
+              ),
+            ),
+          ] else
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final faceShows =
+                    !compact && constraints.maxWidth >= faceMinRowWidth;
+                return Padding(
+                  key: const ValueKey('floating-header-row'),
+                  padding: EdgeInsets.fromLTRB(
+                    _sideInset,
+                    topPad,
+                    _sideInset,
+                    0,
+                  ),
+                  child: _HeaderRowScope(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // Without a button on the left its slot stays: the title
+                        // never takes the menu's place.
+                        if (leading != null)
+                          inRow(side(leading))
+                        else
+                          const SizedBox(width: _buttonSlot),
+                        const SizedBox(width: rowGap),
+                        if (faceShows) ...[
+                          inRow(_rowFace(context, faceLink)),
+                          const SizedBox(width: rowFaceGap),
+                        ],
+                        // Centred on the row at rest and with an event (whose top
+                        // is the row's top plus [_eventTop]); one opened past an
+                        // event's height grows down from that same top edge.
+                        Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.only(top: _eventTop),
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(
+                                minHeight: IslandMetrics.eventHeight,
+                              ),
+                              child: Align(
+                                alignment: AlignmentDirectional.centerStart,
+                                child: _island(context, faceLink),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: _islandGap),
+                        if (secondary == null)
+                          inRow(side(trailing))
+                        else
+                          inRow(
+                            Row(
+                              key: const ValueKey(
+                                'floating-header-trailing-pair',
+                              ),
+                              mainAxisSize: MainAxisSize.min,
+                              children: [side(secondary), side(trailing)],
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
         ],
       ),
     );
   }
 
-  /// The island and the face that stands on it. One thin row ([compact])
-  /// has no face.
-  Widget _island(BuildContext context) => MediaQuery.withClampedTextScaling(
-    maxScaleFactor: maxTextScale,
-    child: Stack(
-      clipBehavior: Clip.none,
-      alignment: Alignment.topCenter,
-      children: [
-        IslandHeadroom(height: compact ? 0 : faceSize - overlap, child: pill),
-        // The face stands on the island; the island answers the touches
-        // that land on it.
-        if (!compact)
-          Positioned(
-            top: 0,
-            child: IgnorePointer(
-              child: ExcludeSemantics(
-                child: AnimatedOpacity(
-                  key: const ValueKey('floating-header-faces-visibility'),
-                  opacity: faceHidden ? 0 : 1,
-                  duration: HermesMotion.duration(context, HermesMotion.fast),
-                  curve: HermesMotion.standard,
-                  child: SizedBox(
-                    key: const ValueKey('floating-header-faces'),
-                    height: faceSize,
-                    child: Align(
-                      alignment: Alignment.bottomCenter,
-                      widthFactor: 1,
-                      child: Stack(
-                        clipBehavior: Clip.none,
-                        alignment: Alignment.center,
-                        children: [
-                          if (faceHalo != null)
-                            Positioned(
-                              key: const ValueKey('floating-header-face-halo'),
-                              left: -faceHaloSpread,
-                              right: -faceHaloSpread,
-                              top: -faceHaloSpread,
-                              bottom: -faceHaloSpread,
-                              child: faceHalo!,
-                            ),
-                          _mascot(context),
-                        ],
+  /// With a [lane], what the lane says is drawn (and touched) only once the
+  /// chat keeps it clear: the first frame it has something to say, it is
+  /// laid out and measured but not painted, and it shows in the frame the
+  /// transcript makes room for it. So it never covers the first row nor
+  /// takes its touch, not even for a frame.
+  Widget _laneGate(Widget island) {
+    final lane = this.lane;
+    if (lane == null) return island;
+    return ValueListenableBuilder<bool>(
+      valueListenable: lane.kept,
+      // Not Offstage: the island stays on stage (laid out, measured, its
+      // state and animations kept); until the lane is kept it is only not
+      // painted, touched or read.
+      builder: (context, kept, child) => Visibility(
+        key: const ValueKey('floating-header-lane-gate'),
+        visible: kept,
+        maintainState: true,
+        maintainAnimation: true,
+        maintainSize: true,
+        child: child!,
+      ),
+      child: _LaneUse(onUsed: lane._used, child: island),
+    );
+  }
+
+  /// The island: the name (and what is going on) beside the face.
+  Widget _island(BuildContext context, IslandFaceLink faceLink) =>
+      MediaQuery.withClampedTextScaling(
+        maxScaleFactor: maxTextScale,
+        child: IslandHeadroom(height: 0, face: faceLink, child: pill),
+      );
+
+  /// The face inside the row, [rowFaceSize] tall, left of the name; the
+  /// voice's halo is laid around it without taking room. A touch on it does
+  /// what a touch on the name does ([IslandFaceLink], tramo 5); the screen
+  /// reader has the island as the one button.
+  Widget _rowFace(BuildContext context, IslandFaceLink faceLink) =>
+      GestureDetector(
+        key: const ValueKey('floating-header-face-tap'),
+        behavior: HitTestBehavior.opaque,
+        excludeFromSemantics: true,
+        onTap: () => faceLink.onTap?.call(),
+        onLongPress: () => faceLink.onLongPress?.call(),
+        child: ExcludeSemantics(
+          child: AnimatedOpacity(
+            key: const ValueKey('floating-header-faces-visibility'),
+            opacity: faceHidden ? 0 : 1,
+            duration: HermesMotion.duration(context, HermesMotion.fast),
+            curve: HermesMotion.standard,
+            // [rowFaceSize] tall: one face is a 26 dp square; a room's
+            // cluster keeps its faces at that height and takes the width
+            // they need, never shrunk to fit a square.
+            child: SizedBox(
+              key: const ValueKey('floating-header-faces'),
+              height: rowFaceSize,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minWidth: rowFaceSize),
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  alignment: Alignment.center,
+                  children: [
+                    if (faceHalo != null)
+                      Positioned(
+                        key: const ValueKey('floating-header-face-halo'),
+                        left: -faceHaloSpread,
+                        right: -faceHaloSpread,
+                        top: -faceHaloSpread,
+                        bottom: -faceHaloSpread,
+                        child: faceHalo!,
                       ),
-                    ),
-                  ),
+                    FittedBox(fit: BoxFit.scaleDown, child: _mascot(context)),
+                  ],
                 ),
               ),
             ),
           ),
-      ],
-    ),
-  );
+        ),
+      );
 
   /// How far the voice halo reaches past the face on every side.
   static const double faceHaloSpread = 14;
@@ -515,6 +850,70 @@ class FloatingChatHeader extends StatelessWidget {
   static const double pairWidth = 2 * _buttonSlot + pairGap;
 }
 
+/// L14 (the owner, 05-dic): the notice lane of a chat's header, kept only while
+/// it says something. The header tells [kept]'s owner, through the lane,
+/// when the lane has something to say; the owner keeps the lane clear
+/// ([FloatingChatHeader.heightFor] instead of
+/// [FloatingChatHeader.restInsetFor]) from the frame after, and the header
+/// shows it in that same frame. At rest the conversation has the 40 dp.
+final class FloatingHeaderLane {
+  /// Whether the chat keeps the lane clear now. It follows what the lane
+  /// says, one frame later, after the frame (never inside a build).
+  ValueListenable<bool> get kept => _kept;
+  final ValueNotifier<bool> _kept = ValueNotifier(false);
+
+  bool _wanted = false;
+  bool _scheduled = false;
+
+  void _used(bool used) {
+    if (used == _wanted) return;
+    _wanted = used;
+    if (_scheduled) return;
+    _scheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _scheduled = false;
+      if (_disposed) return;
+      _kept.value = _wanted;
+    });
+  }
+
+  bool _disposed = false;
+
+  void dispose() {
+    _disposed = true;
+    _kept.dispose();
+  }
+}
+
+/// Tells [onUsed] whether its child takes any room, each time it is laid
+/// out (an island at rest is an empty box).
+class _LaneUse extends SingleChildRenderObjectWidget {
+  const _LaneUse({required this.onUsed, required super.child});
+
+  final ValueChanged<bool> onUsed;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderLaneUse(onUsed);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderLaneUse renderObject) {
+    renderObject.onUsed = onUsed;
+  }
+}
+
+class _RenderLaneUse extends RenderProxyBox {
+  _RenderLaneUse(this.onUsed);
+
+  ValueChanged<bool> onUsed;
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    onUsed(size.height > 0);
+  }
+}
+
 /// The view as the header sees it: everything but its bottom edge.
 ///
 /// A Scaffold that makes room for the keyboard lowers its body's
@@ -533,6 +932,508 @@ class FloatingChatHeader extends StatelessWidget {
 /// notified. Only this widget rebuilds, with the same child. The top inset,
 /// the text scale and the size still reach the header when they change (a
 /// rotation, a cutout, the reader's text size).
+/// The chat header of tramo 11 as a row of its own (barra-1463 tramo 12,
+/// The owner: the same header for threads, rooms and agents' chats): a capsule
+/// with [leading] (the menu or back), a capsule with [trailing] (the panel,
+/// ⋯ and whatever actions the screen has), and [title] in plain text where
+/// [placement] (or [FloatingChatHeader.defaultTitlePlacement]) puts it. No
+/// pill, no face. [FloatingChatHeader.rowHeight] tall.
+class ChatHeaderTitleRow extends StatelessWidget {
+  const ChatHeaderTitleRow({
+    required this.title,
+    this.status,
+    this.place,
+    this.logo,
+    this.after,
+    this.semanticsLabel,
+    this.onTap,
+    this.onLongPress,
+    this.leading,
+    this.trailing = const [],
+    this.placement,
+    super.key,
+  });
+
+  final String title;
+
+  /// Under the title, at its start (L2): the chat's connection in words.
+  final ChatHeaderConnection? status;
+
+  /// L11: where the chat works, under the title (replaces «En línea» when
+  /// connected to a repository).
+  final ChatHeaderPlace? place;
+
+  /// Before the title, in its line (tramo 12): never cropped; the text
+  /// gives way.
+  final Widget? logo;
+
+  /// After the title, in its line: never cropped; the text gives way.
+  final Widget? after;
+
+  /// What a screen reader hears for the title; null: [title].
+  final String? semanticsLabel;
+
+  /// What a touch (or a long press) on the title does: what one on the
+  /// island at rest did (a room's members, an agent's «Modelo y sesión»).
+  final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
+  final Widget? leading;
+  final List<Widget> trailing;
+  final ChatHeaderTitlePlacement? placement;
+
+  /// A capsule holding [count] buttons: their 44 dp targets and its insets;
+  /// none: no capsule.
+  static double capsuleWidthFor(int count) => count == 0
+      ? 0
+      : count * FloatingChatHeader.capsuleHeight +
+            2 * FloatingChatHeader.capsuleInset;
+
+  /// Narrower than this, the title is not drawn (a screen reader still
+  /// hears it): it never steps on a capsule.
+  static const double minTitleWidth = HermesSpace.x8;
+
+  @override
+  Widget build(BuildContext context) {
+    const margin = FloatingChatHeader.capsuleMargin;
+    const top =
+        (FloatingChatHeader.rowHeight - FloatingChatHeader.capsuleHeight) / 2;
+    final startWidth = capsuleWidthFor(leading == null ? 0 : 1);
+    final endWidth = capsuleWidthFor(trailing.length);
+    return SizedBox(
+      height: FloatingChatHeader.rowHeight,
+      child: _HeaderRowScope(
+        capsule: true,
+        child: LayoutBuilder(
+          builder: (context, constraints) => Stack(
+            children: [
+              _title(context, constraints.maxWidth, startWidth, endWidth),
+              if (leading != null)
+                PositionedDirectional(
+                  // Keyed: the capsules keep their elements whatever the
+                  // title does (an anchor in them stays mounted while its
+                  // menu is open).
+                  key: const ValueKey('chat-header-start-slot'),
+                  start: margin,
+                  top: top - _targetOverhang,
+                  child: _capsule(
+                    context,
+                    const ValueKey('floating-header-capsule-start'),
+                    [leading!],
+                  ),
+                ),
+              if (trailing.isNotEmpty)
+                PositionedDirectional(
+                  key: const ValueKey('chat-header-end-slot'),
+                  end: margin,
+                  top: trailing.length == 1 || _reachesOut(trailing)
+                      ? top - _targetOverhang
+                      : top,
+                  child: _capsule(
+                    context,
+                    const ValueKey('floating-header-capsule-end'),
+                    trailing,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// One line, 15 sp semibold, ellipsed. Centred: the same free room on
+  /// both sides, the wider capsule's and its margin, so it never steps on
+  /// either. After the menu: from the menu's capsule to that room.
+  Widget _title(
+    BuildContext context,
+    double width,
+    double startWidth,
+    double endWidth,
+  ) {
+    const margin = FloatingChatHeader.capsuleMargin;
+    final where = placement ?? FloatingChatHeader.defaultTitlePlacement;
+    final side = margin + math.max(startWidth, endWidth);
+    final centred = where == ChatHeaderTitlePlacement.centered;
+    final start = centred
+        ? side
+        : margin + startWidth + FloatingChatHeader.titleGap;
+    final end = centred
+        ? side
+        : margin + endWidth + FloatingChatHeader.titleGap;
+    if (where == ChatHeaderTitlePlacement.hidden ||
+        width - start - end < minTitleWidth) {
+      // Not drawn; the header still says the name to a screen reader.
+      return Positioned.fill(
+        key: const ValueKey('chat-header-title-slot'),
+        child: Semantics(
+          key: const ValueKey('chat-header-title-hidden'),
+          container: true,
+          header: true,
+          label: title,
+          child: const SizedBox.expand(),
+        ),
+      );
+    }
+    return PositionedDirectional(
+      key: const ValueKey('chat-header-title-slot'),
+      start: start,
+      end: end,
+      top: 0,
+      bottom: 0,
+      child: Align(
+        alignment: centred
+            ? Alignment.center
+            : AlignmentDirectional.centerStart,
+        child: MediaQuery.withClampedTextScaling(
+          maxScaleFactor: FloatingChatHeader.maxTextScale,
+          child: GestureDetector(
+            key: const ValueKey('chat-header-title-tap'),
+            behavior: HitTestBehavior.opaque,
+            onTap: onTap,
+            onLongPress: onLongPress,
+            // Tramo 15: the touch target is 48 dp high (the text line is
+            // ~21); the text stays where it was, centred in it as in the
+            // row.
+            child: ConstrainedBox(
+              key: const ValueKey('chat-header-title-target'),
+              constraints: const BoxConstraints(minHeight: HermesSpace.tap),
+              child: Align(
+                alignment: centred
+                    ? Alignment.center
+                    : AlignmentDirectional.centerStart,
+                widthFactor: 1,
+                heightFactor: 1,
+                child: _titleAndStatus(context, centred),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// The title's line and, under it at its start:
+  /// - with a healthy connection (or none) and a repository ([place]):
+  ///   ONLY «carpeta · rama» (L11, v73 móvil 3);
+  /// - without a repository, or when the connection is not healthy (offline /
+  ///   reconnecting): the connection word ([status]).
+  Widget _titleAndStatus(BuildContext context, bool centred) {
+    final line = _line(context, centred);
+    final connection = status;
+    final where = place;
+    final showPlace =
+        where != null &&
+        (connection == null || connection == ChatHeaderConnection.online);
+    if (!showPlace && connection == null) return line;
+    final colors = Theme.of(context).hermes;
+    final style = TextStyle(
+      fontSize: statusFontSize,
+      height: statusLineHeight,
+      color: colors.textSecondary,
+    );
+    // Its own node, after the title's: a screen reader hears the title
+    // first, then the place or connection.
+    final Widget subtitle = showPlace
+        ? _placeLine(context, where, style)
+        : Semantics(
+            container: true,
+            child: Text(
+              chatHeaderConnectionWord(Strings.of(context), connection!),
+              key: const ValueKey('chat-header-status'),
+              maxLines: 1,
+              softWrap: false,
+              overflow: TextOverflow.ellipsis,
+              style: style,
+            ),
+          );
+    return Column(
+      key: const ValueKey('chat-header-title-column'),
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: centred
+          ? CrossAxisAlignment.center
+          : CrossAxisAlignment.start,
+      children: [line, subtitle],
+    );
+  }
+
+  /// «console-150 · ⎇ integ3» (v73 móvil 3): the folder, and the branch
+  /// after the Git tab's own glyph. One line; when room is short the folder
+  /// yields before the branch so the branch stays readable (whole or
+  /// ellipsed at its end).
+  Widget _placeLine(
+    BuildContext context,
+    ChatHeaderPlace where,
+    TextStyle style,
+  ) {
+    final branch = where.branch;
+    final folderText = Text(
+      where.folder,
+      key: const ValueKey('chat-header-place-folder'),
+      maxLines: 1,
+      softWrap: false,
+      overflow: TextOverflow.ellipsis,
+      style: style,
+    );
+    return Semantics(
+      container: true,
+      button: true,
+      onTap: where.onTap,
+      child: branch == null
+          ? KeyedSubtree(
+              key: const ValueKey('chat-header-place'),
+              child: folderText,
+            )
+          : _PlaceBranchFirstRow(
+              key: const ValueKey('chat-header-place'),
+              textDirection: Directionality.of(context),
+              minFolderWidth: statusFontSize,
+              children: [
+                folderText,
+                ExcludeSemantics(
+                  child: Text(' · ', maxLines: 1, softWrap: false, style: style),
+                ),
+                Padding(
+                  // The glyph keeps off the branch's name.
+                  padding: const EdgeInsetsDirectional.only(
+                    end: HermesSpace.x1,
+                  ),
+                  child: Icon(
+                    HIcons.call_split_rounded,
+                    size: statusFontSize,
+                    color: style.color,
+                  ),
+                ),
+                Text(
+                  branch,
+                  key: const ValueKey('chat-header-place-branch'),
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
+                  style: style,
+                ),
+              ],
+            ),
+    );
+  }
+
+  /// The connection's words under the title: 12 sp.
+  static const double statusFontSize = HermesType.sectionSize;
+
+  /// Tight lines, so the title and its status fit the row at the header's
+  /// largest text ([FloatingChatHeader.maxTextScale]).
+  static const double statusLineHeight = 1.2;
+
+  /// The title, or the logo and the title in one line, centred as one: the
+  /// logo keeps its size; the title gives way (ellipsis).
+  Widget _line(BuildContext context, bool centred) {
+    // Its own node (L2): with the status line under it the title is still
+    // the header a screen reader hears, not merged with the status.
+    final text = Semantics(
+      container: true,
+      header: true,
+      label: semanticsLabel,
+      excludeSemantics: semanticsLabel != null,
+      child: Text(
+        title,
+        key: const ValueKey('chat-header-title'),
+        maxLines: 1,
+        softWrap: false,
+        overflow: TextOverflow.ellipsis,
+        textAlign: centred ? TextAlign.center : TextAlign.start,
+        style: TextStyle(
+          fontSize: FloatingChatHeader.titleFontSize,
+          fontWeight: FontWeight.w600,
+          color: HermesChrome.of(Theme.of(context).hermes).ink,
+        ),
+      ),
+    );
+    final mark = logo;
+    final tail = after;
+    if (mark == null && tail == null) return text;
+    return Row(
+      key: const ValueKey('chat-header-title-line'),
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (mark != null) ...[
+          ExcludeSemantics(
+            child: SizedBox(
+              key: const ValueKey('chat-header-title-logo'),
+              height: FloatingChatHeader.titleLogoSize,
+              child: FittedBox(fit: BoxFit.scaleDown, child: mark),
+            ),
+          ),
+          const SizedBox(width: FloatingChatHeader.titleLogoGap),
+        ],
+        Flexible(child: text),
+        if (tail != null) ...[
+          const SizedBox(width: FloatingChatHeader.titleLogoGap),
+          tail,
+        ],
+      ],
+    );
+  }
+
+  /// How far a one-button capsule's 48 dp touch target reaches above and
+  /// below its 44 dp drawing (tramo 16).
+  static const double _targetOverhang =
+      (HermesSpace.tap - FloatingChatHeader.capsuleHeight) / 2;
+
+  /// A capsule of [buttons]: the raised surface, opaque, fully rounded, a
+  /// 1 dp border; each button a bare 22 dp icon on a 44 dp target.
+  ///
+  /// Tramo 16 (the owner): a capsule of one button is drawn the same (44 high,
+  /// 44 + 2 + 2 wide) but its button is touched on 48×48: the capsule's
+  /// width and 2 dp above and below it, never on anything drawn. Two
+  /// buttons side by side keep their 44: two 48s would step on each other.
+  static Widget _capsule(BuildContext context, Key key, List<Widget> buttons) {
+    final colors = Theme.of(context).hermes;
+    final chrome = HermesChrome.of(colors);
+    final decoration = ShapeDecoration(
+      color: ThemeContrast.composite(chrome.raised, colors.background),
+      shape: StadiumBorder(side: BorderSide(color: chrome.line)),
+    );
+    if (buttons.length == 1) {
+      return SizedBox.square(
+        dimension: HermesSpace.tap,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            DecoratedBox(
+              key: key,
+              decoration: decoration,
+              child: SizedBox(
+                width: capsuleWidthFor(1),
+                height: FloatingChatHeader.capsuleHeight,
+              ),
+            ),
+            _HeaderRowScope(
+              capsule: true,
+              target: HermesSpace.tap,
+              child: buttons.single,
+            ),
+          ],
+        ),
+      );
+    }
+    final row = Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: FloatingChatHeader.capsuleInset,
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final button in buttons)
+            if (button is CapsuleTallTarget)
+              SizedBox(
+                width: FloatingChatHeader.capsuleHeight,
+                height: HermesSpace.tap,
+                child: _HeaderRowScope(
+                  capsule: true,
+                  targetHeight: HermesSpace.tap,
+                  child: Center(child: button),
+                ),
+              )
+            else
+              SizedBox.square(
+                dimension: FloatingChatHeader.capsuleHeight,
+                child: Center(child: button),
+              ),
+        ],
+      ),
+    );
+    if (!_reachesOut(buttons)) {
+      return DecoratedBox(key: key, decoration: decoration, child: row);
+    }
+    // Ronda 150: a [CapsuleTallTarget] is touched 2 dp above and below the
+    // drawing, so the capsule's box is 48 high and the drawing, the same
+    // 44, is centred in it under the buttons, as a one-button capsule's.
+    return SizedBox(
+      width: capsuleWidthFor(buttons.length),
+      height: HermesSpace.tap,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          DecoratedBox(
+            key: key,
+            decoration: decoration,
+            child: SizedBox(
+              width: capsuleWidthFor(buttons.length),
+              height: FloatingChatHeader.capsuleHeight,
+            ),
+          ),
+          row,
+        ],
+      ),
+    );
+  }
+
+  /// Whether a capsule of several [buttons] has one touched past its
+  /// drawing ([CapsuleTallTarget]).
+  static bool _reachesOut(List<Widget> buttons) =>
+      buttons.length > 1 &&
+      buttons.any((button) => button is CapsuleTallTarget);
+}
+
+/// Ronda 150: a button of a capsule shared with another one, touched 48 dp
+/// high (2 dp above and below the 44 dp drawing) on its 44 dp width, so it
+/// never steps on its neighbour; drawn where its 44 dp cell put it. The
+/// chat's Vistas and Ajustes (which opens «Buscar»). Elsewhere (not in a
+/// capsule of several buttons) it is only its [child].
+class CapsuleTallTarget extends StatelessWidget {
+  const CapsuleTallTarget({required this.child, super.key});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => child;
+}
+
+/// Inside a [FloatingChatHeader]'s row: its [FloatingHeaderButton]s are
+/// bare icons, as T3's (v46 A).
+class _HeaderRowScope extends InheritedWidget {
+  const _HeaderRowScope({
+    required super.child,
+    this.capsule = false,
+    this.target = FloatingChatHeader.capsuleHeight,
+    this.targetHeight,
+  });
+
+  /// In a capsule (tramo 11): 22 dp icons on 44 dp targets.
+  final bool capsule;
+
+  /// A capsule button's touch target: 44, or 48 alone in its capsule
+  /// (tramo 16); its drawing stays 44.
+  final double target;
+
+  /// Its height when it differs from [target]: 48 for a
+  /// [CapsuleTallTarget] (ronda 150), whose width stays 44.
+  final double? targetHeight;
+
+  static double targetOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<_HeaderRowScope>()?.target ??
+      FloatingChatHeader.capsuleHeight;
+
+  static double targetHeightOf(BuildContext context) {
+    final scope = context.getInheritedWidgetOfExactType<_HeaderRowScope>();
+    return scope?.targetHeight ??
+        scope?.target ??
+        FloatingChatHeader.capsuleHeight;
+  }
+
+  static bool contains(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<_HeaderRowScope>() != null;
+
+  static bool inCapsule(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<_HeaderRowScope>()?.capsule ??
+      false;
+
+  @override
+  bool updateShouldNotify(_HeaderRowScope oldWidget) =>
+      capsule != oldWidget.capsule ||
+      target != oldWidget.target ||
+      targetHeight != oldWidget.targetHeight;
+}
+
 class _TopInset extends StatelessWidget {
   const _TopInset({required this.child});
 
@@ -553,6 +1454,82 @@ class _TopInset extends StatelessWidget {
       child: child,
     );
   }
+}
+
+/// What sits behind a chat's floating header (barra-1463, T3's
+/// `ScreenContent` on Android), and since L2 behind every screen's header
+/// ([HermesAppBar]): the [color] band down to [extent] and, below it, the
+/// frame of the content card: its two top corners rounded
+/// [FloatingChatHeader.panelRadius] and, with an [inset], side margins that
+/// run [depth] down from the top, past the header's own box. With an [edge]
+/// the card's rounded top (not its sides) is outlined in it
+/// ([FloatingChatHeader.edgeWidth]). Below [extent] nothing is painted left
+/// of [start] (a side rail's column): the card starts there.
+class ChatHeaderBandPainter extends CustomPainter {
+  const ChatHeaderBandPainter({
+    required this.color,
+    required this.extent,
+    required this.inset,
+    required this.depth,
+    this.edge,
+    this.start = 0,
+  });
+
+  final Color color;
+  final double extent;
+  final double inset;
+  final double depth;
+  final Color? edge;
+  final double start;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const radius = Radius.circular(FloatingChatHeader.panelRadius);
+    final corners = extent + FloatingChatHeader.panelRadius;
+    final bottom = inset > 0 ? math.max(depth, corners) : corners;
+    final frame = Path()
+      ..addRect(Rect.fromLTRB(0, 0, size.width, extent))
+      ..addRect(Rect.fromLTRB(start, extent, size.width, bottom));
+    final card = Path()
+      ..addRRect(
+        RRect.fromLTRBAndCorners(
+          start + inset,
+          extent,
+          size.width - inset,
+          bottom + FloatingChatHeader.panelRadius,
+          topLeft: radius,
+          topRight: radius,
+        ),
+      );
+    canvas.drawPath(
+      Path.combine(PathOperation.difference, frame, card),
+      Paint()..color = color,
+    );
+    final line = edge;
+    if (line == null) return;
+    // The card's rounded top only: split, its sides run the whole chat and
+    // stay plain.
+    canvas
+      ..save()
+      ..clipRect(Rect.fromLTRB(start, 0, size.width, corners))
+      ..drawPath(
+        card,
+        Paint()
+          ..color = line
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = FloatingChatHeader.edgeWidth,
+      )
+      ..restore();
+  }
+
+  @override
+  bool shouldRepaint(ChatHeaderBandPainter oldDelegate) =>
+      oldDelegate.color != color ||
+      oldDelegate.extent != extent ||
+      oldDelegate.inset != inset ||
+      oldDelegate.depth != depth ||
+      oldDelegate.edge != edge ||
+      oldDelegate.start != start;
 }
 
 /// A 44 dp round side button of the floating header (48 dp target): its
@@ -614,7 +1591,12 @@ class FloatingHeaderButton extends StatelessWidget {
     // button that cannot be used takes the muted ink (REVIEW-Q9-VISTAS3 P3).
     final glyph = Icon(
       on ? selectedIcon ?? icon : icon,
-      size: HermesIcon.lg,
+      // In a chat header's row: 26 dp, bare (tramo 10).
+      size: _HeaderRowScope.inCapsule(context)
+          ? FloatingChatHeader.capsuleIconSize
+          : _HeaderRowScope.contains(context)
+          ? FloatingChatHeader.rowIconSize
+          : HermesIcon.lg,
       color: onPressed == null
           ? chrome.mutedInk
           : on
@@ -661,6 +1643,48 @@ class FloatingHeaderButton extends StatelessWidget {
         ),
       );
     }
+    // Tramo 16: a 48 dp target around a 44 dp drawing keeps the chevron
+    // where the 44 dp cell had it; ronda 150: a target taller than wide
+    // only reaches out above and below.
+    final inCapsule = _HeaderRowScope.inCapsule(context);
+    final targetWidth = inCapsule
+        ? _HeaderRowScope.targetOf(context)
+        : HermesSpace.tap;
+    final targetHeight = inCapsule
+        ? _HeaderRowScope.targetHeightOf(context)
+        : HermesSpace.tap;
+    final overhangX = inCapsule
+        ? (targetWidth - FloatingChatHeader.capsuleHeight) / 2
+        : 0.0;
+    final overhangY = inCapsule
+        ? (targetHeight - FloatingChatHeader.capsuleHeight) / 2
+        : 0.0;
+    final indicator = more != null && showLongPressIndicator
+        ? PositionedDirectional(
+            end: HermesSpace.x2 + overhangX,
+            bottom: HermesSpace.x2 + overhangY,
+            child: IgnorePointer(
+              child: Icon(
+                HIcons.expand_more_rounded,
+                key: const ValueKey('floating-header-button-more'),
+                size: HermesSpace.x3,
+                color: on ? colors.accentText : chrome.mutedInk,
+              ),
+            ),
+          )
+        : null;
+    // v46 A (T3's header): in a chat header's row the button is a bare
+    // icon, no circle, no gel.
+    if (_HeaderRowScope.contains(context)) {
+      return SizedBox(
+        width: targetWidth,
+        height: targetHeight,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [button, ?indicator],
+        ),
+      );
+    }
     // The gel of every round button (rims, sheen, a press that compresses
     // it) over the face: the same material as the list's buttons.
     return SizedBox.square(
@@ -691,4 +1715,200 @@ class FloatingHeaderButton extends StatelessWidget {
       ),
     );
   }
+}
+
+/// L11: lays out `[folder, separator, icon, branch]` on one line while giving
+/// the branch priority over the folder. The branch keeps its full width if it
+/// fits; whatever remains goes to the folder (which ellipsizes first). If the
+/// branch alone fills the line (or leaves less than [minFolderWidth] for a
+/// truncated folder), the folder and separator collapse to zero so there is
+/// no stray separator and the branch ellipsizes at its end.
+class _PlaceBranchFirstRow extends MultiChildRenderObjectWidget {
+  const _PlaceBranchFirstRow({
+    required this.textDirection,
+    required this.minFolderWidth,
+    required super.children,
+    super.key,
+  });
+
+  final TextDirection textDirection;
+  final double minFolderWidth;
+
+  @override
+  _RenderPlaceBranchFirst createRenderObject(BuildContext context) =>
+      _RenderPlaceBranchFirst(textDirection, minFolderWidth);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderPlaceBranchFirst renderObject,
+  ) {
+    renderObject
+      ..textDirection = textDirection
+      ..minFolderWidth = minFolderWidth;
+  }
+}
+
+class _PlaceParentData extends ContainerBoxParentData<RenderBox> {}
+
+class _RenderPlaceBranchFirst extends RenderBox
+    with
+        ContainerRenderObjectMixin<RenderBox, _PlaceParentData>,
+        RenderBoxContainerDefaultsMixin<RenderBox, _PlaceParentData> {
+  _RenderPlaceBranchFirst(this._textDirection, this._minFolderWidth);
+
+  TextDirection _textDirection;
+  set textDirection(TextDirection value) {
+    if (_textDirection == value) return;
+    _textDirection = value;
+    markNeedsLayout();
+  }
+
+  double _minFolderWidth;
+  set minFolderWidth(double value) {
+    if (_minFolderWidth == value) return;
+    _minFolderWidth = value;
+    markNeedsLayout();
+  }
+
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! _PlaceParentData) {
+      child.parentData = _PlaceParentData();
+    }
+  }
+
+  @override
+  void performLayout() {
+    final folder = firstChild;
+    final sep = folder == null ? null : childAfter(folder);
+    final icon = sep == null ? null : childAfter(sep);
+    final branch = icon == null ? null : childAfter(icon);
+    if (folder == null || sep == null || icon == null || branch == null) {
+      size = constraints.smallest;
+      return;
+    }
+
+    final maxW = constraints.maxWidth;
+    final maxH = constraints.maxHeight;
+    BoxConstraints loose(double w) =>
+        BoxConstraints(maxWidth: w, maxHeight: maxH);
+
+    // 1. Branch and its glyph first: the branch keeps every pixel it needs.
+    icon.layout(loose(maxW), parentUsesSize: true);
+    final branchBudget = maxW.isFinite
+        ? math.max(0.0, maxW - icon.size.width)
+        : double.infinity;
+    branch.layout(loose(branchBudget), parentUsesSize: true);
+
+    // 2. Folder and separator take whatever room is left.
+    final leftAfterBranch = maxW.isFinite
+        ? math.max(0.0, maxW - icon.size.width - branch.size.width)
+        : double.infinity;
+    sep.layout(loose(leftAfterBranch), parentUsesSize: true);
+    final folderBudget = leftAfterBranch.isFinite
+        ? math.max(0.0, leftAfterBranch - sep.size.width)
+        : double.infinity;
+
+    var showFolder = folderBudget > 0;
+    if (showFolder && folderBudget < _minFolderWidth) {
+      final natural = folder.getDryLayout(loose(double.infinity)).width;
+      if (natural > folderBudget) {
+        showFolder = false;
+      }
+    }
+    if (showFolder) {
+      folder.layout(loose(folderBudget), parentUsesSize: true);
+      if (folder.size.width <= 0) showFolder = false;
+    }
+    if (!showFolder) {
+      folder.layout(BoxConstraints.tight(Size.zero), parentUsesSize: true);
+      sep.layout(BoxConstraints.tight(Size.zero), parentUsesSize: true);
+    }
+
+    final totalW =
+        folder.size.width +
+        sep.size.width +
+        icon.size.width +
+        branch.size.width;
+    final totalH = math.max(
+      math.max(folder.size.height, sep.size.height),
+      math.max(icon.size.height, branch.size.height),
+    );
+    size = constraints.constrain(Size(totalW, totalH));
+
+    final ordered = _textDirection == TextDirection.rtl
+        ? [branch, icon, sep, folder]
+        : [folder, sep, icon, branch];
+    var x = 0.0;
+    for (final child in ordered) {
+      final dy = (size.height - child.size.height) / 2;
+      (child.parentData! as _PlaceParentData).offset = Offset(x, dy);
+      x += child.size.width;
+    }
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    var child = firstChild;
+    while (child != null) {
+      final data = child.parentData! as _PlaceParentData;
+      if (child.size.width > 0 && child.size.height > 0) {
+        context.paintChild(child, offset + data.offset);
+      }
+      child = data.nextSibling;
+    }
+  }
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
+      defaultHitTestChildren(result, position: position);
+
+  @override
+  double computeMinIntrinsicWidth(double height) {
+    final folder = firstChild;
+    final sep = folder == null ? null : childAfter(folder);
+    final icon = sep == null ? null : childAfter(sep);
+    final branch = icon == null ? null : childAfter(icon);
+    if (icon == null || branch == null) return 0;
+    return icon.getMinIntrinsicWidth(height) +
+        branch.getMinIntrinsicWidth(height);
+  }
+
+  @override
+  double computeMaxIntrinsicWidth(double height) {
+    var total = 0.0;
+    var child = firstChild;
+    while (child != null) {
+      total += child.getMaxIntrinsicWidth(height);
+      child = childAfter(child);
+    }
+    return total;
+  }
+
+  @override
+  double computeMinIntrinsicHeight(double width) {
+    var maxH = 0.0;
+    var child = firstChild;
+    while (child != null) {
+      maxH = math.max(maxH, child.getMinIntrinsicHeight(width));
+      child = childAfter(child);
+    }
+    return maxH;
+  }
+
+  @override
+  double computeMaxIntrinsicHeight(double width) {
+    var maxH = 0.0;
+    var child = firstChild;
+    while (child != null) {
+      maxH = math.max(maxH, child.getMaxIntrinsicHeight(width));
+      child = childAfter(child);
+    }
+    return maxH;
+  }
+
+  @override
+  double? computeDistanceToActualBaseline(TextBaseline baseline) =>
+      defaultComputeDistanceToFirstActualBaseline(baseline);
 }

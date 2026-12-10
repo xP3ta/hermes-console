@@ -145,6 +145,40 @@ void main() {
     expect(entered, isTrue);
   });
 
+  test(
+    'watch transaction gives up on an owner that never lets go',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('hermes-watch-stuck-');
+      addTearDown(() => removeTestDir(dir));
+      final databasePath = '${dir.path}/watch-mutex.db';
+      final stuckOwner = await databaseFactoryFfi.openDatabase(
+        databasePath,
+        options: sqflite.OpenDatabaseOptions(singleInstance: false),
+      );
+      addTearDown(stuckOwner.close);
+      await stuckOwner.rawQuery('PRAGMA busy_timeout = 0');
+      await stuckOwner.execute('BEGIN EXCLUSIVE');
+      // Defaults: the shipped retry delay and busy timeout.
+      final mutex = BackgroundWatchTransactionMutex(
+        databasePath,
+        databaseFactory: databaseFactoryFfi,
+      );
+
+      var entered = false;
+      final outcome = await mutex
+          .protect(() async => entered = true)
+          .then<Object?>((_) => null, onError: (Object error) => error)
+          .timeout(
+            const Duration(seconds: 40),
+            onTimeout: () => 'still retrying after 40 s',
+          );
+
+      expect(outcome, isA<sqflite.DatabaseException>());
+      expect(entered, isFalse);
+    },
+    timeout: const Timeout(Duration(seconds: 60)),
+  );
+
   test('watch transaction rolls back a failed owner before hand-off', () async {
     final dir = await Directory.systemTemp.createTemp('hermes-watch-rollback-');
     addTearDown(() => removeTestDir(dir));

@@ -142,8 +142,13 @@ final class VoiceRoomDictation extends RoomDictation {
             _partial = '';
             if (text.isNotEmpty) _base = _join(_base, text);
           },
-          onError: (Object _) {
+          onError: (Object error) {
             _finish();
+            // The recogniser stopped by itself with no word: nothing failed.
+            if (error is SttDictationEnded &&
+                error.kind == SttDictationEndKind.nothingHeard) {
+              return;
+            }
             onFailure(RoomDictationFailure.error);
           },
           onDone: _finish,

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../l10n/app_localizations.dart';
 import '../models/bot_mention.dart';
 import '../services/bot_mention_roster.dart';
+import '../design/tokens.dart' show HermesChrome;
 import '../theme/app_theme.dart';
 import 'mission_profile_avatar.dart';
 
@@ -89,21 +90,19 @@ class ChatMentionPalette extends StatelessWidget {
             .suggestions(query.query);
         if (matches.isEmpty) return const SizedBox.shrink();
         final colors = Theme.of(context).hermes;
+        final chrome = HermesChrome.of(colors);
         return Semantics(
           label: Strings.of(context).chaMentionSuggestions,
           child: Container(
             key: const ValueKey('chat-mention-palette'),
             margin: const EdgeInsets.fromLTRB(10, 0, 10, 8),
+            // Una paleta es de la familia de los menús: la línea del chrome
+            // la recorta y lleva su sombra (ninguna en sólido, L3b).
             decoration: BoxDecoration(
               color: colors.surfaceVariant,
               borderRadius: BorderRadius.circular(18),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.28),
-                  blurRadius: 22,
-                  offset: const Offset(0, 9),
-                ),
-              ],
+              border: Border.all(color: chrome.line),
+              boxShadow: chrome.shadow,
             ),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(17),

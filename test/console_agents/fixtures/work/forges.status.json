@@ -1,0 +1,21 @@
+{
+  "method": "forges.status",
+  "request": {
+    "jsonrpc": "2.0",
+    "id": 43,
+    "method": "forges.status",
+    "params": {
+      "source": "gitlab"
+    }
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 43,
+    "result": {
+      "installed": true,
+      "signed_in": false,
+      "user": null
+    }
+  },
+  "notes": "GitHub status stays on Hermes /api/git/gh-auth."
+}

@@ -89,6 +89,15 @@ abstract final class HomeWidgetCatalog {
       sizes: _every,
       defaultSize: HomeWidgetSize.small,
     ),
+    // v30 (R8, «Quitar "Hilos"»): no longer offered nor shown; the
+    // threads are told on their chats' cards and inside the chats. Kept
+    // here so a board saved with it still reads.
+    HomeWidgetSpec(
+      kind: HomeWidgetKind.threads,
+      sizes: [HomeWidgetSize.wide, HomeWidgetSize.large],
+      defaultSize: HomeWidgetSize.large,
+      available: false,
+    ),
     HomeWidgetSpec(
       kind: HomeWidgetKind.planLimits,
       sizes: _every,
@@ -113,12 +122,23 @@ abstract final class HomeWidgetCatalog {
     HomeWidgetKind.room,
     HomeWidgetKind.cron,
     HomeWidgetKind.tasks,
+    HomeWidgetKind.threads,
     HomeWidgetKind.bot,
     HomeWidgetKind.chat,
     HomeWidgetKind.today,
     HomeWidgetKind.server,
     HomeWidgetKind.planLimits,
   ];
+
+  /// [layout] as the board shows it: without the kinds no longer
+  /// [HomeWidgetSpec.available] (a board saved with «Hilos», R8).
+  static HomeBoardLayout shown(HomeBoardLayout layout) {
+    if (layout.items.every((i) => of(i.kind).available)) return layout;
+    return HomeBoardLayout([
+      for (final item in layout.items)
+        if (of(item.kind).available) item,
+    ], neutral: layout.neutral);
+  }
 
   /// Kinds «Añadir widget» can still add to [layout].
   static List<HomeWidgetKind> addable(HomeBoardLayout layout) => [

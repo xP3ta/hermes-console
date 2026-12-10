@@ -1,0 +1,10 @@
+What's new in 1.5.0:
+• Rooms from the phone; projects across all bots.
+• Agents (preview): Claude, Codex and others on your server.
+• Direct SSH to the Hermes gateway (foreground only).
+• Pick a chat's folder and branch; Git shows the last turn.
+• HTML cards auto-open (optional). A card tap can message the chat.
+• Show or hide tool calls and memory notes.
+• Notices can show the message.
+• Choose alerts for replies to messages sent elsewhere.
+• Fixes: cut connections, sign-in, speech server.

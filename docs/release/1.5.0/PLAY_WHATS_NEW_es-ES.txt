@@ -1,0 +1,10 @@
+Novedades de la 1.5.0:
+• Salas desde el móvil; proyectos de todos los bots.
+• Agentes (prueba): Claude, Codex y otros en tu servidor.
+• SSH directo al gateway de Hermes (en primer plano).
+• Elige carpeta y rama; Git muestra el último turno.
+• Tarjetas HTML automáticas (opcional). Un toque puede enviar texto al chat.
+• Herramientas y notas de memoria, visibles o no.
+• Los avisos pueden mostrar el mensaje.
+• Elige avisos de respuestas a mensajes de otro sitio.
+• Arreglos: conexión, sesión y voz.

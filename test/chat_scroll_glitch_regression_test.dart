@@ -22,7 +22,6 @@ import 'package:hermes_android/core/services/approval_policy.dart';
 import 'package:hermes_android/core/services/connection_manager.dart';
 import 'package:hermes_android/core/services/font_size_service.dart';
 import 'package:hermes_android/core/services/notifications/notification_service.dart';
-import 'package:hermes_android/core/services/pinned_prompt_prefs.dart';
 import 'package:hermes_android/core/services/secure_storage.dart';
 import 'package:hermes_android/core/services/sftp_transfer_service.dart';
 import 'package:hermes_android/core/services/ssh_manager.dart';
@@ -220,8 +219,6 @@ void main() {
 
     SharedPreferences.setMockInitialValues({'onboarding_done': true});
     final prefs = await SharedPreferences.getInstance();
-    await PinnedPromptPrefs.load(prefs);
-    addTearDown(() => PinnedPromptPrefs.debugUse(null));
     final connectionManager = await ConnectionManager.create(prefs);
     final secureStorage = SecureStorage();
     final activeChats = ActiveChatService();
@@ -384,110 +381,41 @@ void main() {
       )
       .firstWhere((visibility) => visibility.maintainSize);
 
-  group('jump arrow', () {
-    testWidgets('tapping it never moves the list back up', (tester) async {
-      usePhoneView(tester);
-      final gateway = _StreamingGateway();
-      await pumpChat(tester, gateway);
-      await settle(tester);
-      await scrollUp(tester, 700);
-      final controller = controllerOf(tester);
-      expect(controller.position.pixels, greaterThan(400));
-      expect(
-        find.byKey(const ValueKey('scroll-to-bottom-visible')),
-        findsOneWidget,
-      );
-      await tester.tap(find.byKey(const ValueKey('chat-scroll-to-bottom')));
-      var previous = controller.position.pixels;
-      var maxRise = 0.0;
-      for (var frame = 0; frame < 40; frame++) {
-        await tester.pump(const Duration(milliseconds: 16));
-        final pixels = controller.position.pixels;
-        if (pixels - previous > maxRise) maxRise = pixels - previous;
-        previous = pixels;
-      }
-      expect(tester.takeException(), isNull);
-      expect(
-        maxRise,
-        lessThan(1),
-        reason: 'the list moved back up in the middle of the animation',
-      );
-      expect(controller.position.pixels, 0);
-      expect(
-        find.byKey(const ValueKey('scroll-to-bottom-visible')),
-        findsNothing,
-      );
-      await tearDownChat(tester, gateway);
-    });
-
-    testWidgets('it fades in instead of popping', (tester) async {
-      usePhoneView(tester);
-      final gateway = _StreamingGateway();
-      await pumpChat(tester, gateway);
-      await settle(tester);
-      final gesture = await tester.startGesture(tester.getCenter(transcript()));
-      await gesture.moveBy(const Offset(0, 20));
-      await tester.pump();
-      await gesture.moveBy(const Offset(0, 200));
-      await tester.pump();
-      expect(
-        find.byKey(const ValueKey('scroll-to-bottom-visible')),
-        findsOneWidget,
-      );
-      // 80 ms into a 160 ms fade: the arrow is on its way, not already there.
-      await tester.pump(const Duration(milliseconds: 80));
-      final fade = tester.widget<FadeTransition>(
-        find.descendant(
-          of: find.byKey(const ValueKey('chat-scroll-to-bottom-fade')),
-          matching: find.byType(FadeTransition),
-        ),
-      );
-      expect(fade.opacity.value, greaterThan(0));
-      expect(fade.opacity.value, lessThan(1));
-      await gesture.up();
-      await tester.pump(const Duration(seconds: 1));
-      expect(tester.takeException(), isNull);
-      await tearDownChat(tester, gateway);
-    });
-
-    testWidgets('its appearance rebuilds no existing row', (tester) async {
-      usePhoneView(tester);
-      final gateway = _StreamingGateway();
-      await pumpChat(tester, gateway);
-      await settle(tester);
-      final list = tester.element(transcript());
-      final controller = controllerOf(tester);
-      final rebuilds = countRebuildsUnder(list);
-      final gesture = await tester.startGesture(tester.getCenter(transcript()));
-      await gesture.moveBy(const Offset(0, 20));
-      await tester.pump();
-      var before = rebuilds();
-      for (var i = 0; i < 5; i++) {
-        await gesture.moveBy(const Offset(0, 10));
-        await tester.pump(const Duration(milliseconds: 16));
-      }
-      expect(rebuilds() - before, 0, reason: 'rows rebuilt during a drag');
-      expect(controller.position.pixels, lessThan(100));
-      before = rebuilds();
-      for (var i = 0; i < 8; i++) {
-        await gesture.moveBy(const Offset(0, 10));
-        await tester.pump(const Duration(milliseconds: 16));
-      }
-      expect(controller.position.pixels, greaterThan(100));
-      expect(
-        find.byKey(const ValueKey('scroll-to-bottom-visible')),
-        findsOneWidget,
-      );
-      expect(
-        rebuilds() - before,
-        0,
-        reason: 'rows rebuilt when the jump arrow appeared',
-      );
-      await gesture.up();
-      await settle(tester);
-      expect(tester.takeException(), isNull);
-      await tearDownChat(tester, gateway);
-    });
+  testWidgets('dragging away from the end rebuilds no existing row', (
+    tester,
+  ) async {
+    usePhoneView(tester);
+    final gateway = _StreamingGateway();
+    await pumpChat(tester, gateway);
+    await settle(tester);
+    final list = tester.element(transcript());
+    final controller = controllerOf(tester);
+    final rebuilds = countRebuildsUnder(list);
+    final gesture = await tester.startGesture(tester.getCenter(transcript()));
+    await gesture.moveBy(const Offset(0, 20));
+    await tester.pump();
+    var before = rebuilds();
+    for (var i = 0; i < 5; i++) {
+      await gesture.moveBy(const Offset(0, 10));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(rebuilds() - before, 0, reason: 'rows rebuilt during a drag');
+    expect(controller.position.pixels, lessThan(100));
+    before = rebuilds();
+    for (var i = 0; i < 8; i++) {
+      await gesture.moveBy(const Offset(0, 10));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(controller.position.pixels, greaterThan(100));
+    expect(
+      rebuilds() - before,
+      0,
+      reason: 'rows rebuilt when the drag left the end',
+    );
+    await gesture.up();
+    await settle(tester);
+    expect(tester.takeException(), isNull);
+    await tearDownChat(tester, gateway);
   });
 
   group('composer and keyboard', () {
@@ -832,52 +760,55 @@ void main() {
       await tearDownChat(tester, gateway);
     });
 
-    testWidgets('steps arriving in a burst do not move a reader 300 px above the '
-        'tail (only a reader pinned to the tail is followed)', (tester) async {
-      usePhoneView(tester);
-      final gateway = _StreamingGateway();
-      final chat = (await startTurn(tester, gateway)).chat;
-      final controller = controllerOf(tester);
-      // A wheel scroll leaves the flag on, but the gate needs the reader
-      // within 100 px of the tail: 300 px up is a reader, not a follower.
-      final pointer = TestPointer(1, PointerDeviceKind.mouse);
-      final centre = tester.getCenter(transcript());
-      await tester.sendEventToBinding(pointer.hover(centre));
-      await tester.sendEventToBinding(pointer.scroll(const Offset(0, -300)));
-      await tester.pump();
-      expect(controller.position.pixels, greaterThan(250));
-      var previous = controller.position.pixels;
-      var maxRise = 0.0;
-      for (var step = 0; step < 10; step++) {
-        gateway.emit(step.isEven ? 'tool.start' : 'tool.complete', {
-          'tool_id': 'call-${step ~/ 2}',
-          'name': 'terminal',
-          if (step.isEven) 'args': {'command': 'ls $step'},
-        });
-        await tester.pump(const Duration(milliseconds: 16));
-        await tester.pump(const Duration(milliseconds: 14));
-        final pixels = controller.position.pixels;
-        if (pixels - previous > maxRise) maxRise = pixels - previous;
-        previous = pixels;
-      }
-      for (var frame = 0; frame < 20; frame++) {
-        await tester.pump(const Duration(milliseconds: 16));
-        final pixels = controller.position.pixels;
-        if (pixels - previous > maxRise) maxRise = pixels - previous;
-        previous = pixels;
-      }
-      expect(tester.takeException(), isNull);
-      expect(maxRise, lessThan(1), reason: 'the list moved');
-      expect(
-        controller.position.pixels,
-        greaterThan(250),
-        reason: 'a reader 300 px above the tail must not be carried down',
-      );
-      gateway.emit('message.complete', {'text': 'Listo.'});
-      for (var frame = 0; frame < 60 && chat.isStreaming; frame++) {
-        await tester.pump(const Duration(milliseconds: 33));
-      }
-      await tearDownChat(tester, gateway);
-    });
+    testWidgets(
+      'steps arriving in a burst do not move a reader 300 px above the '
+      'tail (only a reader pinned to the tail is followed)',
+      (tester) async {
+        usePhoneView(tester);
+        final gateway = _StreamingGateway();
+        final chat = (await startTurn(tester, gateway)).chat;
+        final controller = controllerOf(tester);
+        // A wheel scroll leaves the flag on, but the gate needs the reader
+        // within 100 px of the tail: 300 px up is a reader, not a follower.
+        final pointer = TestPointer(1, PointerDeviceKind.mouse);
+        final centre = tester.getCenter(transcript());
+        await tester.sendEventToBinding(pointer.hover(centre));
+        await tester.sendEventToBinding(pointer.scroll(const Offset(0, -300)));
+        await tester.pump();
+        expect(controller.position.pixels, greaterThan(250));
+        var previous = controller.position.pixels;
+        var maxRise = 0.0;
+        for (var step = 0; step < 10; step++) {
+          gateway.emit(step.isEven ? 'tool.start' : 'tool.complete', {
+            'tool_id': 'call-${step ~/ 2}',
+            'name': 'terminal',
+            if (step.isEven) 'args': {'command': 'ls $step'},
+          });
+          await tester.pump(const Duration(milliseconds: 16));
+          await tester.pump(const Duration(milliseconds: 14));
+          final pixels = controller.position.pixels;
+          if (pixels - previous > maxRise) maxRise = pixels - previous;
+          previous = pixels;
+        }
+        for (var frame = 0; frame < 20; frame++) {
+          await tester.pump(const Duration(milliseconds: 16));
+          final pixels = controller.position.pixels;
+          if (pixels - previous > maxRise) maxRise = pixels - previous;
+          previous = pixels;
+        }
+        expect(tester.takeException(), isNull);
+        expect(maxRise, lessThan(1), reason: 'the list moved');
+        expect(
+          controller.position.pixels,
+          greaterThan(250),
+          reason: 'a reader 300 px above the tail must not be carried down',
+        );
+        gateway.emit('message.complete', {'text': 'Listo.'});
+        for (var frame = 0; frame < 60 && chat.isStreaming; frame++) {
+          await tester.pump(const Duration(milliseconds: 33));
+        }
+        await tearDownChat(tester, gateway);
+      },
+    );
   });
 }

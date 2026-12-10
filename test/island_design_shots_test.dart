@@ -16,11 +16,13 @@ import 'package:hermes_android/core/models/subagent_activity.dart';
 import 'package:hermes_android/core/theme/app_theme.dart';
 import 'package:hermes_android/core/widgets/floating_chat_header.dart';
 import 'package:hermes_android/core/widgets/hermes_notice.dart';
+import 'package:hermes_android/core/widgets/hermes_stop_circle.dart';
 import 'package:hermes_android/core/widgets/island.dart';
 import 'support/legacy_island_card.dart';
 import 'package:hermes_android/core/widgets/mascot/header_mascot.dart';
 import 'package:hermes_android/core/widgets/mascot/mascot_atlas.dart';
 import 'package:hermes_android/core/widgets/mascot/mascot_identity.dart';
+import 'package:hermes_android/core/widgets/goal_glyph.dart';
 import 'package:hermes_android/core/widgets/running_work.dart';
 import 'package:hermes_android/l10n/app_localizations.dart';
 
@@ -627,17 +629,38 @@ void main() {
     await _shot(tester, '19_marked_light');
     await tester.tap(find.byKey(const ValueKey('island')));
     await _shot(tester, '20_open_light');
-    // Every row's icon is drawn at a size that reads at a glance.
-    final icons = tester.widgetList<Icon>(
-      find.descendant(
-        of: find.byKey(const ValueKey('island-running-work')),
-        matching: find.byType(Icon),
-      ),
+    // Every row's icon is drawn at a size that reads at a glance; the goal
+    // carries its own mark (Tabler's target-arrow) at the same size. The
+    // process's stop (v41 variant A, 293b6376) is no row icon: it is the
+    // sheet's one stop circle, whose 14 dp ■ is spoken by the button.
+    final card = find.byKey(const ValueKey('island-running-work'));
+    final stops = find.descendant(
+      of: card,
+      matching: find.byType(HermesStopCircle),
     );
-    expect(icons, hasLength(4));
+    expect(stops, findsOneWidget, reason: 'the one process stops');
+    expect(tester.widget<HermesStopCircle>(stops).label, isNotEmpty);
+    final stopGlyphs = {
+      for (final element
+          in find.descendant(of: stops, matching: find.byType(Icon)).evaluate())
+        element.widget,
+    };
+    final icons = tester
+        .widgetList<Icon>(
+          find.descendant(of: card, matching: find.byType(Icon)),
+        )
+        .where((icon) => !stopGlyphs.contains(icon));
+    final marks = tester.widgetList<GoalGlyph>(
+      find.descendant(of: card, matching: find.byType(GoalGlyph)),
+    );
+    expect(stopGlyphs, hasLength(1));
+    expect(icons.length + marks.length, 4);
     for (final icon in icons) {
       expect(icon.size, inInclusiveRange(20, 24));
       expect(icon.semanticLabel, isNotEmpty);
+    }
+    for (final mark in marks) {
+      expect(mark.size, inInclusiveRange(20, 24));
     }
   });
 }

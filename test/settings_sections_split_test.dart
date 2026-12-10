@@ -10,6 +10,7 @@ import 'package:hermes_android/core/design/hermes_design.dart'
     show HermesListGroup;
 import 'package:hermes_android/core/screens/about_screen.dart';
 import 'package:hermes_android/core/screens/app_settings_screen.dart';
+import 'package:hermes_android/core/screens/look_feel_screen.dart';
 import 'package:hermes_android/core/screens/notification_settings_screen.dart';
 import 'package:hermes_android/core/screens/settings_screen.dart';
 import 'package:hermes_android/core/screens/tools_hub_screen.dart';
@@ -17,10 +18,11 @@ import 'package:hermes_android/core/screens/voice_settings_screen.dart';
 import 'package:hermes_android/core/services/connection_manager.dart';
 import 'package:hermes_android/core/services/message_reaction_prefs.dart';
 import 'package:hermes_android/core/services/motion_prefs.dart';
-import 'package:hermes_android/core/services/pinned_prompt_prefs.dart';
+import 'package:hermes_android/core/services/session_swipe_prefs.dart';
 import 'package:hermes_android/core/settings/settings_deep_link.dart';
 import 'package:hermes_android/core/settings/settings_sections.dart';
 import 'package:hermes_android/core/theme/app_theme.dart';
+import 'package:hermes_android/core/widgets/chat/embeds/embed_consent_store.dart';
 import 'package:hermes_android/core/widgets/hermes_ui.dart'
     show HermesGroup, HermesPanel;
 import 'package:hermes_android/l10n/app_localizations.dart';
@@ -34,15 +36,15 @@ final Map<SettingsSection, Set<String>> _own = {
   SettingsSection.security: {'settings-security-info', 'settings-vault'},
   SettingsSection.chat: {
     'settings-reactions',
-    'settings-pinned-prompt',
-    'settings-reasoning-collapsed',
+    'settings-swipe-archive',
+    'settings-auto-show-cards',
+    'settings-links-outside',
     'settings-streaming-cursor',
   },
-  SettingsSection.appearance: {
-    'settings-dock',
-    'settings-guided-tour',
-    'settings-characters',
-  },
+  // L7: Aspecto is one screen of its own ([LookFeelScreen], with the dock,
+  // the characters…); in the list its section is the one row into it. The
+  // tours went to Ayuda.
+  SettingsSection.appearance: {'settings-appearance'},
   SettingsSection.data: {
     'settings-backup',
     'history-cleanup-normal',
@@ -224,8 +226,11 @@ void main() {
       final manager = await navManager();
       final prefs = await SharedPreferences.getInstance();
       await MessageReactionPrefs.load(prefs);
-      await PinnedPromptPrefs.load(prefs);
+      final cards = await EmbedConsentStore.load(prefs);
+      addTearDown(() => EmbedConsentStore.debugUse(null));
       await MotionPrefs.load(prefs);
+      await SessionSwipePrefs.load(prefs);
+      addTearDown(() => SessionSwipePrefs.debugUse(null));
       await tester.pumpWidget(
         navApp(
           SettingsSectionScreen(
@@ -243,10 +248,17 @@ void main() {
       expect(MessageReactionPrefs.shared.enabled, isTrue);
       expect(prefs.getBool(MessageReactionPrefs.key), isTrue);
 
-      final pinned = PinnedPromptPrefs.shared.enabled;
-      await tester.tap(_key('settings-pinned-prompt'));
+      expect(cards.autoShowCards, isTrue);
+      await tester.tap(_key('settings-auto-show-cards'));
       await tester.pump();
-      expect(PinnedPromptPrefs.shared.enabled, !pinned);
+      expect(EmbedConsentStore.forTesting(prefs).autoShowCards, isFalse);
+
+      // «Deslizar para archivar»: the row of the list gesture saves itself.
+      expect(SessionSwipePrefs.shared.archivesOnSwipe, isFalse);
+      await tester.tap(_key('settings-swipe-archive'));
+      await tester.pump();
+      expect(SessionSwipePrefs.shared.archivesOnSwipe, isTrue);
+      expect(prefs.getBool(SessionSwipePrefs.key), isTrue);
 
       final strings = Strings.of(tester.element(find.byType(Scaffold).first));
       await tester.tap(find.text(strings.motionCursorBlock));
@@ -283,6 +295,8 @@ void main() {
           connManager: manager,
         );
         switch (section) {
+          case SettingsSection.appearance:
+            expect(screen, isA<LookFeelScreen>());
           case SettingsSection.voice:
             expect(screen, isA<VoiceSettingsScreen>());
           case SettingsSection.notifications:

@@ -50,14 +50,26 @@ class GeneratedImageCard extends StatelessWidget {
   /// The image's own name, for the viewer; null when it has none.
   final String? name;
 
+  /// Where its size is remembered once known (L6·2, E6): the lazy list
+  /// drops far rows, and a card mounted again starts fetching again; its
+  /// skeleton then keeps the picture's own box instead of a 16:9 one that
+  /// jumps when the bytes are back.
+  final String? dimensionsKey;
+
   const GeneratedImageCard({
     required this.status,
     this.file,
     this.onRetry,
     this.intrinsicSize,
     this.name,
+    this.dimensionsKey,
     super.key,
   });
+
+  Size? get _knownSize {
+    final key = dimensionsKey;
+    return intrinsicSize ?? (key == null ? null : MediaDimensionsCache.lookup(key));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -93,9 +105,15 @@ class GeneratedImageCard extends StatelessWidget {
     final s = Strings.of(context);
     final readyFile = file;
     if (status == GeneratedImageStatus.ready && readyFile != null) {
+      // Report during build so StackedImageCards' behind-card LayoutBuilders
+      // see the File on the very first frame (no grey flash on mount).
+      final stack = ImageStackScope.maybeOf(context);
+      stack?.controller.report(stack.index, readyFile, name: name);
+      final size = intrinsicSize ?? MediaDimensionsCache.ofFileSync(readyFile);
+      final key = dimensionsKey;
+      if (size != null && key != null) MediaDimensionsCache.remember(key, size);
       return GeneratedImageFrame(
-        intrinsicSize:
-            intrinsicSize ?? MediaDimensionsCache.ofFileSync(readyFile),
+        intrinsicSize: size,
         builder: (box) => _thumbnail(context, s, readyFile, box),
       );
     }
@@ -109,7 +127,7 @@ class GeneratedImageCard extends StatelessWidget {
         liveRegion: true,
         child: ExcludeSemantics(
           child: GeneratedImageSkeleton(
-            intrinsicSize: intrinsicSize,
+            intrinsicSize: _knownSize,
             loading: true,
           ),
         ),
@@ -179,7 +197,6 @@ class GeneratedImageCard extends StatelessWidget {
     // In a stack the card fills it (cover) and a tap opens the gallery of
     // the whole stack at this image.
     final stack = ImageStackScope.maybeOf(context);
-    stack?.controller.report(stack.index, f, name: name);
     return Semantics(
       label: s.genImgSemanticLabel,
       image: true,

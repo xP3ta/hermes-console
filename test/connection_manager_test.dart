@@ -9,6 +9,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:hermes_android/core/console_agents/console_agents_install.dart';
 import 'package:hermes_android/core/models/core_read.dart';
 import 'package:hermes_android/core/services/connection_manager.dart';
 import 'package:hermes_android/core/utils/cleartext_notice_memory.dart';
@@ -906,6 +907,54 @@ void main() {
 
         // Idempotente: una segunda pasada no quita nada.
         expect(await mgr.pruneOrphanData(), 0);
+      },
+    );
+
+    // 1.5.0 (Settings › Agents, «Update» with empty fields): the agents
+    // plugin's source, its commit and the commit installed from this phone
+    // are `console_agents_plugin_<field>_<connId>`; the start-up prune read
+    // `<field>_<connId>` as the id and removed them on every cold start.
+    test(
+      'the agents plugin source of a live connection survives the start-up '
+      'prune; that of a deleted one does not',
+      () async {
+        SharedPreferences.setMockInitialValues({
+          'saved_connections': [
+            jsonEncode({
+              'id': 'keep',
+              'label': 'Live',
+              'host': 'hermes.example.org',
+              'port': 8642,
+            }),
+          ],
+        });
+        final prefs = await SharedPreferences.getInstance();
+        const sha = '0123456789abcdef0123456789abcdef01234567';
+        for (final id in ['keep', 'gone']) {
+          final store = ConsoleAgentsPluginSourceStore(prefs, id);
+          await store.write(
+            ConsoleAgentsPluginSource('https://forge.invalid/agents.git', sha),
+          );
+          await store.writeInstalledRef(sha);
+        }
+        Iterable<String> keys() => prefs.getKeys().where(
+          (k) => k.startsWith(ConsoleAgentsPluginSourceStore.keyPrefix),
+        );
+        expect(keys(), hasLength(6));
+
+        final mgr = await ConnectionManager.create(prefs);
+
+        final kept = ConsoleAgentsPluginSourceStore(prefs, 'keep');
+        expect(kept.read().identifier, 'https://forge.invalid/agents.git');
+        expect(kept.read().ref, sha);
+        expect(kept.installedRef(), sha);
+        final gone = ConsoleAgentsPluginSourceStore(prefs, 'gone');
+        expect(gone.read().identifier, isEmpty);
+        expect(gone.installedRef(), isNull);
+        expect(await mgr.pruneOrphanData(), 0);
+
+        await mgr.deleteConnection('keep');
+        expect(keys(), isEmpty);
       },
     );
 

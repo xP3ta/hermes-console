@@ -134,14 +134,16 @@ Future<void> _frames(WidgetTester tester) async {
 Finder get _header => find.byKey(const ValueKey('room-header'));
 Finder get _cluster => find.byKey(const ValueKey('room-header-cluster'));
 
-/// The island's own pill, without the room above it where the faces stand.
+/// barra-1463 tramo 12 (the owner): no pill at rest; the room's logo and name
+/// are one plain line, the header's title. What these tests called the
+/// island's pill at rest is that line; its name, the title.
 Finder get _pill => find.descendant(
-  of: _header,
-  matching: find.byKey(const ValueKey('island')),
+  of: find.byKey(const ValueKey('room-header-bar')),
+  matching: find.byKey(const ValueKey('chat-header-title-line')),
 );
 Finder get _pillName => find.descendant(
-  of: _header,
-  matching: find.byKey(const ValueKey('island-name')),
+  of: find.byKey(const ValueKey('room-header-bar')),
+  matching: find.byKey(const ValueKey('chat-header-title')),
 );
 Finder get _pillEvent => find.descendant(
   of: _header,
@@ -198,8 +200,8 @@ void main() {
   setUpAll(loadInterFont);
 
   group('room header · one calm layer', () {
-    testWidgets('floating: faces stand on the island, idle says the room '
-        'name; no app bar band, no mosaic, no strip', (tester) async {
+    testWidgets('floating: the faces before the room name in one line, no '
+        'pill; no app bar band, no mosaic, no strip', (tester) async {
       await _pump(tester, events: _finished(EventSeq()), status: driver());
       expect(find.byType(AppBar), findsNothing);
       expect(find.descendant(of: _bar, matching: _cluster), findsOneWidget);
@@ -212,12 +214,23 @@ void main() {
         _statusText(tester),
         matches(RegExp(r'^4 bots · round finished \d+ min ago$')),
       );
+      // barra-1463 tramo 12 (the owner): the members' faces are the room's logo,
+      // in one line with its name, before it; they no longer stand on a
+      // pill (negative: none at rest).
       final cluster = tester.getRect(_cluster);
       final pill = tester.getRect(_pill);
-      expect(cluster.top, lessThan(pill.top));
-      expect(cluster.bottom, greaterThan(pill.top), reason: 'stands on it');
+      final name = tester.getRect(_pillName);
+      expect(pill.contains(cluster.center), isTrue, reason: 'in the line');
+      expect(cluster.right, lessThanOrEqualTo(name.left), reason: 'before it');
+      expect(cluster.center.dy, closeTo(name.center.dy, 1));
       expect(cluster.top, greaterThanOrEqualTo(_statusBar));
-      expect((cluster.center.dx - pill.center.dx).abs(), lessThan(24));
+      expect(
+        find.descendant(
+          of: _bar,
+          matching: find.byKey(const ValueKey('island')),
+        ),
+        findsNothing,
+      );
       // The old layers are gone: the 2×2 mosaic, the availability subtitle
       // and the second strip of faces under the app bar.
       expect(find.byKey(const ValueKey('room-header-faces')), findsNothing);
@@ -280,9 +293,12 @@ void main() {
       await _frames(tester);
       expect(_pillLine(tester), 'Console Devs');
       expect(find.byKey(const ValueKey('island-dot-working')), findsNothing);
+      // barra-1463 tramo 12: the clock after the name, in the title's line.
       expect(
         tester
-            .widget<Text>(find.byKey(const ValueKey('room-header-elapsed')))
+            .widget<Text>(
+              find.byKey(const ValueKey('room-header-title-elapsed')),
+            )
             .data,
         matches(RegExp(r'^\d+:\d\d$')),
       );
@@ -315,9 +331,15 @@ void main() {
       expect(_statusText(tester), 'Te esperan 2');
       // Needs you: the island says it, framed in amber, and stays.
       expect(_pillLine(tester), 'Te esperan 2');
-      expect(tester.widget<IslandSurface>(_pill).tone, IslandTone.needsYou);
+      // barra-1463 tramo 12: said by the island in the top lane (no pill at
+      // rest), framed in amber.
+      final event = find.descendant(
+        of: _header,
+        matching: find.byKey(const ValueKey('island')),
+      );
+      expect(tester.widget<IslandSurface>(event).tone, IslandTone.needsYou);
       expect(
-        find.descendant(of: _pill, matching: find.text('Ver')),
+        find.descendant(of: event, matching: find.text('Ver')),
         findsOneWidget,
       );
       await tester.pump(const Duration(seconds: 30));
@@ -419,7 +441,8 @@ void main() {
       tester,
     ) async {
       await _pump(tester, events: const [], status: null);
-      await tester.tap(_header);
+      // barra-1463 tramo 12: the room's title line answers as its pill did.
+      await tester.tap(_pill);
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('room-members-sheet')), findsOneWidget);
     });
@@ -466,14 +489,15 @@ void main() {
       );
       expect(
         tester.getTopLeft(first).dy,
-        greaterThan(tester.getBottomLeft(_header).dy),
+        greaterThan(tester.getBottomLeft(_pill).dy),
       );
     });
 
     testWidgets('long press on the pill opens the room menu', (tester) async {
       await _pump(tester, events: _finished(EventSeq()), status: driver());
       expect(find.byKey(const ValueKey('room-overflow')), findsNothing);
-      await tester.longPress(_header);
+      // barra-1463 tramo 12: a long press on the title line, as on the pill.
+      await tester.longPress(_pill);
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('room-overflow-menu')), findsOneWidget);
     });

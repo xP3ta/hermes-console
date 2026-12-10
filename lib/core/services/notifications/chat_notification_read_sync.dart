@@ -72,7 +72,7 @@ class ChatNotificationReadSync implements SessionListReadObserver {
 
   /// App Lock state; null means never locked.
   final ValueListenable<bool>? _locked;
-  bool get _isLocked => _locked?.value ?? false;
+  bool get isAppLocked => _locked?.value ?? false;
 
   /// Clears held back by App Lock, in arrival order, keyed so that each one
   /// runs once.
@@ -82,7 +82,7 @@ class ChatNotificationReadSync implements SessionListReadObserver {
   /// Runs [clear] now, or once after unlock when App Lock is on. [clear]
   /// keeps the fence it was built with.
   Future<int> _whenUnlocked(String key, Future<int> Function() clear) {
-    if (!_isLocked) return clear();
+    if (!isAppLocked) return clear();
     _afterUnlock.putIfAbsent(key, () => clear);
     while (_afterUnlock.length > maxEntries) {
       _afterUnlock.remove(_afterUnlock.keys.first);
@@ -91,10 +91,10 @@ class ChatNotificationReadSync implements SessionListReadObserver {
   }
 
   void _lockChanged() {
-    if (_isLocked || _afterUnlock.isEmpty) return;
+    if (isAppLocked || _afterUnlock.isEmpty) return;
     // After every listener of the lock ran: the lock screen is gone by then.
     scheduleMicrotask(() {
-      if (_isLocked) return;
+      if (isAppLocked) return;
       final held = _afterUnlock.values.toList();
       _afterUnlock.clear();
       for (final clear in held) {
@@ -248,7 +248,7 @@ class ChatNotificationReadSync implements SessionListReadObserver {
     for (final (address, entry) in due) {
       if (await _cancelEntry(address, entry)) {
         cancelled++;
-      } else if (_isLocked) {
+      } else if (isAppLocked) {
         // App Lock engaged mid-clear: the rest waits for unlock, same test.
         unawaited(
           _whenUnlocked('rest|${_heldReads++}', () => _cancelWhere(test)),
@@ -264,7 +264,7 @@ class ChatNotificationReadSync implements SessionListReadObserver {
   Future<bool> _cancelEntry(String address, _Entry entry) async {
     if (_cancelling.containsKey(address)) await _cancelSettled(address);
     // Nothing may run between this check and the cancel going out.
-    if (_isLocked ||
+    if (isAppLocked ||
         !identical(_entries[address], entry) ||
         _posting.containsKey(address)) {
       return false;

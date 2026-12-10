@@ -320,17 +320,17 @@ void main() {
     final island = tester.getRect(_island);
     await _openCard(tester);
     final card = tester.getRect(_card);
-    // It grows out of the island: from its top, downward and to the sides,
-    // the sprite still standing on it.
+    // It grows out of the island: from its top and its left edge (tramo 8,
+    // The owner: in the row the face sits left of the island), downward and to
+    // the right.
     expect(card.top, closeTo(island.top, 0.5));
-    expect(card.center.dx, closeTo(195, 0.5));
+    expect(card.left, closeTo(island.left, 0.5));
     expect(card.width, greaterThan(island.width));
     expect(card.left, greaterThanOrEqualTo(0));
     expect(card.right, lessThanOrEqualTo(390));
-    expect(
-      tester.getRect(_key('sprite')).bottom,
-      lessThanOrEqualTo(card.top + FloatingChatHeader.faceOverlap),
-    );
+    // barra-1463 (v46 A): the sprite sits beside the island in the row;
+    // negative: the card never covers it.
+    expect(card.overlaps(tester.getRect(_key('sprite'))), isFalse);
     // Its first line repeats the island, the chevron pointing back up.
     final line = tester.getRect(_key('island-card-line'));
     expect(line.top, closeTo(card.top, 1));

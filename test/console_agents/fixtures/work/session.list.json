@@ -1,0 +1,73 @@
+{
+  "method": "session.list",
+  "request": {
+    "jsonrpc": "2.0",
+    "id": 23,
+    "method": "session.list",
+    "params": {
+      "work": "wrk_Lg1nF1xAAAAAAAAAAAAAAA"
+    }
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 23,
+    "result": {
+      "sessions": [
+        {
+          "id": "cas_C0deAAAAAAAAAAAAAAAAAA",
+          "agent": "claude",
+          "cwd": "/home/me/work/tienda/.worktrees/arreglar-el-inicio-de-sesion",
+          "title": "Arreglar el inicio de sesión",
+          "agent_session": "3f2b0c9e-0000-4000-8000-000000000001",
+          "model": "Opus",
+          "state": "idle",
+          "created_at": 1795800021.0,
+          "updated_at": 1795800123.0,
+          "last_seq": 58,
+          "work": "wrk_Lg1nF1xAAAAAAAAAAAAAAA",
+          "role": "code",
+          "permissions": "ask",
+          "host": "local",
+          "account": "trabajo"
+        },
+        {
+          "id": "cas_Rev1ewAAAAAAAAAAAAAAAA",
+          "agent": "codex",
+          "cwd": "/home/me/work/tienda/.worktrees/arreglar-el-inicio-de-sesion",
+          "title": "Arreglar el inicio de sesión · revisa",
+          "agent_session": null,
+          "model": "",
+          "state": "stopped",
+          "created_at": 1795800021.0,
+          "updated_at": 1795800021.0,
+          "last_seq": 0,
+          "work": "wrk_Lg1nF1xAAAAAAAAAAAAAAA",
+          "role": "review",
+          "permissions": "ask",
+          "host": "local",
+          "account": null
+        },
+        {
+          "id": "cas_He1perAAAAAAAAAAAAAAAA",
+          "agent": "codex",
+          "cwd": "/home/me/work/tienda/.worktrees/arreglar-el-inicio-de-sesion",
+          "title": "Comprobar el cierre de sesión",
+          "agent_session": null,
+          "model": "",
+          "state": "idle",
+          "created_at": 1795800111.0,
+          "updated_at": 1795800123.0,
+          "last_seq": 7,
+          "work": "wrk_Lg1nF1xAAAAAAAAAAAAAAA",
+          "role": "helper",
+          "permissions": "ask",
+          "host": "local",
+          "parent": "cas_C0deAAAAAAAAAAAAAAAAAA",
+          "subagent_id": "sa-0-1a2b3c4d",
+          "depth": 0,
+          "account": null
+        }
+      ]
+    }
+  }
+}

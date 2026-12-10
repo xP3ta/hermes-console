@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/capabilities/capabilities_repository.dart';
 import 'package:hermes_android/core/capabilities/capability_models.dart';
@@ -199,6 +201,60 @@ void main() {
     );
   });
 
+  // Owner, 28 nov: «no me salen las listas de plugins y mcp». The server
+  // answers an unknown `?profile=` with 404 and its reason on the plugins
+  // hub and the MCP routes (isolated Hermes, /var/tmp/sep-hermes.*): that is
+  // the route answering, not a missing route, so it must never latch the
+  // list off as an empty «unsupported» one.
+  test('a 404 that names its reason is a failure, not unsupported', () async {
+    final rest = FakeRest()
+      ..gets['mcp/servers'] = const DashboardHttpException(
+        404,
+        body: '{"detail":"Profile \'trabajo\' does not exist."}',
+      );
+    final repo = CapabilitiesRepository(rest: rest, profile: 'trabajo');
+    await expectLater(
+      repo.mcpServers(),
+      throwsA(
+        isA<CapabilityFailure>()
+            .having((f) => f.kind, 'kind', CapabilityFailureKind.rejected)
+            .having(
+              (f) => f.detail,
+              'detail',
+              "Profile 'trabajo' does not exist.",
+            ),
+      ),
+    );
+    expect(repo.supports(CapabilityFeature.mcpServers), isNot(isFalse));
+    // Not latched: the next read asks the server again, and gets the list.
+    rest.gets['mcp/servers'] = {
+      'servers': [
+        {'name': 'docs', 'url': 'https://mcp.example.com/docs'},
+      ],
+    };
+    expect(await repo.mcpServers(), hasLength(1));
+    expect(rest.calls.where((c) => c.contains('mcp/servers')), hasLength(2));
+
+    // FastAPI's own 404 for a route it does not have is still unsupported.
+    final old = FakeRest()
+      ..gets['dashboard/plugins/hub'] = const DashboardHttpException(
+        404,
+        body: '{"detail":"Not Found"}',
+      );
+    final oldRepo = CapabilitiesRepository(rest: old);
+    await expectLater(
+      oldRepo.installedPlugins(),
+      throwsA(
+        isA<CapabilityFailure>().having(
+          (f) => f.kind,
+          'kind',
+          CapabilityFailureKind.unsupported,
+        ),
+      ),
+    );
+    expect(oldRepo.supports(CapabilityFeature.pluginInstalled), isFalse);
+  });
+
   test('skill install polls the action until a clean exit', () async {
     final rest = FakeRest()
       ..posts['skills/hub/install'] = {
@@ -332,14 +388,20 @@ void main() {
           ),
         );
 
-    test('REST update surfaces the verdict and findings, never forces', () async {
-      final rest = FakeRest()
-        ..posts['dashboard/agent-plugins/weather/update'] = blocked;
-      final repo = CapabilitiesRepository(rest: rest);
-      await expectLater(repo.updatePlugin('weather'), throwsA(blockedFailure()));
-      expect(rest.calls, ['POST dashboard/agent-plugins/weather/update']);
-      expect(rest.bodies.single, isNull);
-    });
+    test(
+      'REST update surfaces the verdict and findings, never forces',
+      () async {
+        final rest = FakeRest()
+          ..posts['dashboard/agent-plugins/weather/update'] = blocked;
+        final repo = CapabilitiesRepository(rest: rest);
+        await expectLater(
+          repo.updatePlugin('weather'),
+          throwsA(blockedFailure()),
+        );
+        expect(rest.calls, ['POST dashboard/agent-plugins/weather/update']);
+        expect(rest.bodies.single, isNull);
+      },
+    );
 
     test('plugins.manage update surfaces it and sends no force', () async {
       final sent = <Map<String, dynamic>>[];
@@ -350,7 +412,10 @@ void main() {
           return blocked;
         },
       );
-      await expectLater(repo.updatePlugin('weather'), throwsA(blockedFailure()));
+      await expectLater(
+        repo.updatePlugin('weather'),
+        throwsA(blockedFailure()),
+      );
       expect(sent.single, {'action': 'update', 'name': 'weather'});
       expect(sent.single.containsKey('force'), isFalse);
     });
@@ -395,33 +460,40 @@ void main() {
         repo.updatePlugin('weather'),
         throwsA(
           isA<CapabilityFailure>()
-              .having((f) => f.kind, 'kind', CapabilityFailureKind.blockedByScan)
+              .having(
+                (f) => f.kind,
+                'kind',
+                CapabilityFailureKind.blockedByScan,
+              )
               .having((f) => f.findings, 'findings', isNull),
         ),
       );
     });
 
-    test('consent_required still returns the delta, ok:false stays rejected', () async {
-      final rest = FakeRest()
-        ..posts['dashboard/agent-plugins/a/update'] = {
-          'ok': false,
-          'consent_required': true,
-          'delta_lines': ['+ tool: x'],
-        }
-        ..posts['dashboard/agent-plugins/b/update'] = {'ok': false};
-      final repo = CapabilitiesRepository(rest: rest);
-      expect((await repo.updatePlugin('a')).consentRequired, isTrue);
-      await expectLater(
-        repo.updatePlugin('b'),
-        throwsA(
-          isA<CapabilityFailure>().having(
-            (f) => f.kind,
-            'kind',
-            CapabilityFailureKind.rejected,
+    test(
+      'consent_required still returns the delta, ok:false stays rejected',
+      () async {
+        final rest = FakeRest()
+          ..posts['dashboard/agent-plugins/a/update'] = {
+            'ok': false,
+            'consent_required': true,
+            'delta_lines': ['+ tool: x'],
+          }
+          ..posts['dashboard/agent-plugins/b/update'] = {'ok': false};
+        final repo = CapabilitiesRepository(rest: rest);
+        expect((await repo.updatePlugin('a')).consentRequired, isTrue);
+        await expectLater(
+          repo.updatePlugin('b'),
+          throwsA(
+            isA<CapabilityFailure>().having(
+              (f) => f.kind,
+              'kind',
+              CapabilityFailureKind.rejected,
+            ),
           ),
-        ),
-      );
-    });
+        );
+      },
+    );
   });
 
   test('hosted connectors: join, signed out and missing RPC', () async {
@@ -475,6 +547,74 @@ void main() {
     );
     expect(
       (await old.hostedConnectors()).availability,
+      ConnectorAvailability.unsupported,
+    );
+  });
+
+  // Auditoría de lecturas (el propietario, 8 dic): Conectores pedía `connectors.list`
+  // y solo cuando llegaba pedía catálogo y cuentas: dos viajes al portal en
+  // serie antes de pintar. Desktop los pide como tres consultas
+  // independientes (apps/desktop/src/app/capabilities/connectors/data/
+  // queries.ts:86, :93, :100).
+  test('hosted connectors: catalog and accounts are asked with the list, '
+      'not after it', () async {
+    final list = Completer<Map<String, dynamic>>();
+    final asked = <String>[];
+    final repo = CapabilitiesRepository(
+      rest: FakeRest(),
+      rpc: (method, params) {
+        asked.add(method);
+        return switch (method) {
+          'connectors.list' => list.future,
+          'connectors.catalog' => Future.value({
+            'connectors': [
+              {'slug': 'github', 'name': 'GitHub', 'description': 'Code'},
+            ],
+          }),
+          'connectors.accounts' => Future.value({'accounts': <Object>[]}),
+          _ => throw StateError(method),
+        };
+      },
+    );
+    final snapshot = repo.hostedConnectors();
+    await pumpEventQueue();
+    expect(asked, [
+      'connectors.list',
+      'connectors.catalog',
+      'connectors.accounts',
+    ]);
+    list.complete({
+      'available': true,
+      'connectors': [
+        {'connector': 'github', 'connected': true, 'enabled': true},
+      ],
+    });
+    final snap = await snapshot;
+    expect(snap.availability, ConnectorAvailability.available);
+    expect(snap.connectors.single.connected, isTrue);
+  });
+
+  test('hosted connectors: a list that is not available drops the catalog '
+      'and accounts read beside it, and a failed list fails', () async {
+    final unavailable = CapabilitiesRepository(
+      rest: FakeRest(),
+      rpc: (method, _) async => switch (method) {
+        'connectors.list' => {'available': false},
+        _ => throw StateError('synthetic $method'),
+      },
+    );
+    expect(
+      (await unavailable.hostedConnectors()).availability,
+      ConnectorAvailability.unavailable,
+    );
+    final failed = CapabilitiesRepository(
+      rest: FakeRest(),
+      rpc: (method, _) async => method == 'connectors.list'
+          ? throw TuiGatewayRpcError(method, 'nope', code: -32601)
+          : throw StateError('synthetic $method'),
+    );
+    expect(
+      (await failed.hostedConnectors()).availability,
       ConnectorAvailability.unsupported,
     );
   });
@@ -1077,49 +1217,6 @@ void main() {
       expect(calls, 1);
     });
   });
-
-  test(
-    'toolset counts use the selected profile and reject a malformed inventory',
-    () async {
-      final calls = <(String, Map<String, dynamic>)>[];
-      var malformed = false;
-      final repo = CapabilitiesRepository(
-        rest: FakeRest(),
-        profile: 'infra',
-        rpc: (method, params) async {
-          calls.add((method, params));
-          return malformed
-              ? {}
-              : {
-                  'toolsets': [
-                    {
-                      'name': 'docs',
-                      'tool_count': 7,
-                      'description': "MCP server 'docs' tools",
-                    },
-                  ],
-                };
-        },
-      );
-      final rows = await repo.toolsets();
-      expect(rows.single.name, 'docs');
-      expect(rows.single.toolCount, 7);
-      expect(calls, hasLength(1));
-      expect(calls.single.$1, 'tools.list');
-      expect(calls.single.$2, {'profile': 'infra'});
-      malformed = true;
-      await expectLater(
-        repo.toolsets(),
-        throwsA(
-          isA<CapabilityFailure>().having(
-            (e) => e.kind,
-            'kind',
-            CapabilityFailureKind.invalidResponse,
-          ),
-        ),
-      );
-    },
-  );
 
   group('mcp logs', () {
     test(

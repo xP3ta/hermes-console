@@ -16,6 +16,7 @@ import '../theme/theme_contrast.dart';
 import '../utils/approval_display.dart';
 import 'activity_pill.dart' show ActivityTicker;
 import 'chat/chat_markdown_body.dart' show kChatCodeFontFamily;
+import 'chat/chat_plain_links.dart';
 
 /// A decision fixed above the composer. The owner keys it by request identity,
 /// so a late confirmation/error cannot submit or repaint another request.
@@ -129,43 +130,57 @@ class _ChatApprovalDockState extends State<ChatApprovalDock> {
     }
   }
 
-  Future<void> _showFull(String text) => showHermesSurface<void>(
-    context: context,
-    surfaceKey: const ValueKey('approval-full-sheet'),
-    maxHeightFactor: 0.9,
-    builder: (context) {
-      final s = Strings.of(context);
-      return Padding(
-        padding: const EdgeInsets.all(HermesSpace.x4),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(s.adkTitle, style: HermesType.title),
-            const SizedBox(height: HermesSpace.x3),
-            Flexible(
-              child: SingleChildScrollView(
-                child: SelectableText(
-                  text,
-                  style: const TextStyle(fontFamily: kChatCodeFontFamily),
+  /// The whole target, and the links of it and of its [description].
+  Future<void> _showFull(String text, String description) =>
+      showHermesSurface<void>(
+        context: context,
+        surfaceKey: const ValueKey('approval-full-sheet'),
+        maxHeightFactor: 0.9,
+        builder: (context) {
+          final s = Strings.of(context);
+          final links = plainLinkUrls([text, description]);
+          return Padding(
+            padding: const EdgeInsets.all(HermesSpace.x4),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(s.adkTitle, style: HermesType.title),
+                const SizedBox(height: HermesSpace.x3),
+                Flexible(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        SelectableText(
+                          text,
+                          style: const TextStyle(
+                            fontFamily: kChatCodeFontFamily,
+                          ),
+                        ),
+                        if (links.isNotEmpty) ...[
+                          const SizedBox(height: HermesSpace.x3),
+                          ChatLinkList(urls: links),
+                        ],
+                      ],
+                    ),
+                  ),
                 ),
-              ),
+                const SizedBox(height: HermesSpace.x3),
+                TextButton.icon(
+                  key: const ValueKey('approval-copy-command'),
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(HermesSpace.tap, HermesSpace.tap),
+                  ),
+                  onPressed: () => Clipboard.setData(ClipboardData(text: text)),
+                  icon: const Icon(HIcons.content_copy),
+                  label: Text(s.cevCopyTooltip),
+                ),
+              ],
             ),
-            const SizedBox(height: HermesSpace.x3),
-            TextButton.icon(
-              key: const ValueKey('approval-copy-command'),
-              style: TextButton.styleFrom(
-                minimumSize: const Size(HermesSpace.tap, HermesSpace.tap),
-              ),
-              onPressed: () => Clipboard.setData(ClipboardData(text: text)),
-              icon: const Icon(HIcons.content_copy),
-              label: Text(s.cevCopyTooltip),
-            ),
-          ],
-        ),
+          );
+        },
       );
-    },
-  );
 
   @override
   Widget build(BuildContext context) {
@@ -185,6 +200,13 @@ class _ChatApprovalDockState extends State<ChatApprovalDock> {
     );
     final what = command.isEmpty ? description : command;
     final extraLines = RegExp(r'\r\n|[\r\n]').allMatches(what).length;
+    final preview = what
+        .replaceAll(RegExp(r'\r\n|[\r\n]'), ' ↵ ')
+        .replaceAll(RegExp(r'[ \t]+'), ' ');
+    const previewStyle = TextStyle(
+      fontFamily: kChatCodeFontFamily,
+      fontSize: HermesType.supportSize,
+    );
     // Freeze both identity and display evidence in the painted button closure.
     final target = ApprovalTarget.of(widget.approval);
     final scope = [
@@ -362,18 +384,21 @@ class _ChatApprovalDockState extends State<ChatApprovalDock> {
                   child: Row(
                     children: [
                       Expanded(
-                        child: Text(
-                          what
-                              .replaceAll(RegExp(r'\r\n|[\r\n]'), ' ↵ ')
-                              .replaceAll(RegExp(r'[ \t]+'), ' '),
-                          key: const ValueKey('approval-command-preview'),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontFamily: kChatCodeFontFamily,
-                            fontSize: HermesType.supportSize,
-                          ),
-                        ),
+                        child: plainLinks(preview).isEmpty
+                            ? Text(
+                                preview,
+                                key: const ValueKey('approval-command-preview'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: previewStyle,
+                              )
+                            : ChatLinkedText(
+                                preview,
+                                key: const ValueKey('approval-command-preview'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: previewStyle,
+                              ),
                       ),
                       if (extraLines > 0)
                         Padding(
@@ -427,7 +452,7 @@ class _ChatApprovalDockState extends State<ChatApprovalDock> {
                           HermesSpace.tap,
                         ),
                       ),
-                      onPressed: () => unawaited(_showFull(what)),
+                      onPressed: () => unawaited(_showFull(what, description)),
                       child: Text(s.adkViewFull),
                     ),
                   ],

@@ -114,7 +114,8 @@ void main() {
         preview: '**3 novedades** hoy\n- una\n- dos',
       );
       expect(ok.row, isTrue);
-      expect(ok.line, 'Terminó · 3 novedades hoy');
+      // #233: the first line collapsed, the rest when the row is expanded.
+      expect(ok.line, 'Terminó · 3 novedades hoy\nuna\ndos');
       expect(ok.conversationTitle, 'Resumen de noticias');
       expect(ok.muteJobId, 'j');
       expect(ok.conversationKey, isNull);

@@ -63,6 +63,50 @@ final class ProfileIdentities extends ChangeNotifier {
     });
   }
 
+  /// Profiles the app moved away from since their answer was last read, and
+  /// when (see [_tick]). `pet.changed` only reports the gateway's launch
+  /// profile, so a pet changed elsewhere (Desktop, another device) while
+  /// another profile was active would otherwise stay drawn for the whole
+  /// run: a profile's answer is read once per start.
+  final Map<(String, String), int> _leftAt = {};
+
+  /// When each server read in flight started.
+  final Map<(String, String), int> _readStartedAt = {};
+  int _tick = 0;
+
+  /// The profile stopped being the active one. Its answer stays drawn, but
+  /// from now on it may be out of date.
+  void leave(String? connection, String name) {
+    final id = _connection(connection);
+    final key = (id, owner(name));
+    if (id.isEmpty || loader == null || !_asked.contains(key)) return;
+    _leftAt[key] = ++_tick;
+  }
+
+  /// The profile became the active one. A first activation (including one
+  /// whose answer Home already asked for or is reading) is the ordinary
+  /// request and never reads twice; only a profile the app LEFT is read
+  /// again, unless a read that started after it left is already queued or
+  /// in flight (that one is fresh). What is drawn stays until the answer
+  /// arrives, and an older read's answer is discarded, never the new one.
+  void revisit(String? connection, String name) {
+    final id = _connection(connection);
+    final key = (id, owner(name));
+    if (id.isEmpty || loader == null) return;
+    if (!_asked.contains(key)) {
+      requestAfterPaint(connection, name);
+      return;
+    }
+    final left = _leftAt.remove(key);
+    if (left == null) return;
+    if (_queue.contains(key)) return;
+    final started = _readStartedAt[key];
+    if (started != null && started > left) return;
+    _epochs[key] = (_epochs[key] ?? 0) + 1;
+    _queue.add(key);
+    _pump();
+  }
+
   /// Profiles asked about in the same frame whose device copy is being
   /// read together.
   final List<(String, String)> _cacheBatch = [];
@@ -126,6 +170,7 @@ final class ProfileIdentities extends ChangeNotifier {
     while (_loading < 2 && _queue.isNotEmpty) {
       final key = _queue.removeFirst();
       final epoch = _epochs[key] ?? 0;
+      _readStartedAt[key] = ++_tick;
       _loading++;
       unawaited(() async {
         try {
@@ -142,6 +187,7 @@ final class ProfileIdentities extends ChangeNotifier {
           // it stops waiting (a profile whose answer could not be read draws
           // as one with no pet).
           if (_known.add(key)) notifyListeners();
+          if ((_epochs[key] ?? 0) == epoch) _readStartedAt.remove(key);
           _loading--;
           _pump();
         }
@@ -178,6 +224,8 @@ final class ProfileIdentities extends ChangeNotifier {
     _queue.clear();
     _cacheBatch.clear();
     _epochs.clear();
+    _leftAt.clear();
+    _readStartedAt.clear();
     loader = null;
     cacheReader = null;
     connectionId = null;

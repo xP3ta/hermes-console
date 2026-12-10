@@ -3,6 +3,320 @@
 All notable public changes are documented here. Internal QA/profile artifacts
 are not releases.
 
+## 1.5.0 (14050) — not released yet
+
+Console 1.5.0 brings rooms with team settings, projects across every bot, a
+«Last turn» view in Git, direct SSH to the Hermes gateway and a preview of
+server agents: Claude, Codex, OpenCode and others that run on your server.
+It also carries the fixes prepared as 1.4.5, which was not released on its
+own. New features that need a newer Hermes Agent stay unavailable, and say
+so, on a server that does not offer them.
+
+### Added
+
+- *A new bot introduces itself.* Create a bot in Bots and Console makes its Bot
+  Chat and sends, once, «Hey, tell me about yourself!» in the app's language, as
+  Hermes Desktop does. If the bot has no model provider ready, nothing is sent
+  and the app says so; a bot that already has a Bot Chat is not sent anything,
+  and a message that may not have arrived is never sent again. Not for bots
+  created from Profiles, on another server or through the Dashboard on an older
+  Gateway.
+- *Choose the folder and branch of a chat.* Before the first message of a new
+  chat you can pick a project, another folder of the server or a git branch;
+  afterwards, from the chat settings. It is optional: send without choosing and
+  nothing changes. Switching a branch always asks first and is never forced.
+  Hidden on read-only connections, Bot Chats, rooms and servers without
+  projects.
+- HTML cards (`::preview`) run inside replies automatically. Turn off
+  **Show cards automatically** in Settings › Chat to run them by tapping.
+  Attached HTML files (`MEDIA:`) still require a tap. A page may connect to
+  the Internet. A tap anywhere on a card lets its page send a short prompt
+  directly to its chat (once per tap). On supported gateways this is a hidden
+  user turn. Busy chats can take it as guidance or queue it. Full-screen HTML
+  has weaker network blocking and asks before opening a tapped link in the
+  browser. Known limit: with TalkBack, a card's buttons do not send (nothing
+  is sent; use the composer).
+- *Archive several conversations at once*, with confirmation.
+- *Choose what a chat shows between messages.* Settings › Chat › «In new
+  chats» has two switches, «Tool calls» and «Memory updates», both on, so
+  nothing changes until you turn one off. Each chat can change them in its
+  own settings («What's shown»); a chat you changed keeps its choice, and
+  «Same as new chats» gives it back. The choice is kept on this phone. Pending
+  approvals are always shown.
+- *«Don't stream replies»*, a chat setting, off by default.
+- *Links in agent questions and approvals* can be opened and copied. Opening
+  one never answers or approves anything.
+- *Silent replies* are not shown, read aloud or notified. In Bot Chat this
+  follows Hermes' own Bot Chat rules. In any other chat only an exact
+  `[SILENT]`, `NO_REPLY` or `NO REPLY` reply is hidden, and a closing
+  `[SILENT]` or `NO_REPLY` line is dropped; a reply such as «Silent.» is
+  shown. A failed turn is always shown.
+- *Gateway SSH.* Under «SSH» in the manual connection, «Gateway SSH» talks
+  to the Hermes gateway through SSH itself, with no Dashboard tunnel and no
+  listening port on the phone: chat and the Dashboard's data travel inside one
+  SSH connection, with a one-use ticket for each request. The server's
+  fingerprint is checked, and a changed one asks for your review. It needs a
+  Hermes with `hermes gateway tickets` (checked against 0.23.4), the gateway
+  already running for that SSH user, and SSH forwarding allowed.
+  - It works only while Console is in the foreground; the SSH channels close
+    when you leave the app.
+  - Voice, extensions, Kanban, Console Agents, browser sign-in to the
+    Dashboard and background updates are not available in this mode, and some
+    views that cover all profiles at once, and importing a profile, may not
+    be either.
+  - One end-to-end run on a computer, against an isolated Hermes 0.23.4 and
+    OpenSSH, covered the connection, reading data and one live call. It has
+    not been tried on a phone, nor with a model's reply or with changes made
+    from the app on a real gateway.
+- *Replies to messages sent elsewhere.* In Notifications, choose «Always»,
+  «Only when I’m away» or «Never» for replies to messages that were not sent
+  from this phone. It starts on «Only when I’m away», which is what earlier
+  versions did for every reply: a notice unless that chat is on screen on
+  this phone, so updating takes no notice away. «Always» also raises one in
+  the chat you are reading; «Never» silences replies to messages sent from
+  another device or app, while replies to your own messages keep their
+  notices. The general and «Replies» switches still come first; rooms,
+  approvals, questions and errors keep their own rules.
+  - Console must be following the chat, or its background service able to
+    check it: nothing arrives once Android has closed the app, and missed
+    replies are not recovered later.
+  - On the gateway-hosted Dashboard, a reply the server does not attribute to
+    a message, in a chat this phone did not start the turn in, counts as sent
+    elsewhere. Older servers keep the previous reply rules. A message sent
+    before updating may be counted as sent elsewhere: with the default it
+    still raises its notice.
+  - While Console is in front but locked by App Lock, a reply to a message
+    sent elsewhere raises no notice.
+  - The «finished» notice of the background check follows the «Replies»
+    switch and each chat's own silencing, like every other reply notice.
+  - Not tested on a device.
+- *Rooms you set up from the phone.* Create a room with two to six bots that
+  can take a seat, with a default name, a lead and a purpose. A room's team
+  settings show its context. A paused discussion can be continued or
+  discarded. Drafts are kept per thread. The room list counts the replies you
+  have not read.
+- *Projects for every bot.* The projects center can show the projects of all
+  your bots together, with the bot of each thread. A new thread or worktree
+  asks which bot runs it.
+- *«Last turn» in Git.* Besides uncommitted changes and the branch, the Git
+  panel can show what changed since the last turn began, as Hermes Desktop
+  does. The starting point is recorded when the phone sees a turn begin, in the
+  open chat or in a session it is following. A turn that began while the
+  phone was not listening has no starting point; the view then says so and
+  shows nothing, never a guessed diff.
+- *Agents, preview.* The coding agents of your server (Claude, Codex,
+  OpenCode and others the server knows) can be used from Console through the
+  Hermes Dashboard plugin `console-agents`. It needs a version of the plugin
+  with the personal mode; none is published yet.
+  - *Settings › Agents.* When the Dashboard does not have the plugin,
+    «Activate» installs and enables it through the Dashboard's plugin API,
+    with your usual sign-in and after a confirmation that names what is
+    installed. Where it comes from is an advanced field (an address Hermes can
+    clone, and a full commit) that starts empty unless the build set it.
+    Installed, each agent shows its state and a switch, how to install it or
+    sign it in (commands you run on the server; the app never runs them), what
+    agents may do without asking («Ask», «Edits» or «Everything», the last one
+    after a confirmation) and the folder new threads start in.
+  - *What to do next.* An agent that is missing, older than the plugin needs
+    (with the version it needs), signed out or switched off says what to do,
+    with the command to copy when there is one. The app asks for the states
+    when the screen opens, when you come back to it, every minute and with
+    «Check again». A refused or failed activation shows Hermes' reason and the
+    next step.
+  - *Signed out or expired.* Such an agent can still be chosen. On a server of
+    your own its thread shows «Not signed in», the command to run on the
+    server (`claude auth login`, `codex login`, `opencode auth login`…), to
+    copy, and «Check again». The conversation is kept: after signing in you can
+    continue it or start a new one. The app never signs an agent in.
+  - *Updating the plugin.* Settings › Agents can install a newer commit of the
+    plugin over the installed one, after a confirmation: Hermes only does this
+    as a forced install, which also accepts what its scan marks with caution.
+    The Dashboard has to be restarted to run the new version; the app says so,
+    also when the server reports that a restart is due, and cannot do it.
+  - *«Talk to» on a new chat.* With at least one agent switched on and able to
+    start, or only waiting to be signed in, a new chat offers Hermes or an
+    agent, and a folder. What you had typed moves to the agent's thread;
+    nothing is sent until you send it. Attached files do not go to agents. With
+    no agent, a new chat looks as before.
+  - *In the chat list.* Agent threads appear in Conversations with the agent's
+    name, and can be opened, renamed and deleted there (read-only connections
+    only open them). In Conversations they belong to the main bot's list, and
+    one older than the Hermes chats loaded so far appears when its page does.
+    They also appear among Home's recent chats, dated with them, with the
+    agent's name and folder (no live state there). They cannot be archived,
+    because the agents service has no way to archive a thread, nor
+    pinned, and they are not in the chat switcher of wide screens. «Server
+    agents» in the projects center and in each project stays as a shortcut.
+  - *When an agent fails.* The app says in its own words when the earlier
+    conversation could not be opened (with «Start a new chat»; the old one is
+    kept), when the agent cannot keep the chosen permission mode, refuses to
+    start, does not open the chat or cuts a very long answer, and gives the
+    agent's error number when there is one. An approval that is no longer
+    valid is closed and said to be cancelled.
+  - *Agents that may not ask.* Agents the server only offers with «Everything»
+    (Gemini, Qwen, Kimi, Copilot, Cline and Antigravity in the current plugin)
+    start switched off, and switching one on says first that it is not
+    guaranteed to ask for permission.
+  - *Rules of your own.* When the server says an agent has permissions of yours
+    already granted (today Codex, with its `allow` rules), «Ask» and «Edits»
+    still apply, and Settings › Agents and the thread say that what you already
+    allowed in that agent runs without asking.
+  - *Plugin switched off.* If the plugin is disabled in the Dashboard while you
+    use it, the app says so instead of retrying; once it is back on, it connects
+    again at the next refresh or «Retry». The line the plugin leaves in an open
+    thread is shown in the app's language, as is the one saying it stopped an
+    agent to make room; its other lines stay in English.
+  - *Server limit.* When the server has no room for one more agent or session,
+    the app says to close or delete one and takes you to «Server agents». An
+    open thread still shows its history, and asks again before your next
+    message.
+  - *Any Dashboard sign-in.* Through the plugin in personal mode, the sign-in
+    you already use works, user name and password included. A shared server
+    that runs the agents as a separate system service still needs a native
+    sign-in or a loopback Dashboard token, and says that this connection
+    cannot use them. The app shows its installation steps, including the ones
+    that need sudo, only for such a server, under Settings › Agents and from
+    the notice of an agent that is not signed in; it installs nothing of that
+    service.
+  - *Where your sign-in goes.* Your sign-in, and the one-use agents ticket
+    bought with it, go only to the Dashboard you added: no Console Agents
+    request follows a redirect, neither the checks and the ticket request nor
+    the live connection that carries the ticket. And only over https, over
+    Tailscale while the VPN is on, or to this phone's own localhost (an SSH
+    tunnel). An agents address typed under Advanced still comes first, and,
+    like port 9131 of an http Dashboard reached over Tailscale when there is no
+    plugin, takes only a native sign-in or a loopback token.
+  - Gateway SSH connections have no agents. The app's own code and Settings ›
+    Agents (as an automated test) have been run against the plugin itself on an
+    isolated Hermes 0.23.4, with simulated agents; what was changed afterwards,
+    and the other screens, only against a simulated Dashboard and plugin.
+    Nothing with a real agent account or on a device.
+- *Notifications that show the message* (#233). With «Hide notification
+  details» off, a chat or Bot reply, a scheduled job's result and a room's
+  replies now carry the whole message: its start in the shade, the rest when
+  you expand the card (up to about 1,000 characters). Code and common keys,
+  tokens and passwords (including those in a link) are left out, and a reply
+  with nothing readable says it is ready. The switch is now in Notifications
+  as well as in Security; it stays on until you turn it off, and the lock
+  screen still shows only who and the state (Android's own lock-screen
+  setting decides the rest). With App Lock on, a notice posted while Console
+  is not in front shows neither the message nor the chat's name, and an
+  approval there offers only Deny. Rooms skip silent replies. The «finished»
+  notice posted when Console finds a turn over while it was in the background
+  now carries the reply too, under the same rules; before, it only named the
+  chat.
+
+- *Choose which browser opens a link* (#242, #243, thanks to rafael-telles).
+  Settings › Chat › «Open links outside»: off keeps Console's own browser,
+  on sends the address to the phone's browser, with its sessions and logins.
+  A long press on a link row opens it in the other one.
+- *Swipe to archive as a setting* (#244, thanks to rafael-telles). Choose
+  what the swipe on a conversation does; in the Archive it restores, never
+  deletes.
+- *Hide the Stop action of notifications* (#236, #237, thanks to learn2000).
+  Settings › Notifications › «Stop action»; on by default.
+- *Scheduled posts in a room* (#238). A cron post is no longer shown as if
+  you had written it: it sits on the left with the job's name and a
+  «Scheduled» badge, and does not count as your own message for unread, quotes
+  or attention.
+
+### Fixed
+
+- *A dropped Dashboard session is signed in again at once.* When the Dashboard
+  refused the stored session (for instance after a restart on a server without
+  `dashboard.basic_auth.secret`), Console kept the emptied cookie and the first
+  request failed. With a saved password it now signs in and repeats that
+  request.
+- *The lock screen no longer shows the name of a chat in approvals and
+  questions.* Where Android hides notification content, an approval or a
+  question shows only who asks and that it waits, also in rooms; a scheduled
+  job, goal or task shows only where it comes from and its state. Not checked
+  on a device yet.
+- *A long cut no longer leaves a hole in a chat.* When the server can no
+  longer replay everything that happened during a cut, an idle chat reads its
+  history again, and a chat whose turn is still running asks Hermes at once,
+  where it can, whether that turn already ended, instead of waiting. This
+  concerns servers that have not moved to the gateway-hosted Dashboard. How
+  the chat reacts has no automated test and has not been tried on a device.
+- *Watching a turn from another surface after a cut.* On servers that have not
+  moved to the gateway-hosted Dashboard, a chat following a turn started
+  elsewhere stayed frozen after losing the connection until the turn ended. It
+  follows it again, including what was written during the cut when the server
+  can replay it.
+- *A turn lost in a server restart no longer blocks the chat.* Where Hermes
+  keeps the queue itself (the Dashboard hosted by the gateway), a turn lost in a
+  restart left the next messages waiting for ever. A notice now offers to
+  discard it, after asking; the lost text is never sent again.
+- *A connection cut while sending.* The app said the message had not been sent
+  while Hermes could be running it. It now follows the turn and, if delivery
+  cannot be proven, says so, puts the text back in the composer and sends
+  nothing on its own.
+- *Sending or stopping after a long cut.* When Hermes had let the session go,
+  the message or the Stop failed; the app now takes the session up again.
+- *A rejected sign-in.* The app stops reconnecting on its own after three
+  refusals in a row and asks you to sign in.
+- *Full-screen HTML pages* are shown with the same crash guard as the in-app
+  browser, their dialogs are silenced and they can no longer open links
+  outside the viewer by themselves: a link you tap asks first.
+- *A standalone Dashboard on the same computer.* A Dashboard running on its
+  own, reached with its local token, could show the list and the history but
+  asked for a sign-in to open the live chat. The live chat now opens.
+- *A message queued from another device.* Reopening a chat whose next
+  message was queued on the server showed that message twice while the
+  agent worked. It is shown once, under the reply, marked as queued.
+- *A profile's pet* is read again when you come back to that profile, so a
+  pet changed or removed elsewhere in the meantime is shown as it is now.
+- *The text you are reading stays where it is.* If you scroll up to read
+  while the agent works, the text under your eyes no longer moves when the
+  turn ends, when a queued message starts or ends, or when the history is
+  reloaded afterwards. This now also holds at the very top of a new chat:
+  a blank band the height of the folded activity card stays above the first
+  message until you scroll down. And with message reactions turned on, the
+  reaction bar that appears under a reply when its turn ends no longer
+  moves the text above it. These two cases have not been tested on a device
+  yet.
+- *Diagnostics.* Log lines no longer keep `ticket`, `token` or
+  `access_token` values from addresses.
+- *Your speech server's token.* The connection to a remote speech-to-text
+  server no longer follows a redirect. Before, a server (or something in front
+  of it) that answered with a redirect could send the app to another address,
+  which then received the token and could receive your audio. If your speech
+  server only works through a redirect, put its final address in Settings.
+- *A speech server that cannot be reached.* When the connection to it was
+  refused, rejected or never answered, the check or the dictation could stay
+  waiting for ever. It now ends with an error.
+- *Counts in the eight translated languages.* Phrases with a number now use
+  each language's singular and plural forms where they were missing (for
+  example «Waiting on 1 subagent» in Portuguese, German, French and Italian).
+  In English, German and French the shortened tool count at the end of a turn
+  now reads «Tools: 6» («Outils : 6» in French). In Chinese, Japanese and
+  Korean the «close all tabs» and «show all tabs» labels carry the number at
+  the end.
+- *The system navigation bar follows the app's theme* (#235). Under a dark
+  Console theme on a phone or system set to light (or the reverse), the bar
+  at the bottom stayed light grey or black on Android 14 and older; it now
+  takes the theme's background and readable buttons on every screen, and
+  stays black under the video and zoomed-page viewers. On Android 15 and newer
+  the app already draws under the bar: its buttons, and the translucent band
+  Android adds behind three-button navigation, now follow the app's theme.
+  No screen moves.
+- *A chat archived with a draft stays archived* (#241, thanks to
+  rafael-telles). It no longer comes back in «UNREAD» or in Home, and a draft
+  kept under the previous id of a compressed chat keeps its row without a
+  second tile.
+- *No false «not confirmed» after sending* (#239, #240, thanks to N-point-N).
+  A send is only reported as unconfirmed when the whole transcript was read,
+  also on servers without the Desktop gateway.
+
+### Known issues
+
+- If you open a chat while Hermes is starting a queued message, that
+  message can appear twice until the reply finishes or the chat refreshes.
+  Nothing is sent twice and nothing is lost. Hermes Agent 0.23.4 does not
+  say which stored message the running turn belongs to, and guessing could
+  hide a message that really was sent twice, so both are shown. This case
+  has not been tested on a device.
+
 ## 1.4.4 (14036) — 2026-11-23
 
 Console 1.4.4 is a corrective release for 1.4.3, with two additions: /steer in the composer, and the

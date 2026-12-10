@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/models/subagent_activity.dart';
+import 'package:hermes_android/core/models/desktop_session_snapshot.dart';
 import 'package:hermes_android/core/screens/subagent_detail_screen.dart'
     show subagentElapsed, subagentCompletionTime;
 import 'package:hermes_android/core/services/active_chat_service.dart';
@@ -2744,5 +2745,115 @@ void main() {
         'sa-0-second': SubagentActivityPhase.running,
       });
     });
+  });
+
+  // Owner's v30: the work pill counts the agents of the chat's turn. The
+  // roster is per session (every scope's epoch is 0), so the service seals
+  // the turn each child was first seen in; a reconnect or a re-read of the
+  // roster never moves it to the current turn.
+  test(
+    'each child keeps the turn it appeared in, across a reconnect',
+    () async {
+      final gateway = _SubagentGateway();
+      final chat = await _start(gateway);
+      addTearDown(chat.dispose);
+      final first = chat.turnRevision;
+      gateway.emit('subagent.start', {
+        'subagent_id': 'child-1',
+        'delegation_id': 'deleg-1',
+        'status': 'running',
+      });
+      await _settle();
+      gateway.emit('message.complete', const {'text': 'uno'});
+      await _settle();
+      expect(
+        await chat.send(
+          fullText: 'otra',
+          model: 'hermes-agent',
+          history: const [],
+        ),
+        isTrue,
+      );
+      await _settle();
+      final second = chat.turnRevision;
+      expect(second, greaterThan(first));
+      gateway.emit('subagent.start', {
+        'subagent_id': 'child-2',
+        'delegation_id': 'deleg-2',
+        'status': 'running',
+      });
+      await _settle();
+      SubagentActivity named(String id) =>
+          chat.conversationSubagents.firstWhere((a) => a.subagentId == id);
+      expect(chat.subagentTurnOf(named('child-1')), first);
+      expect(chat.subagentTurnOf(named('child-2')), second);
+
+      gateway.connected = false;
+      await _settle();
+      gateway.connected = true;
+      gateway.listGate = Completer<List<DesktopSubagentSnapshot>>()
+        ..complete(const [
+          DesktopSubagentSnapshot(
+            subagentId: 'child-1',
+            delegationId: 'deleg-1',
+            status: 'running',
+          ),
+          DesktopSubagentSnapshot(
+            subagentId: 'child-2',
+            delegationId: 'deleg-2',
+            status: 'running',
+          ),
+        ]);
+      await chat.refreshSubagentsForTesting();
+      expect(chat.subagentTurnOf(named('child-1')), first);
+      expect(chat.subagentTurnOf(named('child-2')), second);
+    },
+  );
+
+  // Owner's v30: the pill compares an agent's turn with the last turn that
+  // STARTED (a send, a turn seen from elsewhere, a redirected queued turn).
+  // Stop also moves turnRevision; it starts nothing.
+  test('the last started turn follows a send, not a Stop', () async {
+    final gateway = _SubagentGateway();
+    final chat = await _start(gateway);
+    addTearDown(chat.dispose);
+    final sent = chat.lastStartedTurn;
+    expect(sent, chat.turnRevision);
+    expect(sent, greaterThan(0));
+    await chat.cancel();
+    await _settle();
+    expect(chat.turnRevision, greaterThan(sent));
+    expect(chat.lastStartedTurn, sent);
+    expect(
+      await chat.send(
+        fullText: 'otra',
+        model: 'hermes-agent',
+        history: const [],
+      ),
+      isTrue,
+    );
+    await _settle();
+    expect(chat.lastStartedTurn, chat.turnRevision);
+    expect(chat.lastStartedTurn, greaterThan(sent));
+  });
+
+  test('a turn seen from elsewhere is a started turn', () async {
+    final gateway = _SubagentGateway();
+    final chat = await _start(gateway);
+    addTearDown(chat.dispose);
+    gateway.emit('message.complete', const {'text': 'uno'});
+    await _settle();
+    final before = chat.lastStartedTurn;
+    chat.beginExternallyObservedDesktopTurnForTesting(
+      const DesktopSessionSnapshot(
+        runtimeSessionId: 'runtime-elsewhere',
+        storedSessionId: 'stored-subagent',
+        created: false,
+        running: true,
+        status: 'working',
+      ),
+    );
+    expect(chat.lastStartedTurn, greaterThan(before));
+    expect(chat.lastStartedTurn, chat.turnRevision);
   });
 }

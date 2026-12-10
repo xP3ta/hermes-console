@@ -12,6 +12,7 @@ import '../../models/activity_snapshot.dart'
         isSkillLoadTool,
         measuredActivityDuration;
 import '../../design/gel_surface.dart' show HermesGelSurface;
+import '../../design/hermes_contrast.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/hermes_tokens.dart';
 import '../../theme/live_turn_tokens.dart';
@@ -110,7 +111,7 @@ final class LiveTurnRow {
   /// How long the row's finished calls took together, when measured.
   final Duration? duration;
 
-  /// A memory tool (`memory`, the OMH plugin's `omh_remember`): its own
+  /// A memory tool (`memory`, the memory plugin's `omh_remember`): its own
   /// brain row with the four states, never folded into a run.
   bool get isMemory => toolName != null && isMemoryTool(toolName!);
 
@@ -206,7 +207,11 @@ List<LiveTurnRow> liveTurnRows(Iterable<TurnStepCardEntry> tools) {
 /// A ring with its mark inside: the green outline and the check, the way the
 /// app draws a thing that is done (not a filled disc).
 class LiveRingCheck extends StatelessWidget {
-  const LiveRingCheck({this.size = HermesLiveTurn.ringSize, this.color, super.key});
+  const LiveRingCheck({
+    this.size = HermesLiveTurn.ringSize,
+    this.color,
+    super.key,
+  });
 
   final double size;
   final Color? color;
@@ -254,7 +259,11 @@ class _RingCheckPainter extends CustomPainter {
 /// A ring with an exclamation mark inside: something did not work (orange,
 /// like the check is green), so it is never mistaken for a done step.
 class LiveRingBang extends StatelessWidget {
-  const LiveRingBang({this.size = HermesLiveTurn.ringSize, this.color, super.key});
+  const LiveRingBang({
+    this.size = HermesLiveTurn.ringSize,
+    this.color,
+    super.key,
+  });
 
   final double size;
   final Color? color;
@@ -285,7 +294,11 @@ class _RingBangPainter extends CustomPainter {
     canvas.drawOval((Offset.zero & size).deflate(stroke / 2), paint);
     final w = size.width;
     final h = size.height;
-    canvas.drawLine(Offset(w * 0.5, h * 0.28), Offset(w * 0.5, h * 0.55), paint);
+    canvas.drawLine(
+      Offset(w * 0.5, h * 0.28),
+      Offset(w * 0.5, h * 0.55),
+      paint,
+    );
     canvas.drawCircle(
       Offset(w * 0.5, h * 0.72),
       stroke / 2,
@@ -441,7 +454,9 @@ class _LiveRow extends StatelessWidget {
           opacity: opacity,
           duration: HermesMotion.duration(context, HermesMotion.enter),
           curve: HermesMotion.standard,
-          child: LiveTurnRowPill(row: row),
+          // Flat, as the opened «Trabajó» list draws it (ronda 1: no pill
+          // nor outline in the live turn).
+          child: LiveTurnRowPill(row: row, plain: true),
         ),
       ),
     );
@@ -543,10 +558,8 @@ class LiveTurnRowPill extends StatelessWidget {
     final caret = open;
     final quietInk = quiet ? colors.textSecondary : null;
     final quietAlpha = quiet ? HermesLiveTurn.quietAlpha : 1.0;
-    final surfaceAlpha = history &&
-            !row.failed &&
-            !memory &&
-            !MediaQuery.highContrastOf(context)
+    final surfaceAlpha =
+        history && !row.failed && !memory && !HermesContrast.isHigh(context)
         ? HermesLiveTurn.historyAlpha * quietAlpha
         : quietAlpha;
     final Widget mark = memory
@@ -560,7 +573,11 @@ class LiveTurnRowPill extends StatelessWidget {
             ),
           }
         : row.failed
-        ? Icon(HIcons.error_outline_rounded, size: HermesLiveTurn.glyphSize, color: colors.error)
+        ? Icon(
+            HIcons.error_outline_rounded,
+            size: HermesLiveTurn.glyphSize,
+            color: colors.error,
+          )
         : s
         ? LiveSpinnerRing(color: quietInk)
         : LiveRingCheck(color: quietInk);
@@ -575,117 +592,119 @@ class LiveTurnRowPill extends StatelessWidget {
         ? accent.withValues(alpha: 0.10)
         : chrome.fill;
     final content = ConstrainedBox(
-        constraints: BoxConstraints(
-          minHeight: plain
-              ? TurnReceiptPill.height
-              : quiet
-              ? HermesLiveTurn.nestedRowHeight
-              : HermesLiveTurn.rowHeight,
-        ),
-        child: Padding(
-          padding: plain
-              ? const EdgeInsetsDirectional.only(
-                  start: HermesSpace.x1,
-                  end: HermesSpace.x1,
-                )
-              : const EdgeInsets.symmetric(horizontal: HermesSpace.gap),
-          child: Row(
-            children: [
-              Icon(
+      constraints: BoxConstraints(
+        minHeight: plain
+            ? TurnReceiptPill.height
+            : quiet
+            ? HermesLiveTurn.nestedRowHeight
+            : HermesLiveTurn.rowHeight,
+      ),
+      child: Padding(
+        padding: plain
+            ? const EdgeInsetsDirectional.only(
+                start: HermesSpace.x1,
+                end: HermesSpace.x1,
+              )
+            : const EdgeInsets.symmetric(horizontal: HermesSpace.gap),
+        child: Row(
+          children: [
+            Icon(
+              memory
+                  ? HIcons.bookmark_border_rounded
+                  : turnToolIconFor(row.toolName ?? ''),
+              key: ValueKey(
                 memory
-                    ? HIcons.bookmark_border_rounded
-                    : turnToolIconFor(row.toolName ?? ''),
-                key: ValueKey(
-                  memory ? 'live-turn-glyph-memory' : 'live-turn-glyph-${row.kind.name}',
-                ),
-                size: HermesLiveTurn.glyphSize,
-                color: memory
-                    ? accent
-                    : s
-                    ? colors.success
-                    : colors.textSecondary,
+                    ? 'live-turn-glyph-memory'
+                    : 'live-turn-glyph-${row.kind.name}',
               ),
+              size: HermesLiveTurn.glyphSize,
+              color: memory
+                  ? accent
+                  : s
+                  ? colors.success
+                  : colors.textSecondary,
+            ),
+            const SizedBox(width: HermesSpace.x2),
+            Expanded(
+              child: LayoutBuilder(
+                builder: (context, constraints) => Text.rich(
+                  TextSpan(
+                    children: [
+                      TextSpan(text: title, style: nameStyle),
+                      if (detail != null && detail.isNotEmpty)
+                        TextSpan(text: '  $detail', style: detailStyle),
+                    ],
+                  ),
+                  maxLines: !history || row.count > 1
+                      ? 1
+                      : detail == null
+                      ? 2
+                      : constraints.maxWidth >= HermesLiveTurn.metaWithWords
+                      ? 3
+                      : 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ),
+            if (caret != null) ...[
+              const SizedBox(width: HermesSpace.x1),
+              AnimatedRotation(
+                turns: caret ? 0 : -0.25,
+                duration: HermesMotion.duration(context, HermesMotion.fast),
+                child: Icon(
+                  HIcons.expand_more,
+                  key: ValueKey('live-turn-caret-${row.id}'),
+                  size: HermesLiveTurn.glyphSize,
+                  color: colors.textSecondary,
+                ),
+              ),
+            ],
+            if (progress != null && s) ...[
               const SizedBox(width: HermesSpace.x2),
-              Expanded(
-                child: LayoutBuilder(
-                  builder: (context, constraints) => Text.rich(
-                    TextSpan(
-                      children: [
-                        TextSpan(text: title, style: nameStyle),
-                        if (detail != null && detail.isNotEmpty)
-                          TextSpan(text: '  $detail', style: detailStyle),
-                      ],
-                    ),
-                    maxLines: !history || row.count > 1
-                        ? 1
-                        : detail == null
-                        ? 2
-                        : constraints.maxWidth >= HermesLiveTurn.metaWithWords
-                        ? 3
-                        : 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ),
-              if (caret != null) ...[
-                const SizedBox(width: HermesSpace.x1),
-                AnimatedRotation(
-                  turns: caret ? 0 : -0.25,
-                  duration: HermesMotion.duration(context, HermesMotion.fast),
-                  child: Icon(
-                    HIcons.expand_more,
-                    key: ValueKey('live-turn-caret-${row.id}'),
-                    size: HermesLiveTurn.glyphSize,
-                    color: colors.textSecondary,
-                  ),
-                ),
-              ],
-              if (progress != null && s) ...[
-                const SizedBox(width: HermesSpace.x2),
-                Flexible(
-                  child: Text(
-                    progress!,
-                    key: ValueKey('turn-step-progress-${row.id}'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: timeStyle,
-                  ),
-                ),
-              ],
-              if (failure != null) ...[
-                const SizedBox(width: HermesSpace.x2),
-                Text(
-                  failure,
-                  style: plain
-                      ? timeStyle.copyWith(color: colors.error)
-                      : timeStyle,
-                ),
-              ],
-              if (s && started != null) ...[
-                const SizedBox(width: HermesSpace.x2),
-                ActivityTicker(
-                  active: true,
-                  clock: row.clock ?? LiveTurnScope.maybeOf(context)?.clock,
-                  builder: (context, now) {
-                    final value = turnLineDuration(now.difference(started));
-                    return value == null
-                        ? const SizedBox.shrink()
-                        : Text(value, style: timeStyle);
-                  },
-                ),
-              ] else if (took != null) ...[
-                const SizedBox(width: HermesSpace.x2),
-                Text(
-                  failure == null ? took : '· $took',
-                  key: ValueKey('live-turn-time-${row.id}'),
+              Flexible(
+                child: Text(
+                  progress!,
+                  key: ValueKey('turn-step-progress-${row.id}'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: timeStyle,
                 ),
-              ],
-              const SizedBox(width: HermesSpace.x2),
-              KeyedSubtree(key: markKey, child: mark),
+              ),
             ],
-          ),
+            if (failure != null) ...[
+              const SizedBox(width: HermesSpace.x2),
+              Text(
+                failure,
+                style: plain
+                    ? timeStyle.copyWith(color: colors.error)
+                    : timeStyle,
+              ),
+            ],
+            if (s && started != null) ...[
+              const SizedBox(width: HermesSpace.x2),
+              ActivityTicker(
+                active: true,
+                clock: row.clock ?? LiveTurnScope.maybeOf(context)?.clock,
+                builder: (context, now) {
+                  final value = turnLineDuration(now.difference(started));
+                  return value == null
+                      ? const SizedBox.shrink()
+                      : Text(value, style: timeStyle);
+                },
+              ),
+            ] else if (took != null) ...[
+              const SizedBox(width: HermesSpace.x2),
+              Text(
+                failure == null ? took : '· $took',
+                key: ValueKey('live-turn-time-${row.id}'),
+                style: timeStyle,
+              ),
+            ],
+            const SizedBox(width: HermesSpace.x2),
+            KeyedSubtree(key: markKey, child: mark),
+          ],
         ),
+      ),
     );
     if (plain) return content;
     final surface = DecoratedBox(
@@ -746,12 +765,19 @@ class LiveTurnBranch extends StatelessWidget {
   Widget build(BuildContext context) {
     final gutter = history
         ? HermesLiveTurn.connectorInset +
-            HermesLiveTurn.connectorWidth +
-            HermesSpace.x3
+              HermesLiveTurn.connectorWidth +
+              HermesSpace.x3
         : HermesLiveTurn.gutter;
+    final theme = Theme.of(context);
     final color = history
-        ? Theme.of(context).hermes.textSecondary.withValues(alpha: 0.42)
-        : HermesLiveTurn.connector;
+        ? theme.hermes.textSecondary.withValues(alpha: 0.42)
+        : theme.brightness == Brightness.dark
+        ? HermesLiveTurn.connector
+        // On a light ground the white L would vanish: the theme's own ink at
+        // the connector's alpha (vivo-1458 tramo 2).
+        : theme.hermes.textPrimary.withValues(
+            alpha: HermesLiveTurn.connector.a,
+          );
     final body = Padding(
       padding: EdgeInsetsDirectional.only(
         start: gutter,
@@ -818,7 +844,8 @@ class _ConnectorPainter extends CustomPainter {
       canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);
       return;
     }
-    final y = HermesLiveTurn.rowGap +
+    final y =
+        HermesLiveTurn.rowGap +
         math.min(
           elbow ?? double.infinity,
           (size.height - HermesLiveTurn.rowGap) / 2,
@@ -830,7 +857,12 @@ class _ConnectorPainter extends CustomPainter {
         Path()
           ..moveTo(x, 0)
           ..lineTo(x, y - r)
-          ..arcTo(Rect.fromLTWH(x, y - 2 * r, 2 * r, 2 * r), math.pi, -math.pi / 2, false)
+          ..arcTo(
+            Rect.fromLTWH(x, y - 2 * r, 2 * r, 2 * r),
+            math.pi,
+            -math.pi / 2,
+            false,
+          )
           ..lineTo(end, y),
         paint,
       );

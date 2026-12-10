@@ -758,51 +758,130 @@ class KanbanClient {
   /// Si el socket falla o se cierra, el stream termina (la UI puede reconectar).
   /// [onOpen] runs once the socket is up: from then on, no event means
   /// nothing moved on the board.
+  ///
+  /// Cancelling the subscription closes the socket at once. An `async*`
+  /// body waiting in `await for` on a quiet board is never resumed by a
+  /// cancel, so its `finally` (and the close) never ran.
   Stream<KanbanEvent> events({
     int since = 0,
     String? board,
     void Function()? onOpen,
-  }) async* {
-    // Dashboards con login por cookie: el WS se autentica con un ticket de un
-    // solo uso (?ticket=), no con la cookie (los sockets no pueden mandarla en
-    // el upgrade). Si no hay ticket (modo token/loopback), se cae a ?token=.
-    // Sin esto el board NO se actualizaba solo (había que refrescar a mano).
-    final ticket = await _dash.mintWsTicket();
-    final token = ticket == null ? await _resolveToken() : '';
-    final wsUri = _eventsUri(
-      since: since,
-      ticket: ticket,
-      token: token,
-      board: board,
-    );
-    final ws = await WebSocket.connect(
-      wsUri.toString(),
-    ).timeout(const Duration(seconds: 10));
-    // Sin ping, un socket muerto (cambio wifi→datos, NAT caducado) queda
-    // zombi: el board deja de actualizarse SIN error y la reconexión de la
-    // pantalla nunca se entera. Con ping, el onDone llega y se reconecta solo.
-    ws.pingInterval = const Duration(seconds: 30);
-    onOpen?.call();
-    // Counted as a connection, not as a reconnection: the board decides
-    // when to open it again and the counter cannot tell the two apart.
-    TrafficCounter.instance.socketOpened(again: false);
-    try {
-      await for (final msg in ws) {
+  }) {
+    late final StreamController<KanbanEvent> controller;
+    WebSocket? socket;
+    StreamSubscription<dynamic>? frames;
+    var cancelled = false;
+    var finished = false;
+
+    Future<void> closeSocket(WebSocket ws) async {
+      try {
+        // Code + reason: a close frame without a code is logged as 1005.
+        await ws.close(1000, 'client_dispose');
+      } on Object {
+        // Already gone.
+      }
+    }
+
+    // The socket failed, closed or sent something unreadable: close it,
+    // then report the error (if any) and end the stream, as before.
+    Future<void> finish([Object? error, StackTrace? stack]) async {
+      if (finished) return;
+      finished = true;
+      final sub = frames;
+      frames = null;
+      unawaited(sub?.cancel());
+      final ws = socket;
+      socket = null;
+      if (ws != null) await closeSocket(ws);
+      if (cancelled) return;
+      if (error != null) controller.addError(error, stack);
+      unawaited(controller.close());
+    }
+
+    void onFrame(dynamic msg) {
+      if (finished) return;
+      try {
         TrafficCounter.instance.socketReceived(msg);
-        if (msg is! String) continue;
+        if (msg is! String) return;
         final decoded = jsonDecode(msg);
-        if (decoded is! Map<String, dynamic>) continue;
+        if (decoded is! Map<String, dynamic>) return;
         final events = decoded['events'];
         if (events is List) {
           for (final e in events) {
-            if (e is Map<String, dynamic>) yield KanbanEvent.fromJson(e);
+            if (e is Map<String, dynamic>) {
+              controller.add(KanbanEvent.fromJson(e));
+            }
           }
         }
+      } catch (error, stack) {
+        unawaited(finish(error, stack));
       }
-    } finally {
-      // Code + reason: a close frame without a code is logged as 1005.
-      await ws.close(1000, 'client_dispose');
     }
+
+    Future<void> open() async {
+      try {
+        // Dashboards con login por cookie: el WS se autentica con un ticket
+        // de un solo uso (?ticket=), no con la cookie (los sockets no pueden
+        // mandarla en el upgrade). Si no hay ticket (modo token/loopback), se
+        // cae a ?token=. Sin esto el board NO se actualizaba solo (había que
+        // refrescar a mano).
+        final ticket = await _dash.mintWsTicket();
+        final token = ticket == null ? await _resolveToken() : '';
+        final wsUri = _eventsUri(
+          since: since,
+          ticket: ticket,
+          token: token,
+          board: board,
+        );
+        final ws = await WebSocket.connect(
+          wsUri.toString(),
+        ).timeout(const Duration(seconds: 10));
+        if (cancelled) {
+          // The board was left while the socket was being opened.
+          await closeSocket(ws);
+          return;
+        }
+        socket = ws;
+        // Sin ping, un socket muerto (cambio wifi→datos, NAT caducado) queda
+        // zombi: el board deja de actualizarse SIN error y la reconexión de
+        // la pantalla nunca se entera. Con ping, el onDone llega y se
+        // reconecta solo.
+        ws.pingInterval = const Duration(seconds: 30);
+        onOpen?.call();
+        // Counted as a connection, not as a reconnection: the board decides
+        // when to open it again and the counter cannot tell the two apart.
+        TrafficCounter.instance.socketOpened(again: false);
+        if (cancelled) {
+          await finish();
+          return;
+        }
+        final sub = ws.listen(
+          onFrame,
+          onError: (Object error, StackTrace stack) =>
+              unawaited(finish(error, stack)),
+          onDone: () => unawaited(finish()),
+          cancelOnError: true,
+        );
+        frames = sub;
+        if (controller.isPaused) sub.pause();
+      } catch (error, stack) {
+        // Closes the socket if it was already open (onOpen failed).
+        unawaited(finish(error, stack));
+      }
+    }
+
+    controller = StreamController<KanbanEvent>(
+      onListen: () => unawaited(open()),
+      onPause: () => frames?.pause(),
+      onResume: () => frames?.resume(),
+      onCancel: () {
+        cancelled = true;
+        // Not awaited: whoever cancels (leaving the board, switching to
+        // another) does not wait for the close handshake.
+        unawaited(finish());
+      },
+    );
+    return controller.stream;
   }
 
   Future<String> _resolveToken() async {

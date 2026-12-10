@@ -204,17 +204,21 @@ class _UserServerAttachmentCardState extends State<UserServerAttachmentCard> {
     _local = false;
     final localMarker = widget.localReference?.toMarker();
     final verifiedLocal = localMarker == null ? null : _ready[localMarker];
-    if (verifiedLocal != null && verifiedLocal.existsSync()) {
-      // Remounts paint the verified private copy on their first frame.
+    if (verifiedLocal != null) {
+      // Remounts paint the verified private copy on their first frame without
+      // blocking the UI thread with existsSync(); verify disk presence async
+      // (PERF-06).
       _file = verifiedLocal;
       _local = true;
       _status = _ServerAttachmentStatus.ready;
+      unawaited(_verifyCachedFile(generation, localMarker!, verifiedLocal));
       return;
     }
     final cached = _ready[_memoKey];
-    if (cached != null && cached.existsSync()) {
+    if (cached != null) {
       _file = cached;
       _status = _ServerAttachmentStatus.ready;
+      unawaited(_verifyCachedFile(generation, _memoKey, cached));
       return;
     }
     final reference = widget.serverRef.fetchReference;
@@ -226,6 +230,29 @@ class _UserServerAttachmentCardState extends State<UserServerAttachmentCard> {
         ? _ServerAttachmentStatus.loading
         : _ServerAttachmentStatus.idle;
     unawaited(_resolveAsync(generation, reference));
+  }
+
+  Future<void> _verifyCachedFile(
+    int generation,
+    String cacheKey,
+    File file,
+  ) async {
+    final exists = await file.exists();
+    if (!mounted || generation != _generation || exists) return;
+    if (identical(_ready[cacheKey], file)) _ready.remove(cacheKey);
+    final reference = widget.serverRef.fetchReference;
+    setState(() {
+      _file = null;
+      _local = false;
+      _status = reference == null
+          ? _ServerAttachmentStatus.serverOnly
+          : _failed.contains(_memoKey)
+          ? _ServerAttachmentStatus.unavailable
+          : _isEager
+          ? _ServerAttachmentStatus.loading
+          : _ServerAttachmentStatus.idle;
+    });
+    await _resolveAsync(generation, reference);
   }
 
   Future<void> _resolveAsync(

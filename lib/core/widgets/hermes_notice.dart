@@ -1,14 +1,18 @@
 import 'package:hermes_android/core/design/hicons.dart';
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../design/modal.dart' show showHermesSurface;
 import '../theme/app_theme.dart';
-import '../design/liquid_glass.dart';
-import '../design/liquid_sheen.dart';
+import '../theme/hermes_tokens.dart';
 import '../theme/motion.dart';
 import '../theme/theme_contrast.dart';
+import 'chat_status_pill.dart';
 import 'island.dart';
 
 /// Severidad de un aviso. El color sale siempre de los tokens del tema
@@ -80,7 +84,8 @@ class HermesNoticeHandle {
 /// Donde se pintan: en una pantalla con ISLA (los chats y las salas) el aviso
 /// sale en la isla, que crece para decirlo en una linea con como mucho una
 /// accion; nada flota sobre el chat ni sobre el compositor. En el resto de
-/// pantallas flotan ARRIBA, bajo la barra de estado, con la misma forma. Se
+/// pantallas flotan ARRIBA, bajo la fila de la AppBar ([laneTop]), con la
+/// misma forma. Se
 /// apoyan en el `Overlay` raiz, asi que funcionan en cualquier pantalla y por
 /// encima de hojas y dialogos ya abiertos.
 ///
@@ -89,6 +94,12 @@ class HermesNoticeHandle {
 /// final notices = HermesNotice.of(context); // capturable antes de un await
 /// ```
 abstract final class HermesNotice {
+  /// Borde superior del carril de avisos, medido desde el final de la barra
+  /// de estado: donde acaba la fila de la AppBar ([kToolbarHeight]). La zona
+  /// táctil de 48 dp de la píldora empieza ahí, así que nunca tapa ni se traga
+  /// el toque de la «×» ni de las acciones de la barra (ronda 150).
+  static const double laneTop = kToolbarHeight;
+
   /// Controlador ligado al `Overlay` raiz de [context]. Se puede capturar antes
   /// de un `await` (igual que `ScaffoldMessenger.of`). Si no hay `Overlay`
   /// (por ejemplo un contexto por encima del Navigator) degrada a un
@@ -127,12 +138,14 @@ abstract final class HermesNotice {
     required String message,
     String? title,
     HermesNoticeKind kind = HermesNoticeKind.info,
+    bool busy = false,
     HermesNoticeAction? action,
     Duration? duration,
   }) => of(context).show(
     message: message,
     title: title,
     kind: kind,
+    busy: busy,
     action: action,
     duration: duration,
   );
@@ -181,6 +194,7 @@ class HermesNoticeController {
     HermesNoticeKind kind = HermesNoticeKind.info,
     IconData? icon,
     Color? tint,
+    bool busy = false,
     HermesNoticeAction? action,
     VoidCallback? onTap,
     Duration? duration,
@@ -215,6 +229,7 @@ class HermesNoticeController {
       kind: kind,
       icon: icon,
       tint: tint,
+      busy: busy,
       title: title,
       message: message,
       action: action,
@@ -298,6 +313,7 @@ class _Notice {
     required this.sticky,
     this.icon,
     this.tint,
+    this.busy = false,
     this.title,
     this.action,
     this.onTap,
@@ -312,6 +328,7 @@ class _Notice {
   HermesNoticeKind kind;
   IconData? icon;
   Color? tint;
+  bool busy;
   String? title;
   String message;
   HermesNoticeAction? action;
@@ -341,20 +358,29 @@ class _Notice {
   };
 
   /// How the island frames it. A notice that waits for a decision (an
-  /// approval somewhere else) needs you; the rest follow their severity.
-  IslandTone get tone => priority == HermesNoticePriority.high && sticky
-      ? IslandTone.needsYou
-      : switch (kind) {
-          HermesNoticeKind.error => IslandTone.error,
-          HermesNoticeKind.warning => IslandTone.warning,
-          HermesNoticeKind.success => IslandTone.success,
-          HermesNoticeKind.info => IslandTone.info,
-        };
+  /// approval somewhere else) needs you; errors stay errors and info without
+  /// an action (or busy) stays info.
+  IslandTone get tone => switch (kind) {
+    HermesNoticeKind.error => IslandTone.error,
+    HermesNoticeKind.warning =>
+      priority == HermesNoticePriority.high && sticky
+          ? IslandTone.needsYou
+          : IslandTone.warning,
+    HermesNoticeKind.success => IslandTone.success,
+    HermesNoticeKind.info =>
+      priority == HermesNoticePriority.high &&
+              sticky &&
+              action != null &&
+              !busy
+          ? IslandTone.needsYou
+          : IslandTone.info,
+  };
 
   void refreshFrom(_Notice other) {
     kind = other.kind;
     icon = other.icon;
     tint = other.tint;
+    busy = other.busy;
     title = other.title;
     message = other.message;
     action = other.action;
@@ -569,6 +595,7 @@ class _NoticeSlot extends ChangeNotifier {
       tone: notice.tone,
       icon: notice.icon,
       tint: notice.tint,
+      busy: notice.busy,
       sticky: notice.sticky,
       speaksTone: true,
       // What expires by itself needs no button to leave.
@@ -619,6 +646,26 @@ class _NoticeFeed implements IslandNoticeFeed {
       kind: notice?.kind ?? HermesNoticeKind.info,
       event: event,
       child: tile,
+    );
+  }
+
+  @override
+  Widget presentSubtle(
+    BuildContext context,
+    IslandEvent event, {
+    required int waiting,
+    required VoidCallback onDismiss,
+    required ValueChanged<bool> onHold,
+  }) {
+    final notice = _shown;
+    return HermesNoticeCard._subtleInHeader(
+      noticeKey:
+          notice?.noticeKey ?? ValueKey('hermes-notice-${notice?.id ?? ''}'),
+      kind: notice?.kind ?? HermesNoticeKind.info,
+      event: event,
+      waiting: waiting,
+      onDismissed: onDismiss,
+      onHold: onHold,
     );
   }
 
@@ -842,8 +889,10 @@ class _NoticeLaneState extends State<_NoticeLane>
       },
       onHold: (held) => slot.hold(notice, held),
     );
-    // Arriba, bajo la barra de estado: nunca sobre el composer, el teclado ni
-    // el dock, que viven abajo.
+    // Arriba, nunca sobre el composer, el teclado ni el dock, que viven abajo.
+    // Ronda 150: y bajo la fila de la AppBar ([HermesNotice.laneTop]), no
+    // dentro: la zona táctil de 48 dp de la píldora tapaba la «×» y las
+    // acciones de la barra mientras el aviso seguía a la vista.
     return Positioned(
       key: const ValueKey('hermes-notice-lane'),
       top: 0,
@@ -851,28 +900,39 @@ class _NoticeLaneState extends State<_NoticeLane>
       right: 0,
       child: Padding(
         padding: EdgeInsets.fromLTRB(
-          16 + padding.left,
-          padding.top + 8,
-          16 + padding.right,
+          HermesSpace.x4 + padding.left,
+          padding.top + HermesNotice.laneTop,
+          HermesSpace.x4 + padding.right,
           0,
         ),
         child: Align(
           alignment: Alignment.topCenter,
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: IslandMetrics.maxWidth),
-            child: AnimatedBuilder(
-              animation: _visibility,
-              child: card,
-              builder: (context, child) {
-                final value = Curves.easeOutCubic.transform(_visibility.value);
-                return Opacity(
-                  opacity: value,
-                  child: Transform.translate(
-                    offset: Offset(0, -12 * (1 - value)),
-                    child: child,
-                  ),
-                );
-              },
+            // El carril vive en una entrada del `Overlay` raiz: nada por encima
+            // (ni Scaffold ni Material) pinta un `DefaultTextStyle`, y sin el
+            // Flutter pinta el texto de la píldora con su respaldo sin estilo
+            // (monoespaciada, subrayado amarillo doble). El carril da el estilo
+            // heredado él mismo; cada `Text` de la píldora lleva su estilo
+            // explicito (`HermesType.support`), asi que el dibujo no cambia.
+            child: DefaultTextStyle(
+              style:
+                  Theme.of(context).textTheme.bodyMedium ?? const TextStyle(),
+              child: AnimatedBuilder(
+                animation: _visibility,
+                child: card,
+                builder: (context, child) {
+                  final value =
+                      Curves.easeOutCubic.transform(_visibility.value);
+                  return Opacity(
+                    opacity: value,
+                    child: Transform.translate(
+                      offset: Offset(0, -12 * (1 - value)),
+                      child: child,
+                    ),
+                  );
+                },
+              ),
             ),
           ),
         ),
@@ -935,6 +995,28 @@ class HermesNoticeCard extends StatelessWidget {
        tint = event.tint,
        action = null,
        onTap = event.onTap,
+       showDismiss = false,
+       dismissLabel = event.dismissLabel,
+       kindLabel = null,
+       _inIsland = null;
+
+  /// The notice inside the chat header lane (ronda 150, v71 C): the same
+  /// 30 dp subtle status pill as the top lane, as wide as what it says and
+  /// centred in the lane (tanda 1: «● Copiado» no longer fills it).
+  HermesNoticeCard._subtleInHeader({
+    required this.noticeKey,
+    required IslandEvent this.event,
+    required this.onDismissed,
+    this.kind = HermesNoticeKind.info,
+    this.waiting = 0,
+    this.onHold,
+  }) : message = event.detail ?? event.line,
+       title = event.detail == null ? null : event.line,
+       icon = event.icon,
+       tint = event.tint,
+       action = null,
+       onTap = event.onTap,
+       onSwipedAway = null,
        showDismiss = false,
        dismissLabel = event.dismissLabel,
        kindLabel = null,
@@ -1020,17 +1102,23 @@ class HermesNoticeCard extends StatelessWidget {
       return KeyedSubtree(key: noticeKey, child: inIsland);
     }
     final reduced = Motion.reduced(context);
+    final pill = _SubtleNoticePill(
+      key: ValueKey('subtle-notice-${event.id}'),
+      event: event,
+      waiting: waiting,
+      onDismiss: onDismissed,
+      // Como siempre: tocar un aviso sin destino lo retira.
+      onPlainTap: onDismissed,
+      onHold: onHold,
+      actionKey: const ValueKey('hermes-notice-action'),
+    );
     return Dismissible(
       key: noticeKey,
       // Horizontal solo hacia el borde final: no compite con el gesto Android
       // de volver, que nace en el borde inicial de la pantalla.
       direction: DismissDirection.endToStart,
-      resizeDuration: reduced
-          ? Duration.zero
-          : const Duration(milliseconds: 140),
-      movementDuration: reduced
-          ? Duration.zero
-          : const Duration(milliseconds: 180),
+      resizeDuration: reduced ? Duration.zero : Motion.fast,
+      movementDuration: reduced ? Duration.zero : Motion.fast,
       confirmDismiss: (_) async {
         // El propietario retira el aviso de inmediato. Devolver false evita
         // que Dismissible intente reconstruirse ya marcado como borrado en el
@@ -1038,20 +1126,13 @@ class HermesNoticeCard extends StatelessWidget {
         (onSwipedAway ?? onDismissed)();
         return false;
       },
-      child: IslandShell(
-        contentKey: ValueKey(event.id),
-        tone: event.tone,
-        raised: true,
-        waiting: waiting,
-        child: IslandEventTile(
-          event: event,
-          waiting: waiting,
-          onDismiss: onDismissed,
-          // Como siempre: tocar un aviso sin destino lo retira.
-          onPlainTap: onDismissed,
-          onHold: onHold,
-          actionKey: const ValueKey('hermes-notice-action'),
-        ),
+      // The pill is as wide as its text and centred; Dismissible stays as
+      // wide as the lane so swiping a short pill («Copiado») tracks the
+      // finger across the screen.
+      child: Align(
+        alignment: Alignment.topCenter,
+        heightFactor: 1,
+        child: pill,
       ),
     );
   }
@@ -1061,39 +1142,34 @@ class HermesNoticeCard extends StatelessWidget {
     if (event case final event?) return _buildIsland(context, event);
     final theme = Theme.of(context);
     final colors = theme.hermes;
-    final profile = theme.hermesComponents.profile;
-    final radius = profile.shape.cardRadius.clamp(16.0, 22.0);
-    final dark = theme.brightness == Brightness.dark;
+    final chrome = HermesChrome.of(colors);
+    final fill = chrome.opaque;
+    final borderColor = _subtleNoticeBorder(chrome);
+    const radius = HermesRadius.card;
     final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
-    // Con texto muy grande la accion baja a su propia fila: el texto conserva
-    // el ancho y nada se desborda a 320 dp.
+    // Con texto muy grande la accion baja a su propia fila de ancho completo:
+    // el texto conserva el ancho y nada se desborda a 320 dp.
     final stackAction = textScale > 1.3;
 
-    final baseTint = tint ?? tintFor(kind, theme);
-    final circleFill = Color.alphaBlend(
-      baseTint.withValues(alpha: 0.14),
-      colors.surface,
+    final rawTint = tint ?? tintFor(kind, theme);
+    // El punto de estado mantiene contraste >= 3:1 sobre la superficie neutra
+    // en los 26 temas (claro y oscuro).
+    final dotColor = ThemeContrast.adjustForContrast(
+      rawTint,
+      [fill],
+      minimum: 3.0,
     );
-    // El glifo debe leerse (3:1) sobre su circulo en cualquier tema.
-    final glyph = ThemeContrast.adjustForContrast(baseTint, [
-      circleFill,
-    ], minimum: 3.0);
 
     final hasTitle = title != null && title!.trim().isNotEmpty;
     final primary = hasTitle ? title! : message;
     final secondary = hasTitle && message.trim().isNotEmpty ? message : null;
 
-    final badge = Container(
-      key: const ValueKey('hermes-notice-badge'),
-      width: 32,
-      height: 32,
-      decoration: BoxDecoration(shape: BoxShape.circle, color: circleFill),
-      alignment: Alignment.center,
-      child: Icon(
-        icon ?? iconFor(kind),
-        key: const ValueKey('hermes-notice-icon'),
-        color: glyph,
-        size: 18,
+    final dot = Padding(
+      padding: const EdgeInsets.only(top: HermesSpace.x1),
+      child: DecoratedBox(
+        key: const ValueKey('hermes-notice-dot'),
+        decoration: BoxDecoration(shape: BoxShape.circle, color: dotColor),
+        child: const SizedBox.square(dimension: _cardDotSize),
       ),
     );
 
@@ -1103,30 +1179,28 @@ class HermesNoticeCard extends StatelessWidget {
       children: [
         Text(
           primary,
-          maxLines: hasTitle ? (stackAction ? 2 : 1) : 5,
+          maxLines: hasTitle ? (stackAction ? 3 : 2) : 5,
           overflow: TextOverflow.ellipsis,
           style: hasTitle
-              ? theme.textTheme.titleSmall?.copyWith(
+              ? HermesType.value.copyWith(
                   color: colors.textPrimary,
                   fontWeight: FontWeight.w600,
-                  letterSpacing: 0,
+                  height: 1.3,
                 )
-              : theme.textTheme.bodyMedium?.copyWith(
+              : HermesType.support.copyWith(
                   color: colors.textPrimary,
-                  fontWeight: FontWeight.w500,
-                  fontSize: 13.5,
                   height: 1.35,
                 ),
         ),
         if (secondary != null) ...[
-          const SizedBox(height: 2),
+          const SizedBox(height: HermesSpace.x1),
           Text(
             secondary,
-            maxLines: 2,
+            maxLines: 3,
             overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.bodySmall?.copyWith(
+            style: HermesType.support.copyWith(
               color: colors.textSecondary,
-              height: 1.3,
+              height: 1.35,
             ),
           ),
         ],
@@ -1135,17 +1209,17 @@ class HermesNoticeCard extends StatelessWidget {
 
     final label = [?kindLabel, primary, ?secondary].join('. ');
 
-    // Texto + insignia: un unico nodo semantico anunciado como region viva.
+    // Texto + punto: un unico nodo semantico anunciado como region viva.
     final content = Semantics(
       container: true,
       liveRegion: true,
       label: label,
       excludeSemantics: true,
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          badge,
-          const SizedBox(width: 12),
+          dot,
+          const SizedBox(width: HermesSpace.gap),
           Expanded(child: texts),
         ],
       ),
@@ -1156,17 +1230,21 @@ class HermesNoticeCard extends StatelessWidget {
         : _NoticeActionButton(
             key: const ValueKey('hermes-notice-action'),
             action: action!,
+            surfaceFill: fill,
           );
     final dismissButton = showDismiss
         ? IconButton(
             key: const ValueKey('hermes-notice-dismiss'),
             onPressed: onDismissed,
             tooltip: dismissLabel ?? Strings.of(context).inAppDismiss,
-            constraints: const BoxConstraints.tightFor(width: 48, height: 48),
+            constraints: const BoxConstraints.tightFor(
+              width: HermesSize.tap,
+              height: HermesSize.tap,
+            ),
             icon: Icon(
               HIcons.close_rounded,
               color: colors.textSecondary,
-              size: 18,
+              size: HermesIcon.md,
             ),
           )
         : null;
@@ -1178,10 +1256,10 @@ class HermesNoticeCard extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Padding(
-            padding: EdgeInsets.fromLTRB(
-              12,
-              10,
-              dismissButton == null ? 12 : 0,
+            padding: EdgeInsetsDirectional.fromSTEB(
+              HermesSpace.x3,
+              HermesSpace.x3,
+              dismissButton == null ? HermesSpace.x3 : 0,
               0,
             ),
             child: Row(
@@ -1193,29 +1271,63 @@ class HermesNoticeCard extends StatelessWidget {
             ),
           ),
           Align(
-            alignment: AlignmentDirectional.centerEnd,
+            alignment: AlignmentDirectional.centerStart,
             child: Padding(
-              padding: const EdgeInsetsDirectional.only(end: 8, bottom: 2),
+              padding: const EdgeInsetsDirectional.only(
+                start: HermesSpace.x3,
+                end: HermesSpace.x2,
+              ),
               child: actionButton,
             ),
           ),
         ],
       );
+    } else if (actionButton != null) {
+      // Variante A (K2): punto + titulo + detalle y fila de botones debajo,
+      // a la izquierda del boton de cierre cuando existe.
+      body = Padding(
+        padding: EdgeInsetsDirectional.fromSTEB(
+          HermesSpace.x3,
+          HermesSpace.x3,
+          dismissButton != null ? HermesSpace.x1 : HermesSpace.x3,
+          0,
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  content,
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(
+                      start: HermesSpace.x4,
+                    ),
+                    child: actionButton,
+                  ),
+                ],
+              ),
+            ),
+            ?dismissButton,
+          ],
+        ),
+      );
     } else {
       body = ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 56),
+        constraints: const BoxConstraints(minHeight: HermesSize.tap),
         child: Padding(
           padding: EdgeInsetsDirectional.fromSTEB(
-            12,
-            8,
-            dismissButton != null ? 4 : (actionButton != null ? 10 : 14),
-            8,
+            HermesSpace.x3,
+            HermesSpace.x3,
+            dismissButton != null ? HermesSpace.x1 : HermesSpace.x3,
+            HermesSpace.x3,
           ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Expanded(child: content),
-              ?actionButton,
               ?dismissButton,
             ],
           ),
@@ -1227,29 +1339,19 @@ class HermesNoticeCard extends StatelessWidget {
       container: true,
       button: onTap != null,
       onDismiss: onDismissed,
-      child: HermesSheen(
-        liquid: HermesLiquid.notice,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(radius),
-        ),
-        child: Material(
-          color: colors.surface,
-          surfaceTintColor: Colors.transparent,
-          elevation: 10,
-          shadowColor: Colors.black.withValues(alpha: dark ? 0.45 : 0.20),
-          borderRadius: BorderRadius.circular(radius),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onTap,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                border: Border.all(
-                  color: colors.divider.withValues(alpha: 0.78),
-                ),
-                borderRadius: BorderRadius.circular(radius),
-              ),
-              child: body,
+      child: Material(
+        color: fill,
+        surfaceTintColor: Colors.transparent,
+        borderRadius: BorderRadius.circular(radius),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              border: Border.all(color: borderColor),
+              borderRadius: BorderRadius.circular(radius),
             ),
+            child: body,
           ),
         ),
       ),
@@ -1265,12 +1367,8 @@ class HermesNoticeCard extends StatelessWidget {
         // Horizontal solo hacia el borde final: no compite con el gesto Android
         // de volver, que nace en el borde inicial de la pantalla.
         direction: DismissDirection.endToStart,
-        resizeDuration: Motion.reduced(context)
-            ? Duration.zero
-            : const Duration(milliseconds: 140),
-        movementDuration: Motion.reduced(context)
-            ? Duration.zero
-            : const Duration(milliseconds: 180),
+        resizeDuration: Motion.reduced(context) ? Duration.zero : Motion.fast,
+        movementDuration: Motion.reduced(context) ? Duration.zero : Motion.fast,
         confirmDismiss: (_) async {
           // El propietario retira el aviso de inmediato. Devolver false evita
           // que Dismissible intente reconstruirse ya marcado como borrado en el
@@ -1284,16 +1382,44 @@ class HermesNoticeCard extends StatelessWidget {
   }
 }
 
-/// Accion unica de un aviso: pastilla compacta con objetivo tactil de 48 dp.
+const double _cardDotSize = 7;
+const double _noticeActionPillHeight = 24;
+const double _noticeActionFillOpacity = 0.14;
+
+/// Borde fino de los avisos (variante A): mismo tono que [HermesChrome.line]
+/// pero a media opacidad para no competir con el contenido ni con la cabecera.
+Color _subtleNoticeBorder(HermesChrome chrome) =>
+    chrome.line.withValues(alpha: chrome.line.a * 0.5);
+
+/// Color de texto de la accion sobre su fondo acento al 14 % encima de [fill].
+Color _noticeActionInk(HermesThemeColors colors, Color fill) {
+  final ground = Color.alphaBlend(
+    colors.accent.withValues(alpha: _noticeActionFillOpacity),
+    fill,
+  );
+  return ThemeContrast.adjustForContrast(
+    colors.accentText,
+    [ground],
+    minimum: 4.5,
+  );
+}
+
+/// Accion unica de un aviso (variante A): boton compacto de 24 dp de alto,
+/// radio completo y fondo acento al 14 %, dentro de un objetivo tactil de 48 dp.
 class _NoticeActionButton extends StatelessWidget {
-  const _NoticeActionButton({required this.action, super.key});
+  const _NoticeActionButton({
+    required this.action,
+    required this.surfaceFill,
+    super.key,
+  });
 
   final HermesNoticeAction action;
+  final Color surfaceFill;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.hermes;
+    final colors = Theme.of(context).hermes;
+    final ink = _noticeActionInk(colors, surfaceFill);
     return Semantics(
       button: true,
       label: action.label,
@@ -1301,29 +1427,42 @@ class _NoticeActionButton extends StatelessWidget {
       onTap: action.onPressed,
       child: InkWell(
         onTap: action.onPressed,
-        borderRadius: BorderRadius.circular(24),
+        customBorder: const StadiumBorder(),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          constraints: const BoxConstraints(
+            minWidth: HermesSize.tap,
+            minHeight: HermesSize.tap,
+          ),
           child: Center(
             widthFactor: 1,
             heightFactor: 1,
             child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: colors.surfaceVariant,
-                borderRadius: BorderRadius.circular(16),
+              key: const ValueKey('hermes-notice-action-pill'),
+              decoration: ShapeDecoration(
+                color: colors.accent.withValues(alpha: _noticeActionFillOpacity),
+                shape: const StadiumBorder(),
               ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 6,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(
+                  minHeight: _noticeActionPillHeight,
                 ),
-                child: Text(
-                  action.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    color: colors.textPrimary,
-                    fontWeight: FontWeight.w700,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: HermesSpace.gap,
+                  ),
+                  child: Center(
+                    widthFactor: 1,
+                    heightFactor: 1,
+                    child: Text(
+                      action.label,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: ChatStatusPill.labelStyle.copyWith(
+                        color: ink,
+                        fontWeight: FontWeight.w600,
+                        height: 1.2,
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -1333,4 +1472,1327 @@ class _NoticeActionButton extends StatelessWidget {
       ),
     );
   }
+}
+
+// ── Píldora sutil de cabecera (ronda 150, v71 C) ────────────────────────────
+
+const Set<String> _noticeTrailingPunctuation = {':', ',', ';', '-', '·', '—'};
+
+/// Shortens [text] so it fits inside [maxWidth] on one line, cutting only at
+/// the last space before the limit and appending [ellipsis] after a whole word.
+///
+/// Returns the trimmed text when it already fits whole, or `null` when not even
+/// the first whole word plus [ellipsis] fits in [maxWidth].
+String? fitNoticeDetailAtWordBoundary({
+  required String text,
+  required double maxWidth,
+  required TextStyle style,
+  required TextScaler textScaler,
+  required TextDirection textDirection,
+  String ellipsis = '…',
+}) {
+  final normalized = text.trim().replaceAll(RegExp(r'\s+'), ' ');
+  if (normalized.isEmpty || maxWidth <= 0) return null;
+  if (!maxWidth.isFinite) return normalized;
+
+  double measure(String candidate) {
+    final painter = TextPainter(
+      text: TextSpan(text: candidate, style: style),
+      maxLines: 1,
+      textScaler: textScaler,
+      textDirection: textDirection,
+    )..layout();
+    final width = painter.width;
+    painter.dispose();
+    return width;
+  }
+
+  // Small subpixel guard so RenderParagraph never triggers ellipsis on rounding.
+  final limit = math.max(0.0, maxWidth - 0.5);
+  if (measure(normalized) <= limit) return normalized;
+
+  var cut = normalized.length;
+  while (cut > 0) {
+    final space = normalized.lastIndexOf(' ', cut - 1);
+    if (space <= 0) return null;
+    var head = normalized.substring(0, space).trimRight();
+    while (head.isNotEmpty &&
+        _noticeTrailingPunctuation.contains(head[head.length - 1])) {
+      head = head.substring(0, head.length - 1).trimRight();
+    }
+    if (head.isNotEmpty) {
+      final candidate = '$head$ellipsis';
+      if (measure(candidate) <= limit) return candidate;
+    }
+    cut = space;
+  }
+  return null;
+}
+
+Color _subtleStateColor(HermesThemeColors colors, IslandTone tone) =>
+    switch (tone) {
+      IslandTone.needsYou || IslandTone.warning => colors.warning,
+      IslandTone.error => colors.error,
+      IslandTone.success => colors.success,
+      IslandTone.info => colors.accent,
+    };
+
+Strings? _noticeStrings(BuildContext context) =>
+    Localizations.of<Strings>(context, Strings);
+
+/// Subtle 30 dp notice pill for the chat header lane and top notice lane
+/// (ronda 150, v71 C): matte fill tinted with the state, neutral hairline (no
+/// amber rim, no liquid glass), 6 dp state dot (or small spinner while busy),
+/// [HermesType.support] ink, detail shortened only at word boundaries before
+/// the accent action, and ≥48 dp transparent touch targets without inflating
+/// the 30 dp drawn capsule.
+class _SubtleNoticePill extends StatefulWidget {
+  const _SubtleNoticePill({
+    required this.event,
+    this.onDismiss,
+    this.onPlainTap,
+    this.onHold,
+    this.waiting = 0,
+    this.actionKey = const ValueKey('hermes-notice-action'),
+    super.key,
+  });
+
+  final IslandEvent event;
+  final VoidCallback? onDismiss;
+  final VoidCallback? onPlainTap;
+  final ValueChanged<bool>? onHold;
+  final int waiting;
+  final Key actionKey;
+
+  @override
+  State<_SubtleNoticePill> createState() => _SubtleNoticePillState();
+}
+
+class _SubtleNoticePillState extends State<_SubtleNoticePill> {
+  static const double _dotSize = 6;
+  static const double _spinnerSize = 10;
+  static const double _spinnerStroke = 1.5;
+
+  bool _open = false;
+  bool _cut = false;
+  bool _announced = false;
+  double _pulled = 0;
+
+  bool get _canOpen => widget.event.opens || _cut;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_announced) return;
+    _announced = true;
+    final event = widget.event;
+    if (!event.tone.assertive) return;
+    final view = View.maybeOf(context);
+    if (view == null) return;
+    unawaited(
+      SemanticsService.sendAnnouncement(
+        view,
+        event.spoken(_noticeStrings(context)),
+        Directionality.of(context),
+        assertiveness: Assertiveness.assertive,
+      ),
+    );
+  }
+
+  void _setOpen(bool value) {
+    if (_open == value) return;
+    setState(() => _open = value);
+    widget.onHold?.call(value);
+  }
+
+  void _tap() {
+    final event = widget.event;
+    if (_open) return _setOpen(false);
+    // When detail was shortened and an explicit action button is visible, a tap
+    // on the text reveals the whole detail rather than losing it.
+    if (_canOpen && (event.onTap == null || event.action != null)) {
+      return _setOpen(true);
+    }
+    if (event.onTap != null) return event.onTap!();
+    if (_canOpen) return _setOpen(true);
+    widget.onPlainTap?.call();
+  }
+
+  void _act(IslandAction action) {
+    action.onPressed?.call();
+  }
+
+  void _dragEnd(DragEndDetails details) {
+    final up = _pulled;
+    _pulled = 0;
+    if (widget.onDismiss == null) return;
+    if (up < -24 || (details.primaryVelocity ?? 0) < -250) {
+      widget.onDismiss!();
+    }
+  }
+
+  double _measureWidth(
+    BuildContext context,
+    String text,
+    TextStyle style,
+    TextScaler scaler,
+  ) {
+    final painter = TextPainter(
+      text: TextSpan(
+        text: text,
+        style: DefaultTextStyle.of(context).style.merge(style),
+      ),
+      maxLines: 1,
+      textScaler: scaler,
+      textDirection: Directionality.of(context),
+    )..layout();
+    final width = painter.width;
+    painter.dispose();
+    return width;
+  }
+
+  bool _fitsTitleAndControls(
+    BuildContext context, {
+    required String title,
+    required TextStyle titleStyle,
+    required String actionLabel,
+    required TextStyle actionStyle,
+    required double maxWidth,
+    required TextScaler scaler,
+  }) {
+    if (!maxWidth.isFinite) return true;
+    final lead = HermesSpace.x3 + _dotSize + HermesSpace.x2;
+    final titleW = _measureWidth(context, title, titleStyle, scaler);
+    final actionTextW = _measureWidth(context, actionLabel, actionStyle, scaler);
+    final actionW = math.max(
+      HermesSize.tap,
+      actionTextW + 2 * HermesSpace.gap + 2 * HermesSpace.x1,
+    );
+    return lead + titleW + actionW + HermesSize.tap <= maxWidth;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).hermes;
+    final chrome = HermesChrome.of(colors);
+    final strings = _noticeStrings(context);
+    final event = widget.event;
+    final scaler = MediaQuery.textScalerOf(context);
+    final direction = Directionality.of(context);
+    // Variante A (K2): superficie neutra del tema sin tinte de estado, borde
+    // suave de baja opacidad; el color de estado vive solo en el punto con
+    // contraste >= 3:1 en los 26 temas (claro y oscuro).
+    final fill = chrome.opaque;
+    final borderColor = _subtleNoticeBorder(chrome);
+    final rawStateColor = event.tint ?? _subtleStateColor(colors, event.tone);
+    final stateColor = ThemeContrast.adjustForContrast(
+      rawStateColor,
+      [fill],
+      minimum: 3.0,
+    );
+    final drawnHeight = ChatStatusPill.visibleHeight(scaler);
+    final textScale =
+        scaler.scale(HermesType.supportSize) / HermesType.supportSize;
+    // Un solo peso de letra (w400, sin negrita) en el aviso corto.
+    final titleStyle = ChatStatusPill.labelStyle.copyWith(
+      color: colors.textPrimary,
+      fontWeight: FontWeight.w400,
+      height: 1.2,
+    );
+    final detailStyle = ChatStatusPill.labelStyle.copyWith(
+      color: colors.textSecondary,
+      fontWeight: FontWeight.w400,
+      height: 1.2,
+    );
+    // Tarjeta de error con detalle o aviso abierto: titulo 13 w600 + detalle 12.5.
+    final cardTitleStyle = HermesType.value.copyWith(
+      color: colors.textPrimary,
+      fontWeight: FontWeight.w600,
+      height: 1.3,
+    );
+    final cardDetailStyle = HermesType.support.copyWith(
+      color: colors.textSecondary,
+      fontWeight: FontWeight.w400,
+      height: 1.35,
+    );
+    final actionStyle = ChatStatusPill.labelStyle.copyWith(
+      color: _noticeActionInk(colors, fill),
+      fontWeight: FontWeight.w600,
+      height: 1.2,
+    );
+    final rest = event.more ?? event.detail;
+    final isErrorCard =
+        event.tone == IslandTone.error &&
+        event.detail != null &&
+        event.detail!.trim().isNotEmpty;
+    final waiting = widget.waiting;
+    final spokenLabel = [
+      event.spoken(strings),
+      if (waiting > 0) strings?.islandWaiting(waiting) ?? '+$waiting',
+    ].join('. ');
+    final dismiss = widget.onDismiss;
+    final dismissLabel =
+        event.dismissLabel ?? strings?.inAppDismiss ?? 'Dismiss';
+    final action = event.action;
+
+    final indicator = ExcludeSemantics(
+      child: event.busy
+          ? SizedBox.square(
+              key: const ValueKey('hermes-notice-spinner'),
+              dimension: _spinnerSize,
+              child: CircularProgressIndicator(
+                value: Motion.reduced(context) ? 0.28 : null,
+                strokeWidth: _spinnerStroke,
+                color: stateColor,
+              ),
+            )
+          : DecoratedBox(
+              key: const ValueKey('hermes-notice-dot'),
+              decoration: BoxDecoration(
+                color: stateColor,
+                shape: BoxShape.circle,
+              ),
+              child: const SizedBox.square(dimension: _dotSize),
+            ),
+    );
+
+    Widget spoken(Widget child) => Semantics(
+      container: true,
+      liveRegion: !event.tone.assertive,
+      button: true,
+      label: spokenLabel,
+      onTap: _tap,
+      excludeSemantics: true,
+      child: child,
+    );
+
+    Widget actionButton(
+      IslandAction a, {
+      Key? key,
+      double maxWidth = 190,
+      bool whole = false,
+    }) => _NoticePillAction(
+      key: key,
+      action: a,
+      style: actionStyle,
+      disabledColor: colors.textDisabled,
+      maxWidth: maxWidth,
+      whole: whole,
+      onPressed: a.onPressed == null ? null : () => _act(a),
+    );
+
+    final Widget? dismissControl = event.showDismiss && dismiss != null
+        ? _NoticePillDismiss(label: dismissLabel, onPressed: dismiss)
+        : null;
+
+    final Widget body;
+    if (_open || isErrorCard) {
+      final height = MediaQuery.sizeOf(context).height;
+      final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+      final room = (height - keyboard) * 0.36;
+      final hasButtons =
+          action != null || event.secondary != null || dismissControl != null;
+      final overhead =
+          HermesSpace.x4 + (hasButtons ? HermesSize.tap : HermesSpace.x2);
+      final lineH = scaler.scale(HermesType.supportSize) * 1.35;
+      final fits = ((room - overhead) / lineH).floor();
+      final lines = math.max(2, math.min(12, fits));
+      final lineRows = rest == null ? lines : math.min(2, lines - 1);
+      body = DecoratedBox(
+        key: const ValueKey('hermes-notice-pill-surface'),
+        decoration: ShapeDecoration(
+          color: fill,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(HermesRadius.card),
+            side: BorderSide(color: borderColor),
+          ),
+        ),
+        child: Padding(
+          padding: EdgeInsetsDirectional.fromSTEB(
+            HermesSpace.x3,
+            HermesSpace.x3,
+            HermesSpace.x2,
+            hasButtons ? 0 : HermesSpace.x3,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                excludeFromSemantics: true,
+                onTap: _tap,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(top: HermesSpace.x1),
+                      child: indicator,
+                    ),
+                    const SizedBox(width: HermesSpace.gap),
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsetsDirectional.only(
+                          end: HermesSpace.x2,
+                        ),
+                        child: spoken(
+                          Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                event.line,
+                                key: const ValueKey('island-event-line'),
+                                maxLines: lineRows,
+                                overflow: TextOverflow.ellipsis,
+                                style: cardTitleStyle,
+                              ),
+                              if (rest != null) ...[
+                                const SizedBox(height: HermesSpace.x1),
+                                Text(
+                                  rest,
+                                  key: const ValueKey('island-event-more'),
+                                  maxLines: lines - lineRows,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: cardDetailStyle,
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (hasButtons)
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(
+                    start: HermesSpace.x4,
+                  ),
+                  child: Wrap(
+                    alignment: WrapAlignment.start,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: HermesSpace.x1,
+                    children: [
+                      if (event.secondary case final second?)
+                        actionButton(
+                          second,
+                          key: second.key ?? const ValueKey('island-secondary'),
+                        ),
+                      if (action != null)
+                        actionButton(
+                          action,
+                          key: action.key ?? widget.actionKey,
+                        ),
+                      ?dismissControl,
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
+    } else {
+      body = LayoutBuilder(
+        builder: (context, box) {
+          final stackOnTwoLines =
+              action != null &&
+              (textScale > 1.3 ||
+                  (dismissControl != null &&
+                      !_fitsTitleAndControls(
+                        context,
+                        title: event.line,
+                        titleStyle: titleStyle,
+                        actionLabel: action.label,
+                        actionStyle: actionStyle,
+                        maxWidth: box.maxWidth,
+                        scaler: scaler,
+                      )));
+          if (stackOnTwoLines) {
+            _cut = rest != null;
+            return DecoratedBox(
+              key: const ValueKey('hermes-notice-pill-surface'),
+              decoration: ShapeDecoration(
+                color: fill,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(HermesRadius.card),
+                  side: BorderSide(color: borderColor),
+                ),
+              ),
+              child: Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(
+                  HermesSpace.x3,
+                  HermesSpace.x2,
+                  HermesSpace.x1,
+                  0,
+                ),
+                child: Column(
+                  key: const ValueKey('island-event-two-lines'),
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      excludeFromSemantics: true,
+                      onTap: _tap,
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.only(top: HermesSpace.x1),
+                            child: indicator,
+                          ),
+                          const SizedBox(width: HermesSpace.x2),
+                          Expanded(
+                            child: Padding(
+                              padding: const EdgeInsetsDirectional.only(
+                                end: HermesSpace.x2,
+                              ),
+                              child: spoken(
+                                Text(
+                                  event.line,
+                                  key: const ValueKey('island-event-line'),
+                                  maxLines: 4,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: titleStyle,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Align(
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: Wrap(
+                        alignment: WrapAlignment.end,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          actionButton(
+                            action,
+                            key: action.key ?? widget.actionKey,
+                            maxWidth: box.maxWidth.isFinite
+                                ? math.max(
+                                    HermesSize.tap,
+                                    box.maxWidth - HermesSpace.x4,
+                                  )
+                                : 320,
+                            whole: true,
+                          ),
+                          ?dismissControl,
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }
+
+          final hasTrailing =
+              action != null || dismissControl != null || event.trailing != null;
+          final textZone = GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            excludeFromSemantics: true,
+            onTap: _tap,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: HermesSize.tap),
+              child: Padding(
+                padding: EdgeInsetsDirectional.only(
+                  start: HermesSpace.x3,
+                  end: hasTrailing ? HermesSpace.x1 : HermesSpace.x3,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    indicator,
+                    const SizedBox(width: HermesSpace.x2),
+                    Flexible(
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          final baseStyle = DefaultTextStyle.of(context).style;
+                          final mergedTitle = baseStyle.merge(titleStyle);
+                          final mergedDetail = baseStyle.merge(detailStyle);
+                          final detail = event.detail;
+                          const lineKey = ValueKey('island-event-line');
+                          if (detail == null) {
+                            final painter = TextPainter(
+                              text: TextSpan(
+                                text: event.line,
+                                style: mergedTitle,
+                              ),
+                              maxLines: 1,
+                              textScaler: scaler,
+                              textDirection: direction,
+                            )..layout(maxWidth: constraints.maxWidth);
+                            _cut = painter.didExceedMaxLines;
+                            painter.dispose();
+                            return spoken(
+                              Text(
+                                event.line,
+                                key: lineKey,
+                                maxLines: 1,
+                                softWrap: false,
+                                overflow: TextOverflow.ellipsis,
+                                style: titleStyle,
+                              ),
+                            );
+                          }
+
+                          final titleW = _measureWidth(
+                            context,
+                            event.line,
+                            titleStyle,
+                            scaler,
+                          );
+                          const sep = ' · ';
+                          final sepW = _measureWidth(
+                            context,
+                            sep,
+                            detailStyle,
+                            scaler,
+                          );
+                          final detailRoom =
+                              constraints.maxWidth - titleW - sepW;
+                          final fittedDetail = fitNoticeDetailAtWordBoundary(
+                            text: detail,
+                            maxWidth: detailRoom,
+                            style: mergedDetail,
+                            textScaler: scaler,
+                            textDirection: direction,
+                          );
+                          if (fittedDetail != null) {
+                            _cut =
+                                fittedDetail !=
+                                detail.trim().replaceAll(RegExp(r'\s+'), ' ');
+                            return spoken(
+                              Text.rich(
+                                TextSpan(
+                                  children: [
+                                    TextSpan(text: event.line),
+                                    TextSpan(
+                                      text: '$sep$fittedDetail',
+                                      style: detailStyle,
+                                    ),
+                                  ],
+                                ),
+                                key: lineKey,
+                                style: titleStyle,
+                                maxLines: 1,
+                                softWrap: false,
+                                overflow: TextOverflow.clip,
+                              ),
+                            );
+                          }
+
+                          // Not even the first whole word of detail fits: show
+                          // title whole (or word-cut) and keep full detail on tap.
+                          final fittedTitle = fitNoticeDetailAtWordBoundary(
+                            text: event.line,
+                            maxWidth: constraints.maxWidth,
+                            style: mergedTitle,
+                            textScaler: scaler,
+                            textDirection: direction,
+                          );
+                          _cut = true;
+                          return spoken(
+                            Text(
+                              fittedTitle ?? event.line,
+                              key: lineKey,
+                              maxLines: 1,
+                              softWrap: false,
+                              overflow: fittedTitle == null
+                                  ? TextOverflow.ellipsis
+                                  : TextOverflow.clip,
+                              style: titleStyle,
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                    if (waiting > 0) ...[
+                      const SizedBox(width: HermesSpace.x1),
+                      ExcludeSemantics(
+                        child: KeyedSubtree(
+                          key: const ValueKey('island-waiting'),
+                          child: Text(
+                            '+$waiting',
+                            maxLines: 1,
+                            softWrap: false,
+                            style: detailStyle,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          );
+
+          final row = Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Flexible(child: textZone),
+              if (event.trailing case final trailing?) ...[
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(
+                    end: HermesSpace.x3,
+                  ),
+                  child: ExcludeSemantics(child: trailing),
+                ),
+              ],
+              if (action != null)
+                actionButton(
+                  action,
+                  key: action.key ?? widget.actionKey,
+                  maxWidth: box.maxWidth.isFinite
+                      ? math.max(HermesSize.tap, box.maxWidth * 0.45)
+                      : 190,
+                ),
+              ?dismissControl,
+            ],
+          );
+
+          // The drawn 30 dp capsule sits centred behind the transparent 48 dp
+          // touch row, matching ChatStatusPill and the header capsules.
+          return Stack(
+            alignment: Alignment.center,
+            children: [
+              Positioned(
+                left: 0,
+                right: 0,
+                child: DecoratedBox(
+                  key: const ValueKey('hermes-notice-pill-surface'),
+                  decoration: ShapeDecoration(
+                    color: fill,
+                    shape: StadiumBorder(side: BorderSide(color: borderColor)),
+                  ),
+                  child: SizedBox(height: drawnHeight),
+                ),
+              ),
+              row,
+            ],
+          );
+        },
+      );
+    }
+
+    return Semantics(
+      container: true,
+      explicitChildNodes: true,
+      onDismiss: dismiss,
+      customSemanticsActions: dismiss == null
+          ? null
+          : {CustomSemanticsAction(label: dismissLabel): dismiss},
+      child: GestureDetector(
+        key: const ValueKey('island-event'),
+        behavior: HitTestBehavior.translucent,
+        excludeFromSemantics: true,
+        onVerticalDragUpdate: (d) => _pulled += d.delta.dy,
+        onVerticalDragEnd: _dragEnd,
+        onVerticalDragCancel: () => _pulled = 0,
+        child: body,
+      ),
+    );
+  }
+}
+
+/// Compact accent pill button (24 dp height, full radius, 14 % accent fill)
+/// inside [_SubtleNoticePill]: transparent >=48 dp touch target without
+/// inflating the 30 dp drawn pill.
+class _NoticePillAction extends StatelessWidget {
+  const _NoticePillAction({
+    required this.action,
+    required this.style,
+    required this.disabledColor,
+    required this.onPressed,
+    this.maxWidth = 190,
+    this.whole = false,
+    super.key,
+  });
+
+  final IslandAction action;
+  final TextStyle style;
+  final Color disabledColor;
+  final VoidCallback? onPressed;
+  final double maxWidth;
+  final bool whole;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).hermes;
+    final enabled = onPressed != null;
+    final inkStyle = enabled ? style : style.copyWith(color: disabledColor);
+    final pillFill = enabled
+        ? colors.accent.withValues(alpha: _noticeActionFillOpacity)
+        : colors.textDisabled.withValues(alpha: 0.12);
+    return Semantics(
+      container: true,
+      button: true,
+      enabled: enabled,
+      label: action.label,
+      excludeSemantics: true,
+      onTap: onPressed,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: onPressed,
+          customBorder: const StadiumBorder(),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              minWidth: HermesSize.tap,
+              minHeight: HermesSize.tap,
+              maxWidth: math.max(HermesSize.tap, maxWidth),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: HermesSpace.x1),
+              child: Center(
+                widthFactor: 1,
+                heightFactor: 1,
+                child: DecoratedBox(
+                  key: const ValueKey('hermes-notice-action-pill'),
+                  decoration: ShapeDecoration(
+                    color: pillFill,
+                    shape: const StadiumBorder(),
+                  ),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minHeight: _noticeActionPillHeight,
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: HermesSpace.gap,
+                      ),
+                      child: Center(
+                        widthFactor: 1,
+                        heightFactor: 1,
+                        child: Text(
+                          action.label,
+                          maxLines: whole ? 3 : 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: inkStyle,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Quiet ✕ dismiss control inside [_SubtleNoticePill]: transparent 48×48 dp
+/// touch target without inflating the 30 dp drawn pill.
+class _NoticePillDismiss extends StatelessWidget {
+  const _NoticePillDismiss({required this.label, required this.onPressed});
+
+  final String label;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).hermes;
+    return Semantics(
+      container: true,
+      button: true,
+      label: label,
+      excludeSemantics: true,
+      onTap: onPressed,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          key: const ValueKey('island-event-dismiss'),
+          onTap: onPressed,
+          customBorder: const CircleBorder(),
+          child: SizedBox.square(
+            dimension: HermesSize.tap,
+            child: Tooltip(
+              message: label,
+              child: Center(
+                child: Icon(
+                  HIcons.close_rounded,
+                  size: HermesIcon.sm,
+                  color: colors.textSecondary,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ── Hoja de detalle de aviso (K2 variante A) ─────────────────────────────────
+
+/// Opens a structured detail sheet ([HermesNoticeDetailSheet]) inside
+/// [showHermesSurface] for notices with multi-item detail.
+Future<void> showHermesNoticeDetail({
+  required BuildContext context,
+  required String title,
+  required List<String> items,
+  String? subtitle,
+  IconData icon = HIcons.auto_awesome_rounded,
+  String? copyText,
+  Key surfaceKey = const ValueKey('hermes-notice-detail'),
+  Key Function(int index)? itemKeyBuilder,
+  double maxWidth = 560,
+}) => showHermesSurface<void>(
+  context: context,
+  surfaceKey: surfaceKey,
+  maxWidth: maxWidth,
+  builder: (context) => HermesNoticeDetailSheet(
+    title: title,
+    subtitle: subtitle,
+    icon: icon,
+    items: items,
+    copyText: copyText,
+    itemKeyBuilder: itemKeyBuilder,
+  ),
+);
+
+/// Structured detail body for opened notices (K2 variant A): header with
+/// 30 dp accent-18 % icon circle + title + optional subtitle, subtle-filled
+/// rows with success checkmark and inline code chips, and footer with
+/// «Copiar» and «Cerrar» buttons.
+class HermesNoticeDetailSheet extends StatelessWidget {
+  const HermesNoticeDetailSheet({
+    required this.title,
+    required this.items,
+    this.subtitle,
+    this.icon = HIcons.auto_awesome_rounded,
+    this.copyText,
+    this.itemKeyBuilder,
+    super.key,
+  });
+
+  final String title;
+  final String? subtitle;
+  final IconData icon;
+  final List<String> items;
+  final String? copyText;
+  final Key Function(int index)? itemKeyBuilder;
+
+  static const double _iconCircleSize = 30;
+  static const double _iconBgOpacity = 0.18;
+  static const double _rowBgOpacity = 0.04;
+  static const double _codeBgOpacity = 0.16;
+  static const double _secondaryBtnOpacity = 0.07;
+  static const double _primaryBtnOpacity = 0.20;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).hermes;
+    final chrome = HermesChrome.of(colors);
+    final strings = _noticeStrings(context);
+    final materialStrings = MaterialLocalizations.of(context);
+    final copyLabel = strings?.commonCopy ?? materialStrings.copyButtonLabel;
+    final closeLabel =
+        strings?.commonClose ?? materialStrings.closeButtonTooltip;
+
+    final iconFill = colors.accent.withValues(alpha: _iconBgOpacity);
+    final iconGround = Color.alphaBlend(iconFill, chrome.opaque);
+    final iconInk = ThemeContrast.adjustForContrast(
+      colors.accent,
+      [iconGround],
+      minimum: 3.0,
+    );
+
+    final rowFill = colors.textPrimary.withValues(alpha: _rowBgOpacity);
+    final rowGround = Color.alphaBlend(rowFill, chrome.opaque);
+    final checkInk = ThemeContrast.adjustForContrast(
+      colors.success,
+      [rowGround],
+      minimum: 3.0,
+    );
+
+    final codeFill = colors.accent.withValues(alpha: _codeBgOpacity);
+    final codeGround = Color.alphaBlend(codeFill, rowGround);
+    final codeInk = ThemeContrast.adjustForContrast(
+      colors.accentText,
+      [codeGround],
+      minimum: 4.5,
+    );
+
+    final closeFill = colors.accent.withValues(alpha: _primaryBtnOpacity);
+    final closeGround = Color.alphaBlend(closeFill, chrome.opaque);
+    final closeInk = ThemeContrast.adjustForContrast(
+      colors.accentText,
+      [closeGround],
+      minimum: 4.5,
+    );
+
+    final textToCopy =
+        copyText ??
+        [if (title.isNotEmpty) title, ...items].join('\n');
+
+    void onCopy() {
+      Clipboard.setData(ClipboardData(text: textToCopy));
+      final copiedMsg = strings?.chaCopied;
+      if (copiedMsg != null) {
+        HermesNotice.of(context).showSnackBar(
+          SnackBar(
+            content: Text(copiedMsg),
+            duration: const Duration(seconds: 1),
+          ),
+          kind: HermesNoticeKind.success,
+        );
+      }
+    }
+
+    final scaler = MediaQuery.textScalerOf(context);
+    final bigText =
+        scaler.scale(HermesType.readingSize) / HermesType.readingSize > 1.3;
+
+    final header = Row(
+      key: const ValueKey('notice-detail-header'),
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        SizedBox.square(
+          key: const ValueKey('notice-detail-icon'),
+          dimension: _iconCircleSize,
+          child: DecoratedBox(
+            decoration: BoxDecoration(shape: BoxShape.circle, color: iconFill),
+            child: Center(
+              child: Icon(icon, size: HermesIcon.sm, color: iconInk),
+            ),
+          ),
+        ),
+        const SizedBox(width: HermesSpace.gap),
+        Expanded(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Semantics(
+                header: true,
+                child: Text(
+                  title,
+                  style: HermesType.reading.copyWith(
+                    color: colors.textPrimary,
+                    fontWeight: FontWeight.w600,
+                    height: 1.25,
+                  ),
+                ),
+              ),
+              if (subtitle != null && subtitle!.isNotEmpty) ...[
+                const SizedBox(height: HermesSpace.x1),
+                Text(
+                  subtitle!,
+                  style: HermesType.support.copyWith(
+                    color: colors.textSecondary,
+                    height: 1.25,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+
+    final itemWidgets = [
+      for (final (index, rawItem) in items.indexed)
+        Padding(
+          padding: const EdgeInsets.only(top: HermesSpace.x2),
+          child: DecoratedBox(
+            key:
+                itemKeyBuilder?.call(index) ??
+                ValueKey(('notice-detail-item', index)),
+            decoration: BoxDecoration(
+              color: rowFill,
+              borderRadius: BorderRadius.circular(HermesRadius.row),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: HermesSpace.gap,
+                vertical: HermesSpace.x2,
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: HermesSpace.x1),
+                    child: ExcludeSemantics(
+                      child: Icon(
+                        HIcons.check_rounded,
+                        key: ValueKey(('notice-detail-check', index)),
+                        size: HermesIcon.sm,
+                        color: checkInk,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: HermesSpace.gap),
+                  Expanded(
+                    child: _NoticeDetailItemText(
+                      text: rawItem,
+                      colors: colors,
+                      codeFill: codeFill,
+                      codeInk: codeInk,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+    ];
+
+    final footer = Align(
+      key: const ValueKey('notice-detail-footer'),
+      alignment: AlignmentDirectional.centerEnd,
+      child: Wrap(
+        alignment: WrapAlignment.end,
+        spacing: HermesSpace.x2,
+        runSpacing: HermesSpace.x1,
+        children: [
+          _NoticeDetailFooterButton(
+            key: const ValueKey('notice-detail-copy'),
+            label: copyLabel,
+            fill: colors.textPrimary.withValues(alpha: _secondaryBtnOpacity),
+            ink: colors.textPrimary,
+            onPressed: onCopy,
+          ),
+          _NoticeDetailFooterButton(
+            key: const ValueKey('notice-detail-close'),
+            label: closeLabel,
+            fill: closeFill,
+            ink: closeInk,
+            onPressed: () => Navigator.of(context).pop(),
+          ),
+        ],
+      ),
+    );
+
+    if (bigText) {
+      return SingleChildScrollView(
+        child: Padding(
+          padding: const EdgeInsets.all(HermesSpace.x4),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              header,
+              if (itemWidgets.isNotEmpty) ...[
+                const SizedBox(height: HermesSpace.x2),
+                ...itemWidgets,
+              ],
+              const SizedBox(height: HermesSpace.x3),
+              footer,
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.all(HermesSpace.x4),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          header,
+          if (itemWidgets.isNotEmpty) ...[
+            const SizedBox(height: HermesSpace.x2),
+            Flexible(
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: itemWidgets,
+                ),
+              ),
+            ),
+          ],
+          const SizedBox(height: HermesSpace.x3),
+          footer,
+        ],
+      ),
+    );
+  }
+}
+
+/// Parses one detail line into its primary text (with inline code chips for
+/// `'...'` or `` `...` ``) and an optional secondary subtitle (`Heading: rest`
+/// or trailing `(detail)`).
+class _NoticeDetailItemText extends StatelessWidget {
+  const _NoticeDetailItemText({
+    required this.text,
+    required this.colors,
+    required this.codeFill,
+    required this.codeInk,
+  });
+
+  final String text;
+  final HermesThemeColors colors;
+  final Color codeFill;
+  final Color codeInk;
+
+  static final RegExp _trailingParens = RegExp(r'^(.*?)\s+\(([^()]+)\)$');
+  static final RegExp _inlineCode = RegExp(
+    r"`([^`\s][^`]*?)`|'([A-Za-z0-9._/@:-]+)'",
+  );
+
+  (String, String?) _splitParts(String input) {
+    final trimmed = input.trim();
+    final paren = _trailingParens.firstMatch(trimmed);
+    if (paren != null) {
+      final head = paren.group(1)!.trim();
+      final tail = paren.group(2)!.trim();
+      if (head.isNotEmpty && tail.isNotEmpty) return (head, tail);
+    }
+    final colon = trimmed.indexOf(': ');
+    if (colon > 0 && colon < trimmed.length - 2) {
+      final head = trimmed.substring(0, colon).trim();
+      final tail = trimmed.substring(colon + 2).trim();
+      if (head.isNotEmpty && tail.isNotEmpty) return (head, tail);
+    }
+    return (trimmed, null);
+  }
+
+  Widget _buildMain(String mainText, TextStyle style) {
+    final matches = _inlineCode.allMatches(mainText).toList();
+    if (matches.isEmpty) {
+      return Text(mainText, style: style);
+    }
+    final spans = <InlineSpan>[];
+    var cursor = 0;
+    for (final match in matches) {
+      if (match.start > cursor) {
+        spans.add(
+          TextSpan(text: mainText.substring(cursor, match.start), style: style),
+        );
+      }
+      final code = match.group(1) ?? match.group(2)!;
+      spans.add(
+        WidgetSpan(
+          alignment: PlaceholderAlignment.middle,
+          child: DecoratedBox(
+            key: const ValueKey('notice-detail-code-chip'),
+            decoration: BoxDecoration(
+              color: codeFill,
+              borderRadius: BorderRadius.circular(HermesRadius.chip),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: HermesSpace.x2),
+              child: Text(
+                code,
+                style: HermesType.mono.copyWith(
+                  fontSize: HermesType.sectionSize,
+                  color: codeInk,
+                  height: 1.35,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      cursor = match.end;
+    }
+    if (cursor < mainText.length) {
+      spans.add(TextSpan(text: mainText.substring(cursor), style: style));
+    }
+    return Text.rich(TextSpan(style: style, children: spans));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final (mainText, subText) = _splitParts(text);
+    final mainStyle = HermesType.value.copyWith(
+      color: colors.textPrimary,
+      height: 1.35,
+    );
+    final subStyle = HermesType.support.copyWith(
+      color: colors.textSecondary,
+      height: 1.3,
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildMain(mainText, mainStyle),
+        if (subText != null) ...[
+          const SizedBox(height: HermesSpace.x1),
+          Text(subText, style: subStyle),
+        ],
+      ],
+    );
+  }
+}
+
+class _NoticeDetailFooterButton extends StatelessWidget {
+  const _NoticeDetailFooterButton({
+    required this.label,
+    required this.fill,
+    required this.ink,
+    required this.onPressed,
+    super.key,
+  });
+
+  final String label;
+  final Color fill;
+  final Color ink;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    container: true,
+    button: true,
+    label: label,
+    excludeSemantics: true,
+    onTap: onPressed,
+    child: Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        onTap: onPressed,
+        customBorder: const StadiumBorder(),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            minWidth: HermesSize.tap,
+            minHeight: HermesSize.tap,
+          ),
+          child: Center(
+            widthFactor: 1,
+            heightFactor: 1,
+            child: DecoratedBox(
+              decoration: ShapeDecoration(
+                color: fill,
+                shape: const StadiumBorder(),
+              ),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: HermesSpace.x8),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: HermesSpace.rowH,
+                  ),
+                  child: Center(
+                    widthFactor: 1,
+                    heightFactor: 1,
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: HermesType.value.copyWith(
+                        color: ink,
+                        fontWeight: FontWeight.w600,
+                        height: 1.2,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }

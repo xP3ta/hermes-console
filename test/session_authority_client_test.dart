@@ -11,6 +11,7 @@ import 'package:hermes_android/core/models/desktop_session_config.dart';
 import 'package:hermes_android/core/services/connection_manager.dart';
 import 'package:hermes_android/core/services/session_authority.dart';
 import 'package:hermes_android/core/services/tui_gateway_client.dart';
+import 'package:hermes_android/core/services/prompt_client_surface.dart';
 
 import 'support/canonical_authority_server.dart';
 
@@ -64,6 +65,23 @@ void main() {
     });
     await body(server, client, events, errors);
   }, createHttpClient: _RealHttp().createHttpClient);
+
+  test(
+    'a canonical card submit carries the hidden kind and its own id',
+    () => withClient((server, client, events, errors) async {
+      await client.resumeExisting('s');
+      await client.submitPromptIdempotentWithSurface(
+        's',
+        'from the card',
+        'card-turn',
+        const PromptClientSurface.hiddenPreview(),
+      );
+      final params = server.framesOf('prompt.submit').single['params'] as Map;
+      expect(params['display_kind'], 'hidden');
+      expect(params['submission_id'], 'card-turn');
+      expect(params['session_id'], 's');
+    }),
+  );
 
   test(
     'capability is read per connection and reset on redial to another backend',

@@ -8,6 +8,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../../l10n/app_localizations.dart';
+import '../../console_agents/console_agents_work_models.dart';
 import '../../design/gel_surface.dart';
 import '../../design/tokens.dart' show HermesSpace;
 import '../../theme/app_theme.dart';
@@ -79,6 +80,13 @@ final class HomeBoardActions {
   final VoidCallback openServer;
   final VoidCallback openSessions;
 
+  /// Opens a thread; null opens the list of threads.
+  final void Function(Work? work) openThread;
+
+  /// Opens what a «Te necesita» row of Hilos is about, on its own server.
+  /// Defaults to [openThread] with its thread.
+  final void Function(HomeThreadAsk ask)? openThreadAsk;
+
   /// Reads again what a widget could not read.
   final VoidCallback retry;
 
@@ -95,12 +103,15 @@ final class HomeBoardActions {
     this.viewQuestion = _noQuestion,
     this.openTasks = _noTasks,
     this.retry = _nothing,
+    this.openThread = _noThread,
+    this.openThreadAsk,
   });
 
   static Future<void> _noAnswer(HomeQuestionItem item, String choice) async {}
   static void _noQuestion(HomeQuestionItem item) {}
   static void _noTasks(HomeTaskItem? task) {}
   static void _nothing() {}
+  static void _noThread(Work? work) {}
 
   /// Opens what a row of the dock's Actividad summary points at.
   void openGlance(HomeGlanceItem item) => open(item.target);
@@ -123,6 +134,11 @@ final class HomeBoardActions {
         openAutomation(j);
       case final HomeTaskItem t:
         openTasks(t);
+      case final HomeThreadAsk a:
+        final openAsk = openThreadAsk;
+        openAsk == null ? openThread(a.work) : openAsk(a);
+      case final Work w:
+        openThread(w);
     }
   }
 }
@@ -136,6 +152,7 @@ String homeWidgetName(Strings s, HomeWidgetKind kind) => switch (kind) {
   HomeWidgetKind.continueChats => s.hwKindContinue,
   HomeWidgetKind.cron => s.hwKindCron,
   HomeWidgetKind.tasks => s.hwKindTasks,
+  HomeWidgetKind.threads => s.hwKindThreads,
   HomeWidgetKind.planLimits => s.hwKindLimits,
   HomeWidgetKind.server => s.hwKindServer,
   HomeWidgetKind.today => s.hwKindToday,
@@ -165,6 +182,7 @@ IconData homeWidgetIcon(HomeWidgetKind kind) => switch (kind) {
   HomeWidgetKind.continueChats => HIcons.chat_bubble_outline_rounded,
   HomeWidgetKind.cron => HIcons.schedule_rounded,
   HomeWidgetKind.tasks => HIcons.view_kanban_outlined,
+  HomeWidgetKind.threads => HIcons.account_tree_outlined,
   HomeWidgetKind.planLimits => HIcons.donut_large_rounded,
   HomeWidgetKind.server => HIcons.dns_outlined,
   HomeWidgetKind.today => HIcons.wb_sunny_outlined,
@@ -178,6 +196,7 @@ SoftHue homeWidgetHue(HomeWidgetKind kind) => switch (kind) {
   HomeWidgetKind.chat || HomeWidgetKind.continueChats => SoftHue.sage,
   HomeWidgetKind.cron => SoftHue.sand,
   HomeWidgetKind.tasks => SoftHue.sage,
+  HomeWidgetKind.threads => SoftHue.lavender,
   HomeWidgetKind.planLimits => SoftHue.ember,
   HomeWidgetKind.server => SoftHue.sky,
   HomeWidgetKind.today => SoftHue.sage,
@@ -223,10 +242,16 @@ abstract final class HomeType {
   static Color faint(HomePalette p) => p.faint;
   static Color live(HomePalette p) => p.widget.accentText;
 
-  /// Reserve a complete scaled line, including paragraph rounding.
+  /// Reserve a complete scaled line, including paragraph rounding. A style
+  /// without its own line height (the app's [HermesType] rows) reserves the
+  /// font's natural line, which Roboto keeps under 1.2 × its size.
   static double line(BuildContext context, TextStyle style) =>
-      (MediaQuery.textScalerOf(context).scale(style.fontSize!) * style.height!)
+      (MediaQuery.textScalerOf(context).scale(style.fontSize ?? 14) *
+              (style.height ?? naturalLine))
           .ceilToDouble();
+
+  /// Line height reserved for a style that sets none.
+  static const double naturalLine = 1.2;
 }
 
 /// The launcher's card geometry with the app's native glass material.

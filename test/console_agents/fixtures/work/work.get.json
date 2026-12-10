@@ -1,0 +1,402 @@
+{
+  "method": "work.get",
+  "request": {
+    "jsonrpc": "2.0",
+    "id": 9,
+    "method": "work.get",
+    "params": {
+      "work": "wrk_Lg1nF1xAAAAAAAAAAAAAAA",
+      "refresh_changes": true
+    }
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 9,
+    "result": {
+      "work": {
+        "id": "wrk_Lg1nF1xAAAAAAAAAAAAAAA",
+        "title": "Arreglar el inicio de sesión",
+        "brief": "Corrige que la sesión caduque antes de tiempo. Máximo 7 días. Añade una prueba.",
+        "plan": "Corregir la caducidad, máximo 7 días, y probarlo.",
+        "state": "running",
+        "attention": null,
+        "needs_count": 0,
+        "archived": false,
+        "created_by": {
+          "kind": "bot",
+          "profile": "atlas",
+          "label": "Atlas",
+          "session": "fb4d759a",
+          "client": null
+        },
+        "origin": {
+          "kind": "chat",
+          "session": "fb4d759a",
+          "url": null,
+          "ref": null,
+          "title": null
+        },
+        "host": {
+          "id": "local",
+          "kind": "local",
+          "label": "Mi servidor"
+        },
+        "folder": "/home/me/work/tienda",
+        "worktree": {
+          "path": "/home/me/work/tienda/.worktrees/arreglar-el-inicio-de-sesion",
+          "branch": "hermes/arreglar-el-inicio-de-sesion",
+          "base": "main",
+          "repo_root": "/home/me/work/tienda",
+          "created": true
+        },
+        "permissions": "ask",
+        "apps": {
+          "mcp": []
+        },
+        "agents": [
+          {
+            "session": "cas_C0deAAAAAAAAAAAAAAAAAA",
+            "agent": "claude",
+            "label": "Claude Code",
+            "mark": "claudecode-color.svg",
+            "role": "code",
+            "parent": null,
+            "subagent_id": null,
+            "depth": null,
+            "permissions": "ask",
+            "task": null,
+            "permission_notes": [],
+            "state": "running",
+            "turn": "running",
+            "steer": "native",
+            "apps": "none",
+            "helpers": {
+              "request": "on",
+              "native": "activity"
+            },
+            "account": "trabajo"
+          },
+          {
+            "session": "cas_Rev1ewAAAAAAAAAAAAAAAA",
+            "agent": "codex",
+            "label": "Codex",
+            "mark": "codex-color.svg",
+            "role": "review",
+            "parent": null,
+            "subagent_id": null,
+            "depth": null,
+            "permissions": "ask",
+            "task": "Revisa sobre todo la caducidad de la sesión",
+            "permission_notes": [],
+            "state": "stopped",
+            "turn": "idle",
+            "steer": "native",
+            "apps": "none",
+            "helpers": {
+              "request": "unavailable",
+              "native": "activity"
+            },
+            "account": null
+          },
+          {
+            "session": "cas_He1perAAAAAAAAAAAAAAAA",
+            "agent": "codex",
+            "label": "Codex",
+            "mark": "codex-color.svg",
+            "role": "helper",
+            "parent": "cas_C0deAAAAAAAAAAAAAAAAAA",
+            "subagent_id": "sa-0-1a2b3c4d",
+            "depth": 0,
+            "permissions": "ask",
+            "task": null,
+            "permission_notes": [],
+            "state": "running",
+            "turn": "running",
+            "steer": "native",
+            "apps": "none",
+            "helpers": {
+              "request": "unavailable",
+              "native": "activity"
+            },
+            "account": null
+          }
+        ],
+        "subagents": [
+          {
+            "subagent_id": "toolu_01BuscarSesion00000001",
+            "parent_id": null,
+            "depth": 0,
+            "goal": "Buscar dónde se usa la sesión",
+            "delegation_id": "claude-msg_01",
+            "model": null,
+            "started_at": 1795800030.0,
+            "status": "completed",
+            "tool_count": 3,
+            "last_tool": "search_files",
+            "accepting_steer": false,
+            "child_session_id": null,
+            "root_session": "cas_C0deAAAAAAAAAAAAAAAAAA",
+            "origin": "native",
+            "agent": "claude",
+            "name": "general-purpose",
+            "can_stop": false,
+            "duration_seconds": 22.0,
+            "summary": "Se usa en sesion.js y ajustes.js.",
+            "input_tokens": null,
+            "output_tokens": null,
+            "total_tokens": 34059,
+            "cost_usd": null
+          },
+          {
+            "subagent_id": "toolu_01EscribirPruebas0002",
+            "parent_id": null,
+            "depth": 0,
+            "goal": "Escribir las pruebas",
+            "delegation_id": "claude-msg_01",
+            "model": null,
+            "started_at": 1795800092.0,
+            "status": "running",
+            "tool_count": 2,
+            "last_tool": "patch",
+            "accepting_steer": false,
+            "child_session_id": null,
+            "root_session": "cas_C0deAAAAAAAAAAAAAAAAAA",
+            "origin": "native",
+            "agent": "claude",
+            "name": "general-purpose",
+            "can_stop": false,
+            "duration_seconds": null,
+            "summary": null,
+            "input_tokens": null,
+            "output_tokens": null,
+            "total_tokens": 31024,
+            "cost_usd": null
+          },
+          {
+            "subagent_id": "sa-0-1a2b3c4d",
+            "parent_id": null,
+            "depth": 0,
+            "goal": "Comprobar el cierre de sesión",
+            "delegation_id": "dlg-9f8e7d6c",
+            "model": null,
+            "started_at": 1795800111.0,
+            "status": "running",
+            "tool_count": 1,
+            "last_tool": "terminal",
+            "accepting_steer": true,
+            "child_session_id": "cas_He1perAAAAAAAAAAAAAAAA",
+            "root_session": "cas_C0deAAAAAAAAAAAAAAAAAA",
+            "origin": "requested",
+            "agent": "codex",
+            "name": "Codex",
+            "can_stop": true,
+            "duration_seconds": null,
+            "summary": null,
+            "input_tokens": null,
+            "output_tokens": null,
+            "total_tokens": null,
+            "cost_usd": null
+          }
+        ],
+        "helpers": {
+          "running": 2,
+          "waiting": 0,
+          "done": 1,
+          "failed": 0,
+          "total": 3
+        },
+        "stages": [
+          {
+            "kind": "plan",
+            "by": {
+              "kind": "bot",
+              "id": "atlas",
+              "label": "Atlas"
+            },
+            "state": "done",
+            "round": 1,
+            "started_at": 1795800000.0,
+            "ended_at": 1795800020.0,
+            "text": "Corregir la caducidad, máximo 7 días, y probarlo.",
+            "tasks": []
+          },
+          {
+            "kind": "code",
+            "by": {
+              "kind": "agent",
+              "id": "cas_C0deAAAAAAAAAAAAAAAAAA",
+              "label": "Claude Code"
+            },
+            "state": "now",
+            "round": 1,
+            "started_at": 1795800021.0,
+            "ended_at": null,
+            "text": null,
+            "tasks": [
+              {
+                "text": "Buscar la causa",
+                "status": "completed",
+                "started_at": 1795800021.0,
+                "ended_at": 1795800059.0
+              },
+              {
+                "text": "Cambiar sesion.js y ajustes.js",
+                "status": "completed",
+                "started_at": 1795800059.0,
+                "ended_at": 1795800109.0
+              },
+              {
+                "text": "Pasar las pruebas",
+                "status": "in_progress",
+                "started_at": 1795800109.0,
+                "ended_at": null
+              }
+            ]
+          },
+          {
+            "kind": "review",
+            "by": {
+              "kind": "agent",
+              "id": "cas_Rev1ewAAAAAAAAAAAAAAAA",
+              "label": "Codex"
+            },
+            "state": "next",
+            "round": 1,
+            "started_at": null,
+            "ended_at": null,
+            "text": null,
+            "tasks": []
+          },
+          {
+            "kind": "save",
+            "by": {
+              "kind": "owner",
+              "id": null,
+              "label": null
+            },
+            "state": "next",
+            "round": 1,
+            "started_at": null,
+            "ended_at": null,
+            "text": null,
+            "tasks": []
+          }
+        ],
+        "current": {
+          "stage": 1,
+          "session": "cas_C0deAAAAAAAAAAAAAAAAAA",
+          "kind": "task",
+          "task": "Pasar las pruebas",
+          "tool": null,
+          "since": 1795800109.0
+        },
+        "review": {
+          "round": 1,
+          "max_rounds": 2,
+          "verdict": null
+        },
+        "changes": {
+          "files": 2,
+          "additions": 31,
+          "deletions": 6,
+          "dirty": 2,
+          "ahead": 0,
+          "upstream": true,
+          "checked_at": 1795800109.0
+        },
+        "summary": null,
+        "created_at": 1795800000.0,
+        "updated_at": 1795800123.0,
+        "rev": 41,
+        "tests": {
+          "passed": 3,
+          "failed": 0,
+          "total": 3,
+          "session": "cas_C0deAAAAAAAAAAAAAAAAAA",
+          "tool_id": "toolu_01Pruebas000000000000001",
+          "at": 1795800900.0
+        }
+      },
+      "sessions": [
+        {
+          "id": "cas_C0deAAAAAAAAAAAAAAAAAA",
+          "agent": "claude",
+          "cwd": "/home/me/work/tienda/.worktrees/arreglar-el-inicio-de-sesion",
+          "title": "Arreglar el inicio de sesión",
+          "agent_session": "3f2b0c9e-0000-4000-8000-000000000001",
+          "model": "Opus",
+          "state": "idle",
+          "created_at": 1795800021.0,
+          "updated_at": 1795800123.0,
+          "last_seq": 58,
+          "work": "wrk_Lg1nF1xAAAAAAAAAAAAAAA",
+          "role": "code",
+          "permissions": "ask",
+          "host": "local",
+          "account": "trabajo"
+        },
+        {
+          "id": "cas_Rev1ewAAAAAAAAAAAAAAAA",
+          "agent": "codex",
+          "cwd": "/home/me/work/tienda/.worktrees/arreglar-el-inicio-de-sesion",
+          "title": "Arreglar el inicio de sesión · revisa",
+          "agent_session": null,
+          "model": "",
+          "state": "stopped",
+          "created_at": 1795800021.0,
+          "updated_at": 1795800021.0,
+          "last_seq": 0,
+          "work": "wrk_Lg1nF1xAAAAAAAAAAAAAAA",
+          "role": "review",
+          "permissions": "ask",
+          "host": "local",
+          "account": null
+        },
+        {
+          "id": "cas_He1perAAAAAAAAAAAAAAAA",
+          "agent": "codex",
+          "cwd": "/home/me/work/tienda/.worktrees/arreglar-el-inicio-de-sesion",
+          "title": "Comprobar el cierre de sesión",
+          "agent_session": null,
+          "model": "",
+          "state": "idle",
+          "created_at": 1795800111.0,
+          "updated_at": 1795800123.0,
+          "last_seq": 7,
+          "work": "wrk_Lg1nF1xAAAAAAAAAAAAAAA",
+          "role": "helper",
+          "permissions": "ask",
+          "host": "local",
+          "parent": "cas_C0deAAAAAAAAAAAAAAAAAA",
+          "subagent_id": "sa-0-1a2b3c4d",
+          "depth": 0,
+          "account": null
+        }
+      ]
+    }
+  },
+  "errors": [
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 10,
+        "method": "work.get",
+        "params": {
+          "work": "wrk_NoSuchAAAAAAAAAAAAAAAA"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 10,
+        "error": {
+          "code": -32000,
+          "message": "not found",
+          "data": {
+            "reason": "not_found"
+          }
+        }
+      }
+    }
+  ],
+  "notes": " §10.20: `WorkAgent.account` = the Console Code account the agent runs as (null = the dashboard's own sign-in); `Session.account` the same. §10.21: `tests` = the thread's latest test count (null: no test command printed one)."
+}

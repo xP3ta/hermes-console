@@ -71,7 +71,8 @@ void main() {
     const cases = <(String?, String?, String?, String)>[
       // Provider slugs Hermes publishes.
       ('anthropic', null, null, 'anthropic'),
-      ('claude-code', null, null, 'anthropic'),
+      // L2 (the owner, 04-dic): Claude's own mark for Claude, not Anthropic's.
+      ('claude-code', null, null, 'claude'),
       ('openai', null, null, 'openai'),
       ('openai-codex', null, null, 'openai'),
       ('gemini', null, null, 'gemini'),
@@ -98,9 +99,10 @@ void main() {
       ('custom:box', 'Ollama box', null, 'ollama'),
       ('custom:lab', 'LM Studio lab', null, 'lmstudio'),
       ('custom:cpp', 'llama.cpp server', null, 'llamacpp'),
-      // The model's own maker wins over the serving provider.
-      ('openrouter', 'OpenRouter', 'anthropic/claude-sonnet-4.5', 'anthropic'),
-      ('openrouter', null, 'claude-opus-4', 'anthropic'),
+      // The model's own family wins over the serving provider (L2: a
+      // Claude model wears Claude's mark).
+      ('openrouter', 'OpenRouter', 'anthropic/claude-sonnet-4.5', 'claude'),
+      ('openrouter', null, 'claude-opus-4', 'claude'),
       (null, null, 'gpt-5.5', 'openai'),
       (null, null, 'o3-mini', 'openai'),
       (null, null, 'o4-mini-high', 'openai'),
@@ -352,7 +354,7 @@ void main() {
         tester,
         const ProviderLogo(provider: 'openrouter', model: 'claude-opus-4'),
       );
-      expect(find.bySemanticsLabel('Anthropic'), findsOneWidget);
+      expect(find.bySemanticsLabel('Claude'), findsOneWidget);
       handle.dispose();
     });
 

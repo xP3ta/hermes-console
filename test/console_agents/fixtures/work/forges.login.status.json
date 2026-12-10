@@ -1,0 +1,19 @@
+{
+  "method": "forges.login.status",
+  "request": {
+    "jsonrpc": "2.0",
+    "id": 45,
+    "method": "forges.login.status",
+    "params": {
+      "op": "flo_AAAAAAAAAAAAAAAAAAAAA1"
+    }
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 45,
+    "result": {
+      "state": "done",
+      "user": "me"
+    }
+  }
+}

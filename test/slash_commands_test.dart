@@ -29,6 +29,8 @@ import 'package:hermes_android/core/services/ssh_session_service.dart';
 import 'package:hermes_android/core/services/tui_gateway_client.dart';
 import 'package:hermes_android/core/services/voice/stt_engine.dart';
 import 'package:hermes_android/core/utils/slash_commands.dart';
+import 'package:hermes_android/core/widgets/chat/console_composer.dart'
+    show ConsoleSendFace;
 import 'package:hermes_android/core/widgets/hermes_notice.dart';
 import 'package:hermes_android/core/widgets/hermes_premium_ui.dart';
 import 'package:hermes_android/l10n/app_localizations.dart';
@@ -511,16 +513,21 @@ Future<ActiveChat> _pumpSlashChat(
   return chat;
 }
 
-HermesTactileAction _sendAction(WidgetTester tester) =>
-    tester.widget<HermesTactileAction>(
+ConsoleSendFace _sendAction(WidgetTester tester) =>
+    tester.widget<ConsoleSendFace>(
       find.descendant(
         of: find.byKey(const ValueKey('send')),
-        matching: find.byType(HermesTactileAction),
+        matching: find.byType(ConsoleSendFace),
       ),
     );
 
+/// The flat send's press as the old gel exposed it: null while disabled.
+extension on ConsoleSendFace {
+  VoidCallback? get press => enabled ? onPressed : null;
+}
+
 Future<void> _submitSlash(WidgetTester tester) async {
-  _sendAction(tester).onPressed!();
+  _sendAction(tester).press!();
   await tester.pump(const Duration(milliseconds: 500));
 }
 
@@ -1848,11 +1855,11 @@ void main() {
         expect(fieldBeforeSubmit.controller?.text, '/model ');
         final sendAction = find.descendant(
           of: find.byKey(const ValueKey('send')),
-          matching: find.byType(HermesTactileAction),
+          matching: find.byType(ConsoleSendFace),
         );
         final onPressed = tester
-            .widget<HermesTactileAction>(sendAction)
-            .onPressed;
+            .widget<ConsoleSendFace>(sendAction)
+            .press;
         expect(onPressed, isNotNull);
         onPressed!();
         await tester.pump(const Duration(seconds: 2));
@@ -1893,11 +1900,11 @@ void main() {
         final field = tester.widget<TextField>(composer);
         final sendAction = find.descendant(
           of: find.byKey(const ValueKey('send')),
-          matching: find.byType(HermesTactileAction),
+          matching: find.byType(ConsoleSendFace),
         );
         final onPressed = tester
-            .widget<HermesTactileAction>(sendAction)
-            .onPressed;
+            .widget<ConsoleSendFace>(sendAction)
+            .press;
         expect(onPressed, isNotNull);
 
         onPressed!();
@@ -2069,10 +2076,10 @@ void main() {
       field.controller!.addListener(() => composerChanges++);
       final sendAction = find.descendant(
         of: find.byKey(const ValueKey('send')),
-        matching: find.byType(HermesTactileAction),
+        matching: find.byType(ConsoleSendFace),
       );
 
-      tester.widget<HermesTactileAction>(sendAction).onPressed!();
+      tester.widget<ConsoleSendFace>(sendAction).press!();
       await tester.pump(const Duration(milliseconds: 100));
       await tester.pump(const Duration(milliseconds: 400));
 
@@ -2083,7 +2090,7 @@ void main() {
       expect(gateway.submissions, isEmpty);
 
       gateway.modelError = null;
-      tester.widget<HermesTactileAction>(sendAction).onPressed!();
+      tester.widget<ConsoleSendFace>(sendAction).press!();
       await tester.pump(const Duration(milliseconds: 500));
 
       expect(gateway.modelSelections, hasLength(2));
@@ -2105,11 +2112,11 @@ void main() {
         final field = tester.widget<TextField>(composer);
         final sendAction = find.descendant(
           of: find.byKey(const ValueKey('send')),
-          matching: find.byType(HermesTactileAction),
+          matching: find.byType(ConsoleSendFace),
         );
         final onPressed = tester
-            .widget<HermesTactileAction>(sendAction)
-            .onPressed;
+            .widget<ConsoleSendFace>(sendAction)
+            .press;
         expect(onPressed, isNotNull);
 
         onPressed!();
@@ -2144,7 +2151,7 @@ void main() {
         final field = tester.widget<TextField>(composer);
 
         storage.gateNextRead();
-        _sendAction(tester).onPressed!();
+        _sendAction(tester).press!();
         await tester.pump();
         await storage.readEntered!.future;
         chat.invalidatePassiveRead();
@@ -2247,7 +2254,7 @@ void main() {
       final composer = find.byType(TextField).last;
       await tester.enterText(composer, '/compress first');
       await tester.pump(const Duration(milliseconds: 250));
-      _sendAction(tester).onPressed!();
+      _sendAction(tester).press!();
       await tester.pump();
       tester.widget<TextField>(composer).controller!.text = 'new draft';
       gate.complete(_acceptedResult);
@@ -2281,8 +2288,8 @@ void main() {
       chat.state = ChatPipelineState.idle;
       await tester.enterText(composer, '/goal idle');
       final sendAction = _sendAction(tester);
-      sendAction.onPressed!();
-      sendAction.onPressed!();
+      sendAction.press!();
+      sendAction.press!();
       await tester.pump();
       await tester.enterText(composer, 'directed turn');
       await tester.pump(const Duration(milliseconds: 400));
@@ -2331,7 +2338,7 @@ void main() {
 
       await tester.enterText(find.byType(TextField).last, 'directed turn');
       await tester.pump(const Duration(milliseconds: 250));
-      _sendAction(tester).onPressed!();
+      _sendAction(tester).press!();
       await tester.pump(const Duration(milliseconds: 800));
       expect(gateway.submissions, ['directed turn']);
       final stillRecovered =
@@ -2355,7 +2362,7 @@ void main() {
       final resubmitted = tester.widget<TextField>(find.byType(TextField).last);
       expect(resubmitted.controller?.text, 'directed turn');
       gateway.submitError = null;
-      _sendAction(tester).onPressed!();
+      _sendAction(tester).press!();
       await tester.pump(const Duration(milliseconds: 800));
       expect(gateway.submissions, ['directed turn', 'directed turn']);
       final submitted = jsonDecode(sealed['chat_turn_outbox_v1']!) as Map;

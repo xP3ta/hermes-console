@@ -179,6 +179,9 @@ class SshTunnelConnector implements SshTunnelOpener {
   Future<void> ensureActive(String? id) async {
     await tunnels.closeSavedExcept(id);
     if (id == null || tunnels.has(id)) return;
+    if (connections.getConnections().any((c) => c.id == id && c.sshGateway)) {
+      return;
+    }
     final target = await manager.loadTunnelTarget(id);
     if (target == null) return;
     final cfg = await manager.loadConfig(id);

@@ -3,8 +3,9 @@
 // over real content). A is today (no strip), B the toned strip. It measures
 // what the approved mock-up promised, on the engine's own pixels:
 //
-//  * perceptible: with an image and code behind, the composer's body shows
-//    their colours and shapes; A stays one flat fill;
+//  * solid (solido-1459, the owner: solid surfaces like the official app, the
+//    same on every phone): with an image and code behind, B's body is one
+//    flat fill of the opaque chrome, as A's; nothing behind reads through;
 //  * ghost (the owner's limits for the chat's centres): with real text behind
 //    both pieces, each pixel 5 dp inside the composer stays <= 1.1:1 and
 //    inside the context pill <= 1.05:1 against the same frame without the
@@ -403,11 +404,12 @@ void main() {
   }
 
   for (final themeId in const ['classic-dark', 'classic']) {
-    testWidgets('$themeId: image behind reads through B, A stays flat; '
-        'geometry and focus kept', (tester) async {
+    testWidgets('$themeId: image behind never reads through B, flat as A '
+        '(solido-1459); geometry and focus kept', (tester) async {
       final fixture = _Fixture();
       addTearDown(fixture.dispose);
       final foot = await footHeight(tester, fixture, themeId);
+      final opaque = HermesChrome.of(AppTheme.fromId(themeId).hermes).opaque;
       final measures = <String, Object>{};
       for (final glass in [false, true]) {
         for (final focused in [false, true]) {
@@ -444,9 +446,18 @@ void main() {
           final data = await _bytes(tester, image);
           final composer = measures['$tag-composer']! as Rect;
           final field = measures['$tag-field']! as Rect;
-          measures['$tag-spread'] = _spread(
-            _pixelsIn(data, image.width, _band(composer, field)),
-          );
+          final band = _pixelsIn(
+            data,
+            image.width,
+            _band(composer, field),
+          ).toList();
+          measures['$tag-spread'] = _spread(band);
+          var worst = 1.0;
+          for (final c in band) {
+            final ratio = ThemeContrast.ratio(c, opaque);
+            if (ratio > worst) worst = ratio;
+          }
+          measures['$tag-opaque'] = worst;
           image.dispose();
           if (_dir.isNotEmpty) {
             await _write(tester, 'pie_${themeId}_imagen_$tag');
@@ -457,10 +468,17 @@ void main() {
         expect(measures['B-$state-composer'], measures['A-$state-composer']);
         expect(measures['B-$state-capsule'], measures['A-$state-capsule']);
       }
-      // A: one flat fill. B: the image's colour and shape come through the
-      // part of the body no ink covers.
+      // A and B: one flat fill of the opaque chrome; nothing of the image
+      // comes through the part of the body no ink covers (solido-1459).
       expect(measures['A-rest-spread']! as int, lessThanOrEqualTo(3));
-      expect(measures['B-rest-spread']! as int, greaterThanOrEqualTo(12));
+      for (final state in ['rest', 'focus']) {
+        expect(measures['B-$state-spread']! as int, lessThanOrEqualTo(3));
+        expect(
+          measures['B-$state-opaque']! as double,
+          lessThan(1.1),
+          reason: 'B $state is the opaque chrome',
+        );
+      }
       // ignore: avoid_print
       print('foot glass $themeId band spread $measures');
       await tester.pumpWidget(const SizedBox.shrink());
@@ -634,9 +652,13 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  // r150-contraste (the owner): the system's high contrast no longer changes the
+  // look (HermesContrast.isHigh is always false). The same picture in the high
+  // contrast case below still holds because every surface is solid anyway
+  // (solido-1459), not because of high contrast.
   for (final (name, reduced, contrast) in const [
     ('reduced motion', true, false),
-    ('high contrast', false, true),
+    ('high contrast (ignored: solid anyway)', false, true),
   ]) {
     testWidgets('$name: B paints exactly as A', (tester) async {
       final fixture = _Fixture();

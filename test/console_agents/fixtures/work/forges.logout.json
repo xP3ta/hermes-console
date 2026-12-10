@@ -1,0 +1,17 @@
+{
+  "method": "forges.logout",
+  "request": {
+    "jsonrpc": "2.0",
+    "id": 46,
+    "method": "forges.logout",
+    "params": {
+      "source": "github",
+      "confirm": true
+    }
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 46,
+    "result": {}
+  }
+}

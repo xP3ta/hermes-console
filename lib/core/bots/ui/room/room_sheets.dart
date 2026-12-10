@@ -19,6 +19,9 @@ enum RoomMenuAction {
   activity,
   notifications,
   settings,
+
+  /// Team settings (`groups.context`): routing, lead, purpose and notes.
+  team,
   stop,
   disband,
 }
@@ -80,6 +83,7 @@ Future<RoomMenuAction?> showRoomOverflowMenu(
   required bool canStop,
   required bool canDisband,
   required bool readOnly,
+  bool showTeam = false,
 }) {
   final s = Strings.of(context);
   String level(RoomNotificationLevel l) => switch (l) {
@@ -128,11 +132,11 @@ Future<RoomMenuAction?> showRoomOverflowMenu(
               s.roomMenuMembers,
               subtitle: s.roomMenuMembersSubtitle(memberCount),
             ),
+            // «Hilos (N)», as ccode's header shows it (`RoomThreads.tsx`).
             row(
               RoomMenuAction.threads,
               HIcons.forum_outlined,
-              s.roomMenuThreads,
-              trailing: '$threadCount',
+              s.roomThreadsCount(threadCount),
             ),
             row(
               RoomMenuAction.files,
@@ -154,6 +158,10 @@ Future<RoomMenuAction?> showRoomOverflowMenu(
               s.roomMenuNotifications,
               trailing: level(notifications),
             ),
+            // Shown read-only too when the gateway keeps team settings:
+            // the page then only shows them (ccode `TeamDialog`).
+            if (showTeam)
+              row(RoomMenuAction.team, HIcons.groups_outlined, s.roomCtxTitle),
             if (!readOnly) ...[
               row(
                 RoomMenuAction.settings,
@@ -370,7 +378,7 @@ Future<String?> showRoomThreadsSheet(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _SheetTitle(s.roomMenuThreads),
+        _SheetTitle(s.roomThreadsTitle),
         if (threads.isEmpty)
           _Empty(s.roomThreadsEmpty)
         else

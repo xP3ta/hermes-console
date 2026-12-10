@@ -147,28 +147,35 @@ void main() {
         'instances',
         'ssh',
         'security',
-        'cache',
         'data',
+        // L7: one Aspecto (with pets, characters and the old «Aspecto, dock
+        // e idioma»); Caché is a row of Datos; the tours are in Ayuda.
         'appearance',
-        'mascotas',
         'chat',
-        'appearance-more',
+        'voice-app',
         'notifications',
         'models',
         'profiles',
-        'extensions',
         'logs',
         'maintenance',
+        'tour',
         'about',
       }),
     );
     // Lo del perfil de un bot ya no está aquí.
     final ids = hub.destinations.map((destination) => destination.id);
-    for (final moved in const ['memory', 'soul', 'keys', 'usage']) {
+    // Plugins, MCP y Skills van por perfil: se abren desde Perfil.
+    for (final moved in const [
+      'memory',
+      'soul',
+      'keys',
+      'usage',
+      'extensions',
+    ]) {
       expect(ids, isNot(contains(moved)), reason: moved);
     }
     final themes = hub.destinations.singleWhere((d) => d.id == 'appearance');
-    expect(themes.label, 'Look & Feel');
+    expect(themes.label, 'Aspecto');
   });
 
   testWidgets('Voz se bloquea y Ajustes sigue accesible sin instancia', (
@@ -186,7 +193,7 @@ void main() {
       // simulado por el test — se revela con scroll.
       await _revealDrawerItem(tester, 'Voz');
       expect(find.text('Voz'), findsOneWidget);
-      expect(find.text('Look & Feel'), findsNothing);
+      expect(find.text('Aspecto'), findsNothing);
 
       final voiceNode = tester.getSemantics(_rowSemantics('Voz'));
       expect(voiceNode.flagsCollection.isEnabled, Tristate.isFalse);
@@ -195,14 +202,26 @@ void main() {
       await tester.tap(find.text('Ajustes'));
       await tester.pumpAndSettle();
       expect(find.byType(ToolsHubScreen), findsOneWidget);
-      // Instancias funciona sin instancia; Look & Feel no.
+      // Instancias funciona sin instancia; Aspecto no. (L7: «Aspecto» es a
+      // la vez el grupo y su única fila; la fila se busca por su clave.)
+      const appearanceRow = ValueKey('tool-appearance');
       expect(find.text('Instancias'), findsOneWidget);
-      expect(find.text('Look & Feel'), findsOneWidget);
+      expect(find.byKey(appearanceRow), findsOneWidget);
 
-      final appearanceNode = tester.getSemantics(_rowSemantics('Look & Feel'));
+      final appearanceNode = tester.getSemantics(
+        find
+            .ancestor(
+              of: find.descendant(
+                of: find.byKey(appearanceRow),
+                matching: find.text('Aspecto'),
+              ),
+              matching: find.byType(Semantics),
+            )
+            .first,
+      );
       expect(appearanceNode.flagsCollection.isEnabled, Tristate.isFalse);
 
-      await tester.tap(find.text('Look & Feel'));
+      await tester.tap(find.byKey(appearanceRow));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.byType(LookFeelScreen), findsNothing);
@@ -247,7 +266,7 @@ void main() {
     await tester.tap(find.text('Ajustes'));
     await tester.pumpAndSettle();
     expect(find.text('Apariencia'), findsNothing);
-    await tester.tap(find.text('Look & Feel'));
+    await tester.tap(find.byKey(const ValueKey('tool-appearance')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
 

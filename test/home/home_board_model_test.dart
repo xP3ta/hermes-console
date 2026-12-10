@@ -113,6 +113,26 @@ void main() {
       expect(offered, contains(HomeWidgetKind.cron));
       expect(offered, contains(HomeWidgetKind.tasks));
     });
+
+    test('v30 R8: «Hilos» is neither offered nor shown, even on a board '
+        'saved with it', () {
+      final empty = HomeBoardLayout(const []);
+      expect(
+        HomeWidgetCatalog.addable(empty),
+        isNot(contains(HomeWidgetKind.threads)),
+      );
+      final saved = HomeBoardLayout([
+        _w('now', HomeWidgetKind.now, _wide),
+        _w('mine', HomeWidgetKind.threads, _wide),
+        _w('cron', HomeWidgetKind.cron, _small),
+      ], neutral: true);
+      final shown = HomeWidgetCatalog.shown(saved);
+      expect(shown.items.map((i) => i.id), ['now', 'cron']);
+      expect(shown.neutral, isTrue);
+      // Nothing to drop: the same board.
+      final plain = HomeBoardLayout.defaults(team: true);
+      expect(identical(HomeWidgetCatalog.shown(plain), plain), isTrue);
+    });
   });
 
   group('wire names', () {
@@ -133,6 +153,7 @@ void main() {
           'now',
           'cron',
           'tasks',
+          'threads',
         },
       );
     });

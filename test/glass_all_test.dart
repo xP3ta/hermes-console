@@ -121,13 +121,13 @@ void main() {
       final banner = tester.widget<Material>(
         find.byKey(const ValueKey('hermes-info-banner-surface')),
       );
-      // The contour is the box's edge, in two tones; the Material keeps its
-      // elevation's shadow and no border of its own.
+      // The contour is the box's edge, one tone in solid (L3); the Material
+      // has no border of its own and no elevation's shadow (L3b).
       expect((banner.shape! as RoundedRectangleBorder).side, BorderSide.none);
       final edge = edgeOf(tester, boxEdgesUnder(find.byType(HermesInfoBanner)));
-      expect(edge.top, glass.lineTop);
-      expect(edge.bottom, glass.lineBottom);
-      expect(banner.shadowColor, glass.shadow ?? banner.shadowColor);
+      expect(edge.top, glass.line);
+      expect(edge.bottom, glass.line);
+      expect(banner.elevation, 0);
     });
 
     test('$name: the theme gives chips, segmented buttons, dialogs, menus '
@@ -168,8 +168,8 @@ void main() {
     );
   });
 
-  testWidgets('a group on light glass lifts with a warm shadow and lights '
-      'its top edge', (tester) async {
+  testWidgets('a group on light glass lifts with a warm shadow, its top '
+      'edge unlit (solid)', (tester) async {
     final (theme, glass) = _wearing(dark: false);
     await tester.pumpWidget(
       _host(theme, const HermesGroup(children: [SizedBox(height: 30)])),
@@ -193,11 +193,8 @@ void main() {
     expect(decoration.color, glass.groupFill);
     expect(decoration.color!.a, 1, reason: 'the shadow must not show through');
     expect(container.foregroundDecoration, isNull);
-    // The top edge is lit from inside, painted with the box.
-    expect(
-      edgeOf(tester, boxEdgesUnder(find.byType(HermesGroup))).light,
-      glass.rim,
-    );
+    // L3 (solid): no light along the top edge inside the box.
+    expect(edgeOf(tester, boxEdgesUnder(find.byType(HermesGroup))).light.a, 0);
   });
 
   testWidgets('a card in a list keeps a short shadow', (tester) async {

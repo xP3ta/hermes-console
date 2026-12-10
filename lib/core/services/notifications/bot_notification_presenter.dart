@@ -7,8 +7,10 @@ import 'dart:typed_data';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../models/hosted_groups.dart';
+import '../../utils/silent_reply.dart';
 import '../../widgets/bot_face_identity.dart';
 import 'bot_face_bitmap.dart';
+import 'notification_preview.dart';
 import 'notification_service.dart';
 import 'notification_strings.dart';
 import 'rich_notifications.dart';
@@ -294,8 +296,25 @@ class RichRoomNoticePresenter implements RoomNoticePresenter {
   }
 
   NotifL10n get _t => NotifL10n.of(prefs);
+
+  /// The content switch, as [NotificationService.hideSensitiveContent] reads
+  /// it in the background: hidden unless switched off, and always hidden
+  /// while App Lock is on (the room cards are posted with the app closed).
   bool get _hideSensitive =>
-      prefs.getBool('notif_hide_sensitive_content') ?? true;
+      prefs.getBool('app_lock_enabled') == true ||
+      (prefs.getBool('notif_hide_sensitive_content') ?? true);
+
+  /// A Bot that chose not to answer (`[SILENT]`, `NO_REPLY`) has nothing to
+  /// announce; a blank text is not that.
+  static bool _silent(String? text) =>
+      text != null &&
+      text.trim().isNotEmpty &&
+      completedVisibleReply(text).isEmpty;
+
+  /// The same switch as the chat rows: with it off, a working room keeps its
+  /// Live Update (and still opens on tap) but carries no Stop action.
+  bool get _hideStopAction =>
+      prefs.getBool(NotificationService.hideStopActionPreferenceKey) ?? false;
 
   String _conn = '';
 
@@ -312,12 +331,19 @@ class RichRoomNoticePresenter implements RoomNoticePresenter {
   }
 
   /// Room avatar (2x2 member tile) for the conversation shortcut.
+  /// A member whose identity cannot be read gets its default face, as in
+  /// [botFacePath]: the notice is still posted.
   Future<String?> _roomTile(HostedGroupRoom room) async {
-    final members = <BotFaceIdentity>[
-      for (final m in room.members)
-        await identityFor?.call(_conn, m.owner.profile) ??
-            BotFaceIdentity.resolve(profile: m.owner.profile),
-    ];
+    final members = <BotFaceIdentity>[];
+    for (final m in room.members) {
+      BotFaceIdentity? identity;
+      try {
+        identity = await identityFor?.call(_conn, m.owner.profile);
+      } catch (_) {}
+      members.add(
+        identity ?? BotFaceIdentity.resolve(profile: m.owner.profile),
+      );
+    }
     return faces.roomTilePath(roomKey: room.roomId, members: members);
   }
 
@@ -410,12 +436,15 @@ class RichRoomNoticePresenter implements RoomNoticePresenter {
             onlyIfActive: true,
           );
         case RoomMentionNotice(:final event):
+          if (_silent(event.publicText)) continue;
           final member = event.activity.memberId ?? event.actor.id;
           messages.add(
             RichMessage(
               senderKey: member,
               senderName: memberName(room, member, nameFor: nameFor),
-              text: plainNotificationText(event.publicText),
+              // Line by line, all of it when expanded, without code or
+              // credentials (#233), as a chat's or a Bot's card.
+              text: notificationExpandedText(event.publicText),
               iconPath: await _face(
                 memberProfile(room, member),
                 BotFaceBitmapState.needsYou,
@@ -473,7 +502,9 @@ class RichRoomNoticePresenter implements RoomNoticePresenter {
               : replies;
           var lines = 0;
           for (final reply in shown) {
-            final text = plainNotificationText(reply.text, max: 240);
+            if (_silent(reply.text)) continue;
+            // #233: the whole reply when the card is expanded.
+            final text = notificationExpandedText(reply.text);
             if (text.isEmpty) continue;
             messages.add(
               RichMessage(
@@ -630,7 +661,7 @@ class RichRoomNoticePresenter implements RoomNoticePresenter {
         startedAtMs: notice.startedAtMs,
         round: notice.round,
         open: open,
-        stopAction: readOnly
+        stopAction: readOnly || _hideStopAction
             ? null
             : NotificationActionPayload(
                 route: NotificationActionRoute.room,
@@ -675,6 +706,14 @@ class BotChatRichNotifications {
   static String conversationId(String connId, String profile) =>
       'bot-${RichNotificationIds.botTag(connId, profile).split('.').last}';
 
+  /// What a Bot's reply card says: the reply without code or credentials,
+  /// line by line, or that a reply is ready when nothing readable is left
+  /// (only an image, a table, code).
+  static String _replyText(NotifL10n t, String preview) {
+    final text = notificationExpandedText(preview);
+    return text.isEmpty ? t.replyReadyBody : text;
+  }
+
   Future<bool> replyReady({
     required NotifL10n t,
     required String connId,
@@ -705,7 +744,8 @@ class BotChatRichNotifications {
           RichMessage(
             senderKey: 'bot:$profile',
             senderName: botName,
-            text: firstLinePlain(preview, max: 160),
+            // #233: the whole reply when expanded; never an empty card.
+            text: _replyText(t, preview),
             iconPath: icon,
             timeMs: _now().millisecondsSinceEpoch,
           ),
@@ -751,7 +791,7 @@ class BotChatRichNotifications {
     final icon = await _face(connId, profile, state);
     final plain = await _face(connId, profile, BotFaceBitmapState.idle);
     final title = plainNotificationText(routineTitle, max: 60);
-    final line = firstLinePlain(summary, max: 120);
+    final line = notificationExpandedText(summary);
     final text = ok ? t.routineDone(title, line) : t.routineFailed(title);
     return sink.postConversation(
       RichNotificationBuilder(t).conversation(

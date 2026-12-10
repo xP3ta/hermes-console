@@ -24,6 +24,7 @@ class HermesLiveAudioEvents(context: Context) : EventChannel.StreamHandler {
     private val main = Handler(Looper.getMainLooper())
     private var sink: EventChannel.EventSink? = null
     private var baseline: Set<Int> = emptySet()
+    private var focusListener: AudioManager.OnAudioFocusChangeListener? = null
 
     private val deviceCallback =
         object : AudioDeviceCallback() {
@@ -46,7 +47,7 @@ class HermesLiveAudioEvents(context: Context) : EventChannel.StreamHandler {
             Log.w(TAG, "AudioSwitchManager not ready: audio focus loss will not close live voice")
             return
         }
-        manager.audioFocusChangeListener =
+        val listener =
             AudioManager.OnAudioFocusChangeListener { change ->
                 if (change == AudioManager.AUDIOFOCUS_LOSS ||
                     change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
@@ -54,6 +55,26 @@ class HermesLiveAudioEvents(context: Context) : EventChannel.StreamHandler {
                     emit("focusLost")
                 }
             }
+        focusListener = listener
+        manager.audioFocusChangeListener = listener
+    }
+
+    // The engine going away with its Activity never calls onCancel: the
+    // device callback and the plugin's listener are released here. The
+    // listener is put back to a no-op only while it is still this one (a
+    // newer engine's plugin may own the field by now; it is @NonNull).
+    fun dispose() {
+        try {
+            audioManager.unregisterAudioDeviceCallback(deviceCallback)
+        } catch (_: Exception) {
+        }
+        sink = null
+        val listener = focusListener ?: return
+        focusListener = null
+        val manager = AudioSwitchManager.instance ?: return
+        if (manager.audioFocusChangeListener === listener) {
+            manager.audioFocusChangeListener = AudioManager.OnAudioFocusChangeListener { }
+        }
     }
 
     private fun outputIds(): Set<Int> =

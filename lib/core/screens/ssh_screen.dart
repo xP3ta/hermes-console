@@ -8,6 +8,7 @@ import '../../main.dart';
 import '../browser/ssh_terminal_link.dart';
 import '../services/connection_manager.dart';
 import '../services/ssh_manager.dart';
+import '../services/ssh_gateway_connector.dart';
 import '../theme/app_theme.dart';
 import '../theme/hermes_tokens.dart';
 import '../theme/terminal_palette.dart';
@@ -163,6 +164,9 @@ class _SshScreenState extends State<SshScreen> {
       // Close the live shell too (including a connect in flight): otherwise
       // the terminal would reattach to it without credentials or App Lock.
       sessions.close(widget.connection.id);
+      if (widget.connection.sshGateway) {
+        SshGatewayConnector.current?.forget(widget.connection.id);
+      }
       await _mgr.clear(widget.connection.id);
       _load();
     }

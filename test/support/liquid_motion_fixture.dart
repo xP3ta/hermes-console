@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/config/feature_flags.dart';
 import 'package:hermes_android/core/design/glass_strip.dart';
 import 'package:hermes_android/core/design/liquid_glass.dart';
+import 'package:hermes_android/core/design/tokens.dart';
 import 'package:hermes_android/core/services/dock_preferences_store.dart';
 import 'package:hermes_android/core/shell/dock_geometry.dart';
 import 'package:hermes_android/core/shell/gesture_dock.dart';
@@ -57,8 +58,12 @@ Widget liquidMotionApp({
                   builder: (context) => HermesGlassPiece(
                     key: liquidMotionPieceKey,
                     shape: const StadiumBorder(),
+                    // Solid (solido-1459): no strip hands out glass, so
+                    // the piece wears the chrome's opaque fill.
                     child: ColoredBox(
-                      color: HermesGlassStrip.of(context)!.veil,
+                      color:
+                          HermesGlassStrip.of(context)?.veil ??
+                          HermesChrome.of(Theme.of(context).hermes).opaque,
                       child: SizedBox(
                         width: 220,
                         height: 56,

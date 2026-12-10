@@ -18,7 +18,6 @@ import 'package:hermes_android/core/services/connection_manager.dart';
 import 'package:hermes_android/core/services/font_size_service.dart';
 import 'package:hermes_android/core/services/global_activity_aggregate.dart';
 import 'package:hermes_android/core/services/notifications/notification_service.dart';
-import 'package:hermes_android/core/services/reasoning_disclosure_prefs.dart';
 import 'package:hermes_android/core/services/secure_storage.dart';
 import 'package:hermes_android/core/services/sftp_transfer_service.dart';
 import 'package:hermes_android/core/services/ssh_manager.dart';
@@ -265,10 +264,8 @@ void main() {
 
     testWidgets('reasoning deltas grow in the turn, whole, and the final '
         'text is not duplicated', (tester) async {
-      // The live thought stays folded whatever the setting says: one row,
+      // The live thought stays folded (always, vivo-1458): one row,
       // «Pensamiento ›», with no fragment of its words, which a tap opens.
-      await ReasoningDisclosurePrefs.shared.setCollapsedByDefault(false);
-      addTearDown(() => ReasoningDisclosurePrefs.debugUse(null));
       final (service, gateway) = await open(tester);
       gateway.emit('reasoning.delta', {'text': 'First I read '});
       await frames(tester);
@@ -280,10 +277,18 @@ void main() {
       gateway.emit('reasoning.delta', {'text': 'then I patch it.'});
       await frames(tester);
       expect(_thoughtRow, findsOneWidget);
-      // The live look (9 nov 2026): the folded thought shows a short
-      // quiet fragment of its last line with a cursor (once, not a block).
+      // vivo-1458 (the owner: «cerrado», as T3): no fragment of its words either.
+      // Reescrito en L9 (el propietario 04-dic + coordinador: razonamiento plegado
+      // como T3): sus palabras solo asoman en la fila T3, su primera línea.
       expect(
         find.textContaining('First I read', findRichText: true),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('turn-thought-t3')),
+          matching: find.textContaining('First I read'),
+        ),
         findsOneWidget,
       );
       gateway.emit('reasoning.available', {

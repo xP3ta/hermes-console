@@ -93,42 +93,53 @@ Widget _listHeader() => Scaffold(
 void main() {
   for (final size in const [Size(390, 844), Size(773, 1024), Size(884, 1000)]) {
     for (final scale in [1.0, 1.3, 2.0]) {
+      // barra-1463 (the owner, v46 A): the buttons are bare icons, as T3's; the
+      // circles do not come back. What QA 9709 asked stays: whole, apart,
+      // no taller than a side button, never past the island's band.
       testWidgets('chat header ${size.width.toInt()} dp, text ${scale}x: the '
-          'two right buttons are whole circles, apart, no taller than a side '
-          'button', (tester) async {
+          'two right buttons are whole bare icons, apart, no taller than a '
+          'side button', (tester) async {
         _size(tester, size);
         await tester.pumpWidget(_app(_chatHeader(), textScale: scale));
         expect(tester.takeException(), isNull);
         final island = tester.getRect(find.byKey(const ValueKey('island')));
         final views = tester.getRect(find.byKey(const ValueKey('test-views')));
         final add = tester.getRect(find.byKey(const ValueKey('test-new')));
-        Rect face(String key) => tester.getRect(
+        final inset = FloatingChatHeader.insetFor(
+          tester.element(find.byKey(const ValueKey('test-new'))),
+        );
+        Rect icon(String key) => tester.getRect(
           find.descendant(
             of: find.byKey(ValueKey(key)),
-            matching: find.byKey(const ValueKey('floating-header-button-face')),
+            matching: find.byType(Icon),
           ),
         );
-        // Vistas v3: two round buttons apart, each as tall as a side
-        // button, centred on its 48 dp target.
         for (final (key, target) in [
           ('test-views', views),
           ('test-new', add),
         ]) {
-          final circle = face(key);
-          expect(circle.height, FloatingChatHeader.buttonSize);
-          expect(circle.center.dy, moreOrLessEquals(target.center.dy));
+          final glyph = icon(key);
+          // Whole: the icon inside its 48 dp target, centred on it, and the
+          // target no taller than a side button's.
           expect(target.height, greaterThanOrEqualTo(48));
-          // Never past where the pinned prompt's band starts, under the
-          // island: nothing of the circle can be painted over.
+          expect(target.height, lessThanOrEqualTo(HermesSpace.tap));
+          expect(glyph.center.dy, moreOrLessEquals(target.center.dy));
+          expect(target.contains(glyph.center), isTrue);
+          // Never past where the pinned prompt's band starts: the target
+          // stays in the header's row, the icon above the island's foot.
+          expect(target.bottom, lessThanOrEqualTo(inset), reason: key);
           expect(
-            circle.bottom,
+            glyph.bottom,
             lessThanOrEqualTo(island.bottom + HermesSpace.x1),
-            reason: '$key $circle, island $island',
+            reason: '$key $glyph, island $island',
           );
         }
+        // Apart: the two targets never overlap.
+        expect(views.right, lessThanOrEqualTo(add.left));
+        // Negative: no circle under either (v46 A).
         expect(
-          face('test-new').left - face('test-views').right,
-          greaterThanOrEqualTo(FloatingChatHeader.pairGap),
+          find.byKey(const ValueKey('floating-header-button-face')),
+          findsNothing,
         );
       });
     }

@@ -1,12 +1,10 @@
 // Q9-CRISTAL-DETRAS (the owner, 9714 on the Fold: «no veo que el contenido pase
-// por detrás»). A long conversation under the chat's header: with the glass
-// (HermesGlassStrip), the turns that scroll under it show between its
-// pieces, fading as they rise; without blur (the chrome of before, what the
-// Fold showed while its policy said no) a solid band hides them. The band
-// measured lies between the pieces, where the blur (clipped to them) does
-// not reach: what differs is the page's fade, the glass's soft one against
-// the solid one of before. The policy that turns the glass on is tested in
-// test/frosted_glass_test.dart. With
+// por detrás»). A long conversation under the chat's header. solido-1459
+// (the owner: solid surfaces like the official app, the same on every phone)
+// undid the glass: whether the device allows blur or not, the header is
+// the solid band of the chrome, with no backdrop filter, and the turns
+// that scroll under it never show between its pieces. The band measured
+// lies between the pieces. With
 // CHAT_GLASS_CAPTURE_DIR set, the header is written there as PNG, before
 // and after, for the owner.
 import 'dart:async';
@@ -172,11 +170,6 @@ List<Map<String, dynamic>> _history() => [
 final String? _out = Platform.environment['CHAT_GLASS_CAPTURE_DIR'];
 
 /// The header's button left of the island, whichever the layout shows.
-const _leftButtons = [
-  'chat-menu-button',
-  'chat-list-toggle',
-  'floating-header-back',
-];
 
 /// The app's fonts, for frames that read as the app does.
 Future<void> _loadFonts() async {
@@ -325,19 +318,39 @@ void main() {
   /// the island, as tall as the island (a line of text crosses it), and
   /// clear of the island's shadow in the chrome of before.
   Rect band(WidgetTester tester) {
-    final island = tester.getRect(find.byType(IslandSurface).first);
-    Finder? left;
-    for (final key in _leftButtons) {
-      final finder = find.byKey(ValueKey(key));
-      if (finder.evaluate().isNotEmpty) left = finder;
-    }
-    final button = tester.getRect(left!);
-    return Rect.fromLTRB(
-      button.right + 4,
-      island.top,
-      island.left - 24,
-      island.bottom,
+    // barra-1463 tramo 11 (the owner, final): no island at rest; the band
+    // measured is the row's own where nothing is drawn. L2 (the owner, 04-dic):
+    // the title and its status line sit right after the menu's capsule and
+    // may run to the right one, so that room is under them, between the
+    // capsules, down to the band's foot (the row's).
+    final start = tester.getRect(
+      find.byKey(const ValueKey('floating-header-capsule-start')),
     );
+    final end = tester.getRect(
+      find.byKey(const ValueKey('floating-header-capsule-end')),
+    );
+    final row = tester.getRect(
+      find.byKey(const ValueKey('floating-header-row')),
+    );
+    final status = find.byKey(const ValueKey('chat-header-status'));
+    final text = status.evaluate().isEmpty
+        ? tester.getRect(find.byKey(const ValueKey('chat-header-title')))
+        : tester.getRect(
+            find.byKey(const ValueKey('chat-header-title-column')),
+          );
+    final area = Rect.fromLTRB(
+      start.right + 4,
+      text.bottom + 1,
+      end.left - 4,
+      row.bottom - 1,
+    );
+    expect(area.height, greaterThan(8), reason: 'room under the title');
+    // Negative: nothing of the header's pieces inside it.
+    expect(area.overlaps(start), isFalse);
+    expect(area.overlaps(end), isFalse);
+    expect(area.overlaps(text), isFalse);
+    expect(find.byType(IslandSurface), findsNothing, reason: 'no island');
+    return area;
   }
 
   /// The spread of brightness in [area] of the screen: a band with text
@@ -375,16 +388,17 @@ void main() {
     return result!;
   }
 
-  testWidgets('with the glass, the turns under the header show between its '
-      'pieces', (tester) async {
+  testWidgets('with blur allowed, the header is still a solid band and the '
+      'turns never show between its pieces (solido-1459)', (tester) async {
     if (_out != null) await tester.runAsync(_loadFonts);
     await pumpChat(tester, glass: true);
     final area = band(tester);
     expect(area.width, greaterThan(8), reason: 'room beside the island');
+    expect(tester.layers.whereType<BackdropFilterLayer>(), isEmpty);
     expect(
       await spread(tester, area, 'chat-header-glass'),
-      greaterThan(24),
-      reason: 'text passes behind the header, faded',
+      lessThan(8),
+      reason: 'no text passes behind the solid header',
     );
     await unmount(tester);
   });

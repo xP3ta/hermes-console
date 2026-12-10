@@ -269,7 +269,8 @@ void main() {
               decoration.borderRadius,
               BorderRadius.circular(chatWorkspacePaneRadius),
             );
-            expect(decoration.boxShadow, hasLength(1));
+            // Sin sombra (sólido, L3b): la recorta la línea del chrome.
+            expect(decoration.boxShadow, isEmpty);
             _roundedPaintRegion(tester, sheet);
             final context = tester.element(_panel(ChatWorkspaceTab.terminal));
             expect(ChatWorkspacePaneScope.isInPane(context), isFalse);

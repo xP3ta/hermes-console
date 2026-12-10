@@ -176,7 +176,8 @@ void main() {
           final chrome = {
             'menu': find.byTooltip('Menu'),
             'views': find.byKey(const ValueKey('chat-views-button')),
-            'header pill': find.byKey(const ValueKey('chat-header-pill')),
+            // Tramo 11: the header's title, where the pill was.
+            'header title': find.byKey(const ValueKey('chat-header-title')),
             'composer': find.byKey(const ValueKey('chat-composer-host')),
           };
           await expectA11yLayoutUsable(tester, {
@@ -185,6 +186,7 @@ void main() {
             'edit message': find.byTooltip('Edit message'),
             'copy message': find.byTooltip('Copy message'),
           }, textScale: effective);
+          await expectA11yChatHeaderUsable(tester, textScale: effective);
           // At the largest sizes the transcript is longer than the screen
           // and builds lazily: scroll to the answer, as a reader would.
           final answer = find.text('The release is ready.');

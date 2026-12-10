@@ -13,6 +13,7 @@ import '../shell/gesture_dock_host.dart';
 import '../shell/gesture_dock_state.dart' show GestureDockTab;
 import '../services/dock_preferences_store.dart';
 import '../theme/app_theme.dart';
+import '../design/tokens.dart' show HermesChrome;
 import '../utils/responsive.dart';
 import 'chat_surface_coordinator.dart';
 import 'dock_style.dart';
@@ -836,10 +837,13 @@ class _CreateOrb extends StatelessWidget {
               height: 56,
               child: Row(
                 children: [
+                  // Sin sombra de elevación (L3b): la línea del chrome
+                  // recorta el orbe, como al dock.
                   Material(
                     color: colors.surface,
-                    elevation: 7,
-                    shape: const CircleBorder(),
+                    shape: CircleBorder(
+                      side: BorderSide(color: HermesChrome.of(colors).line),
+                    ),
                     child: InkWell(
                       key: controlKey,
                       focusNode: focusNode,

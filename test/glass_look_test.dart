@@ -540,8 +540,8 @@ void main() {
 
   group('the material on surfaces', () {
     testWidgets('a group on a dark page: solid body a step above the page, '
-        'two-tone contour and rims, glint, a short shadow painted outside '
-        'only', (tester) async {
+        'one-tone contour without rims or glint (L3, solid), a short shadow '
+        'painted outside only', (tester) async {
       level(GlassLevel.full);
       final theme = AppTheme.fromId('console');
       await _pump(
@@ -564,8 +564,10 @@ void main() {
       expect(decoration.boxShadow, isNull);
       final boxes = boxEdgesUnder(find.byType(HermesGroup));
       final edge = edgeOf(tester, boxes);
-      expect(edge.top, glass.lineTop);
-      expect(edge.bottom, glass.lineBottom);
+      expect(edge.top, glass.line);
+      expect(edge.bottom, glass.line);
+      expect(edge.light.a, 0);
+      expect(edge.shade.a, 0);
       expect(shadowOf(tester, boxes)!.color, glass.boxShadow);
       final container = tester.widget<Container>(
         find
@@ -575,17 +577,10 @@ void main() {
             )
             .first,
       );
-      // The glint is in the body, under the ink: nothing is painted over it.
+      // Nothing is painted over the ink.
       expect(container.foregroundDecoration, isNull);
-      // A BoxDecoration paints its gradient INSTEAD of its colour: the
-      // gradient carries the body, so the body is really painted all over
-      // and the glint is the only thing that changes along it.
-      final gradient = decoration.gradient! as LinearGradient;
-      expect(gradient.colors.last, glass.groupFill);
-      expect(
-        gradient.colors.first,
-        Color.alphaBlend(glass.sheen, glass.groupFill),
-      );
+      // L3 (solid): the body is its colour, without the glint's gradient.
+      expect(decoration.gradient, isNull);
     });
 
     testWidgets('a card is a step lighter than the page, with a hairline', (
@@ -602,8 +597,9 @@ void main() {
       final decoration = _decoration(tester, HermesCard);
       expect(decoration.color, glass.cardFill);
       final edge = edgeOf(tester, boxEdgesUnder(find.byType(HermesCard)));
-      expect(edge.top, glass.lineTop);
-      expect(edge.bottom, glass.lineBottom);
+      // L3 (solid): one tone.
+      expect(edge.top, glass.line);
+      expect(edge.bottom, glass.line);
     });
 
     testWidgets('a light page: white body more opaque than on a dark one, '
@@ -628,12 +624,11 @@ void main() {
         );
         expect(shadow, isNotNull);
         expect(shadow!.color, glass.boxShadow);
-        // The painted body (the gradient's) is the opaque one, lit at the
-        // top: the short shadow never shows through the piece.
-        final gradient = decoration.gradient! as LinearGradient;
-        expect(gradient.colors.last, glass.groupFill);
-        expect(gradient.colors.last.a, 1);
-        expect(gradient.colors.first.a, 1);
+        // The painted body is the opaque one, without the glint (L3,
+        // solid): the short shadow never shows through the piece.
+        expect(decoration.gradient, isNull);
+        expect(decoration.color, glass.groupFill);
+        expect(decoration.color!.a, 1);
       }
     });
 
@@ -654,18 +649,29 @@ void main() {
       expect(decoration.border, isNull);
     });
 
-    testWidgets('high contrast leaves the surfaces flat', (tester) async {
+    // r150-contraste (the owner): the same look on every phone. The system's high
+    // contrast (Android's moderate contrast_level=0.5 arrives as it) used to
+    // leave the surfaces flat; now they wear the same glass as without it.
+    testWidgets('high contrast keeps the same glass on the surfaces', (
+      tester,
+    ) async {
       level(GlassLevel.full);
       final theme = AppTheme.fromId('console');
-      await _pump(
-        tester,
-        theme,
-        const HermesGroup(children: [SizedBox(height: 40)]),
-        highContrast: true,
-      );
-      final decoration = _decoration(tester, HermesGroup);
-      expect(decoration.color, HermesBoxFill.of(theme.hermes).group);
-      expect(decoration.gradient, isNull);
+      const group = HermesGroup(children: [SizedBox(height: 40)]);
+      final glass = GlassMaterial.resolve(theme.hermes, GlassLevel.full)!;
+      for (final highContrast in [false, true]) {
+        await _pump(tester, theme, group, highContrast: highContrast);
+        final decoration = _decoration(tester, HermesGroup);
+        expect(decoration.color, glass.groupFill, reason: '$highContrast');
+        expect(decoration.gradient, isNull, reason: '$highContrast');
+        final boxes = boxEdgesUnder(find.byType(HermesGroup));
+        expect(edgeOf(tester, boxes).top, glass.line, reason: '$highContrast');
+        expect(
+          shadowOf(tester, boxes)!.color,
+          glass.boxShadow,
+          reason: '$highContrast',
+        );
+      }
     });
 
     testWidgets(
@@ -686,11 +692,12 @@ void main() {
   });
 
   group('the primary button', () {
-    test('gets the accent gradient on the full level only', () {
+    test('gets no gradient on any level (L3, solid); the token stays '
+        'readable', () {
       final base = AppTheme.fromId('console');
       final full = hermesAmbientTheme(base, level: GlassLevel.full);
       final soft = hermesAmbientTheme(base, level: GlassLevel.soft);
-      expect(full.filledButtonTheme.style?.backgroundBuilder, isNotNull);
+      expect(full.filledButtonTheme.style?.backgroundBuilder, isNull);
       expect(soft.filledButtonTheme.style?.backgroundBuilder, isNull);
       final end = GlassMaterial.resolve(
         base.hermes,
@@ -702,7 +709,7 @@ void main() {
       );
     });
 
-    testWidgets('only the plain primary button wears the gradient: a '
+    testWidgets('no primary button wears the gradient (L3, solid): a '
         'destructive and a tonal one keep their own paint', (tester) async {
       level(GlassLevel.full);
       final base = AppTheme.fromId('console');
@@ -748,7 +755,7 @@ void main() {
         of: find.byKey(ValueKey(key)),
         matching: find.byType(Ink),
       );
-      expect(gradient('plain'), findsOneWidget);
+      expect(gradient('plain'), findsNothing);
       expect(gradient('danger'), findsNothing);
       expect(gradient('tonal'), findsNothing);
       expect(gradient('tonal-icon'), findsNothing);

@@ -14,6 +14,7 @@ import '../../main.dart';
 import '../design/hermes_design.dart' show HermesOption, HermesSelectField;
 import '../services/notifications/background_listener.dart';
 import '../services/notifications/cron_notice_policy.dart';
+import '../services/notifications/followed_reply.dart';
 import '../services/notifications/notification_service.dart';
 import '../services/notifications/rich_notifications.dart';
 import '../theme/app_theme.dart';
@@ -168,7 +169,9 @@ class _NotificationSettingsScreenState
                   children: [
                     _masterSwitch(colors, notif, s),
                     ..._eventSwitches(colors, notif, s),
+                    _stopActionSwitch(colors, notif, s),
                     _foregroundSwitch(colors, notif, s),
+                    _hideContentSwitch(colors, notif, s),
                     if (Platform.isAndroid) _keepAliveSwitch(colors, notif, s),
                     if (Platform.isAndroid) _listenerSwitch(colors, notif, s),
                     if (Platform.isAndroid) _liveUpdatesRow(s),
@@ -425,6 +428,41 @@ class _NotificationSettingsScreenState
           if (mounted) setState(() {});
         },
       ),
+      Padding(
+        padding: const EdgeInsets.all(HermesSpace.x4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            HermesSelectField<FollowedReplyMode>(
+              key: const ValueKey('notif-followed-replies'),
+              decoration: InputDecoration(labelText: s.followedReplyTitle),
+              value: notif.followedReplyMode,
+              options: [
+                HermesOption(
+                  value: FollowedReplyMode.always,
+                  label: s.cevAlways,
+                ),
+                HermesOption(
+                  value: FollowedReplyMode.away,
+                  label: s.followedReplyAway,
+                ),
+                HermesOption(value: FollowedReplyMode.never, label: s.crnNever),
+              ],
+              onChanged: on && notif.notifyReplies
+                  ? (mode) async {
+                      await notif.setFollowedReplyMode(mode);
+                      if (mounted) setState(() {});
+                    }
+                  : null,
+            ),
+            const SizedBox(height: HermesSpace.x2),
+            Text(
+              s.followedReplyHint,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
+        ),
+      ),
       _eventSwitch(
         colors,
         enabled: on,
@@ -520,6 +558,31 @@ class _NotificationSettingsScreenState
     );
   }
 
+  /// #233: whether notices show the message or a generic text. The same
+  /// setting as Security › Privacy (one key, hidden unless switched off), here
+  /// too because this is where people look for it. Never disabled: hiding
+  /// content must stay reachable with notifications off.
+  Widget _hideContentSwitch(
+    HermesThemeColors colors,
+    NotificationService notif,
+    Strings s,
+  ) {
+    return HermesSwitchTile(
+      key: const ValueKey('notif-hide-content'),
+      secondary: Icon(
+        HIcons.notifications_off_outlined,
+        color: colors.textSecondary,
+      ),
+      title: s.secHideNotificationsTitle,
+      subtitle: s.secHideNotificationsSub,
+      value: notif.hideSensitiveContentChoice,
+      onChanged: (v) async {
+        await notif.setHideSensitiveContent(v);
+        if (mounted) setState(() {});
+      },
+    );
+  }
+
   /// A running turn keeps its connection while the app is away (a short
   /// foreground service, see `TurnKeepAliveController`). Like Desktop's
   /// keep-awake «while working», on by default and independent of the
@@ -586,6 +649,23 @@ class _NotificationSettingsScreenState
               ),
             ),
           ),
+          // What Android lets the app promise about «Te necesita» of Hilos.
+          Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(
+              HermesSpace.x4,
+              0,
+              HermesSpace.x4,
+              HermesSpace.rowV,
+            ),
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: Text(
+                s.hilSNoticeGuarantee,
+                key: const ValueKey('notif-hilos-guarantee'),
+                style: HermesType.support.copyWith(color: colors.textSecondary),
+              ),
+            ),
+          ),
           // The fixed "Connected to Hermes" card is Android's condition for
           // staying connected; its own category screen is where it can be
           // minimised. Only there is a card while the listening runs.
@@ -625,6 +705,30 @@ class _NotificationSettingsScreenState
       subtitle: subtitle,
       value: value && enabled,
       onChanged: enabled ? onChanged : null,
+    );
+  }
+
+  /// The running row's Stop is the only destructive button in the tray: a
+  /// stray tap cancels the turn (server-side too, with the app closed). This
+  /// switch leaves the notice as it is and only drops the action. The tile
+  /// shows what the label says (is the action visible?); the preference
+  /// stores the opposite so that its default is today's behavior.
+  Widget _stopActionSwitch(
+    HermesThemeColors colors,
+    NotificationService notif,
+    Strings s,
+  ) {
+    return _eventSwitch(
+      colors,
+      enabled: notif.enabled,
+      icon: HIcons.stop_circle_outlined,
+      title: s.notifStopActionTitle,
+      subtitle: s.notifStopActionSub,
+      value: !notif.hideStopAction,
+      onChanged: (v) async {
+        await notif.setHideStopAction(!v);
+        if (mounted) setState(() {});
+      },
     );
   }
 

@@ -15,12 +15,16 @@ class ChatControlLabels {
   final String content;
   final String? prompts;
 
+  /// «Historial» (v30, audit G10): the threads born from this chat.
+  final String? history;
+
   /// «Uso» (context window) and «Permisos», each with its current value.
   final String? usage;
   final String? usageValue;
   final String? permissions;
   final String? permissionsValue;
-  final String? showPinnedPrompt;
+  final String? folder;
+  final String? folderValue;
   final String? branch;
   final String details;
   final String cron;
@@ -59,6 +63,11 @@ class ChatControlLabels {
   /// inline: its settings left the voice controls).
   final String? voiceSettings;
 
+  /// «Qué se muestra»: this chat's tool calls and memory notes; with
+  /// [displayValue] («Personalizado») once the chat has its own choice.
+  final String? display;
+  final String? displayValue;
+
   const ChatControlLabels({
     required this.title,
     required this.refresh,
@@ -70,11 +79,13 @@ class ChatControlLabels {
     this.recovery,
     this.extensions,
     this.prompts,
+    this.history,
     this.usage,
     this.usageValue,
     this.permissions,
     this.permissionsValue,
-    this.showPinnedPrompt,
+    this.folder,
+    this.folderValue,
     this.branch,
     this.findInChat,
     this.newChat,
@@ -84,6 +95,8 @@ class ChatControlLabels {
     this.subagents,
     this.showHiddenSubagents,
     this.voiceSettings,
+    this.display,
+    this.displayValue,
   });
 }
 
@@ -160,11 +173,11 @@ class ChatControlSheet extends StatelessWidget {
   final VoidCallback onRefresh;
   final VoidCallback onContent;
   final VoidCallback? onPrompts;
+
+  /// Opens «Historial»; null hides its row.
+  final VoidCallback? onHistory;
   final VoidCallback? onUsage;
   final VoidCallback? onPermissions;
-
-  /// Shows the pinned prompt again; null while it is not hidden here.
-  final VoidCallback? onShowPinnedPrompt;
 
   /// Opens the chat's subagents (list and detail); null when it has none.
   final VoidCallback? onSubagents;
@@ -172,6 +185,9 @@ class ChatControlSheet extends StatelessWidget {
   /// Shows the subagents the person closed in this chat again; null while
   /// none of its agents is closed.
   final VoidCallback? onShowHiddenSubagents;
+
+  /// Changes the conversation's working folder; null where it cannot.
+  final VoidCallback? onFolder;
   final VoidCallback? onBranch;
   final VoidCallback? onDetails;
   final VoidCallback? onCron;
@@ -181,6 +197,9 @@ class ChatControlSheet extends StatelessWidget {
 
   /// Opens the voice settings; null without a voice conversation here.
   final VoidCallback? onVoiceSettings;
+
+  /// Opens what this chat shows between messages; null where it cannot.
+  final VoidCallback? onDisplay;
 
   const ChatControlSheet({
     required this.labels,
@@ -193,11 +212,12 @@ class ChatControlSheet extends StatelessWidget {
     this.onDesktop,
     this.onDelete,
     this.onPrompts,
+    this.onHistory,
     this.onUsage,
     this.onPermissions,
-    this.onShowPinnedPrompt,
     this.onSubagents,
     this.onShowHiddenSubagents,
+    this.onFolder,
     this.onBranch,
     this.readOnly = false,
     this.showDetails = false,
@@ -207,6 +227,7 @@ class ChatControlSheet extends StatelessWidget {
     this.onRecovery,
     this.onExtensions,
     this.onVoiceSettings,
+    this.onDisplay,
     super.key,
   });
 
@@ -251,6 +272,14 @@ class ChatControlSheet extends StatelessWidget {
       label: labels.content,
       onTap: onContent,
     ),
+    if (labels.display != null && onDisplay != null)
+      _RowData(
+        id: 'display',
+        icon: HIcons.tune_rounded,
+        label: labels.display!,
+        trailing: labels.displayValue,
+        onTap: onDisplay,
+      ),
     if (labels.prompts != null && onPrompts != null)
       _RowData(
         id: 'prompts',
@@ -258,12 +287,12 @@ class ChatControlSheet extends StatelessWidget {
         label: labels.prompts!,
         onTap: onPrompts,
       ),
-    if (labels.showPinnedPrompt != null && onShowPinnedPrompt != null)
+    if (labels.history != null && onHistory != null)
       _RowData(
-        id: 'show-pinned-prompt',
-        icon: HIcons.vertical_align_top_rounded,
-        label: labels.showPinnedPrompt!,
-        onTap: onShowPinnedPrompt,
+        id: 'history',
+        icon: HIcons.history_rounded,
+        label: labels.history!,
+        onTap: onHistory,
       ),
     if (labels.subagents != null && onSubagents != null)
       _RowData(
@@ -278,6 +307,14 @@ class ChatControlSheet extends StatelessWidget {
         icon: HIcons.visibility_outlined,
         label: labels.showHiddenSubagents!,
         onTap: onShowHiddenSubagents,
+      ),
+    if (labels.folder != null && onFolder != null)
+      _RowData(
+        id: 'folder',
+        icon: HIcons.folder_outlined,
+        label: labels.folder!,
+        trailing: labels.folderValue,
+        onTap: onFolder,
       ),
     if (labels.branch != null && onBranch != null)
       _RowData(
@@ -319,7 +356,6 @@ class ChatControlSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).hermes;
-    final chrome = HermesChrome.of(colors);
     final panels = [
       for (final entry in workspace)
         if (entry.shown) entry,
@@ -328,10 +364,7 @@ class ChatControlSheet extends StatelessWidget {
     final newChat = labels.newChat != null ? onNewChat : null;
     final desktop = labels.desktop != null ? onDesktop : null;
     final quick = find != null && (newChat != null || desktop != null);
-    Widget divider() => Padding(
-      padding: const EdgeInsets.symmetric(vertical: HermesSpace.x1),
-      child: Divider(height: 1, thickness: 1, color: chrome.line),
-    );
+    Widget divider() => const ChatControlDivider();
 
     return SafeArea(
       top: false,
@@ -403,36 +436,16 @@ class ChatControlSheet extends StatelessWidget {
             // The panels first; «Vistas» only shares the screen.
             if (panels.isNotEmpty) ...[
               if (labels.panels case final heading?)
-                Padding(
-                  padding: const EdgeInsetsDirectional.only(
-                    start: HermesSpace.x3,
-                    bottom: HermesSpace.x1,
-                  ),
-                  child: Semantics(
-                    header: true,
-                    child: Text(
-                      heading.toUpperCase(),
-                      key: const ValueKey('chat-control-panels'),
-                      style: TextStyle(
-                        fontSize: HermesType.captionSize,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: 0.6,
-                        // REVIEW-Q9-VENT P2-2: readable on the window
-                        // wherever it blurs.
-                        color: HermesFloatingSurface.windowInk(
-                          colors,
-                          chrome.mutedInk,
-                        ),
-                      ),
-                    ),
-                  ),
+                ChatControlHeading(
+                  heading,
+                  textKey: const ValueKey('chat-control-panels'),
                 ),
               Column(
                 key: const ValueKey('chat-control-workspace'),
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   for (final entry in panels)
-                    _SheetRow(
+                    ChatControlRow(
                       key: ValueKey(
                         'chat-control-workspace-${entry.kind.name}',
                       ),
@@ -453,14 +466,14 @@ class ChatControlSheet extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 if (!quick && find != null)
-                  _SheetRow(
+                  ChatControlRow(
                     key: const ValueKey('chat-control-find'),
                     icon: HIcons.search_rounded,
                     label: labels.findInChat!,
                     onTap: find,
                   ),
                 for (final item in _actions)
-                  _SheetRow(
+                  ChatControlRow(
                     key: ValueKey('chat-control-${item.id}'),
                     icon: item.icon,
                     label: item.label,
@@ -471,7 +484,7 @@ class ChatControlSheet extends StatelessWidget {
             ),
             if (onDelete != null) ...[
               divider(),
-              _SheetRow(
+              ChatControlRow(
                 key: const ValueKey('chat-control-delete'),
                 icon: HIcons.delete_outline,
                 label: labels.delete,
@@ -566,13 +579,63 @@ class _RowData {
   final VoidCallback? onTap;
 }
 
+/// The heading of a group of rows of the window («PANELES»): small
+/// capitals in the window's muted ink. Shared with the thread's ⋯ menu.
+class ChatControlHeading extends StatelessWidget {
+  const ChatControlHeading(this.text, {this.textKey, super.key});
+
+  final String text;
+  final Key? textKey;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).hermes;
+    final chrome = HermesChrome.of(colors);
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(
+        start: HermesSpace.x3,
+        bottom: HermesSpace.x1,
+      ),
+      child: Semantics(
+        header: true,
+        child: Text(
+          text.toUpperCase(),
+          key: textKey,
+          style: TextStyle(
+            fontSize: HermesType.captionSize,
+            fontWeight: FontWeight.w600,
+            letterSpacing: 0.6,
+            // REVIEW-Q9-VENT P2-2: readable on the window wherever it
+            // blurs.
+            color: HermesFloatingSurface.windowInk(colors, chrome.mutedInk),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The rule between two groups of rows of the window.
+class ChatControlDivider extends StatelessWidget {
+  const ChatControlDivider({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final chrome = HermesChrome.of(Theme.of(context).hermes);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: HermesSpace.x1),
+      child: Divider(height: 1, thickness: 1, color: chrome.line),
+    );
+  }
+}
+
 /// One row of the window: its icon, its name, at least 48 dp tall; the name
 /// wraps at large text instead of being cut. The panel showing now
 /// ([selected]) sits on a soft accent tint, its name in bold accent and
 /// [trailing] («en pantalla») after it. Name, count and status wrap within
 /// the available width, including at large text sizes.
-class _SheetRow extends StatelessWidget {
-  const _SheetRow({
+class ChatControlRow extends StatelessWidget {
+  const ChatControlRow({
     required this.icon,
     required this.label,
     required this.onTap,

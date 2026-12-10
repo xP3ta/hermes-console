@@ -1,0 +1,51 @@
+{
+  "method": "prs.diff",
+  "request": {
+    "jsonrpc": "2.0",
+    "id": 84,
+    "method": "prs.diff",
+    "params": {
+      "work": "wrk_Lg1nF1xAAAAAAAAAAAAAAA",
+      "source": "github",
+      "number": 37,
+      "path": "src/pago.js"
+    }
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 84,
+    "result": {
+      "path": "src/pago.js",
+      "kind": "update",
+      "diff": "diff --git a/src/pago.js b/src/pago.js\n--- a/src/pago.js\n+++ b/src/pago.js\n@@ -10,3 +10,4 @@\n-  pagar(pedido)\n+  if (pedido.pagado) return\n+  pagar(pedido)\n",
+      "truncated": false
+    }
+  },
+  "errors": [
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 85,
+        "method": "prs.diff",
+        "params": {
+          "work": "wrk_Lg1nF1xAAAAAAAAAAAAAAA",
+          "source": "github",
+          "number": 37,
+          "path": "no/esta.js"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 85,
+        "error": {
+          "code": -32000,
+          "message": "that file is not in this change",
+          "data": {
+            "reason": "not_found"
+          }
+        }
+      }
+    }
+  ],
+  "notes": "§10.22 (`pr_files`): one file's unified diff (`path` or its old name), masked, ≤ 256 KiB (`truncated`)."
+}

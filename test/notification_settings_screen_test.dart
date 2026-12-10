@@ -6,6 +6,7 @@ import 'package:hermes_android/core/design/hermes_design.dart'
     show HermesSelectField;
 import 'package:hermes_android/core/services/notifications/background_listener.dart';
 import 'package:hermes_android/core/services/notifications/cron_notice_policy.dart';
+import 'package:hermes_android/core/services/notifications/followed_reply.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -200,6 +201,27 @@ void main() {
       await closeScreen(tester, activeChats);
     });
 
+    testWidgets('#233: the content switch is here, hidden until switched '
+        'off, and it writes the one shared setting', (tester) async {
+      installPlatform('en');
+      final activeChats = await openScreen(
+        tester,
+        logicalSize: const Size(900, 2400),
+      );
+      final finder = find.byKey(const ValueKey('notif-hide-content'));
+      expect(finder, findsOneWidget);
+      final tile = tester.widget<HermesSwitchTile>(finder);
+      // Never chosen: content stays hidden (the default does not move).
+      expect(tile.value, isTrue);
+      tile.onChanged!(false);
+      await tester.pump();
+      final saved = await SharedPreferences.getInstance();
+      expect(saved.getBool('notif_hide_sensitive_content'), isFalse);
+      expect(NotificationService(saved).hideSensitiveContent, isFalse);
+      expect(tester.takeException(), isNull);
+      await closeScreen(tester, activeChats);
+    });
+
     testWidgets('offers no permanent listening and no dead switch', (
       tester,
     ) async {
@@ -230,8 +252,30 @@ void main() {
         s.notifLocalAgentResultsTitle,
         s.notifRunsTitle,
         s.pekKanbanSwitchTitle,
+        s.notifStopActionTitle,
         s.notifForegroundTitle,
+        // #233: whether notices show the message (Security › Privacy too).
+        s.secHideNotificationsTitle,
       ]);
+      final followed = tester.widget<HermesSelectField<FollowedReplyMode>>(
+        find.byKey(const ValueKey('notif-followed-replies')),
+      );
+      // «Only when I'm away» unless chosen: the reply notices of 1.4.4.
+      expect(followed.value, FollowedReplyMode.away);
+      expect(followed.options.map((option) => option.label), [
+        s.cevAlways,
+        s.followedReplyAway,
+        s.crnNever,
+      ]);
+      followed.onChanged!(FollowedReplyMode.never);
+      await tester.pump();
+      final stored = await SharedPreferences.getInstance();
+      expect(stored.getString('notif_followed_reply_mode'), 'never');
+      expect(
+        NotificationService(stored).followedReplyMode,
+        FollowedReplyMode.never,
+      );
+      expect(find.text(s.followedReplyHint), findsOneWidget);
       final cron = tester.widget<HermesSelectField<CronNoticeMode>>(
         find.byKey(const ValueKey('notif-cron-mode')),
       );
@@ -251,10 +295,7 @@ void main() {
         find.byKey(const ValueKey('notif-fixed-card-settings')),
         findsNothing,
       );
-      expect(
-        find.byKey(const ValueKey('notif-closed-app-note')),
-        findsNothing,
-      );
+      expect(find.byKey(const ValueKey('notif-closed-app-note')), findsNothing);
       // Live Updates of the open app keep their system-settings row (an
       // Android-only row: dart:io decides, not the target platform override).
       expect(
@@ -267,6 +308,33 @@ void main() {
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getBool('notif_background_listen'), isNot(isTrue));
       expect(prefs.getString('bg_watch_runs'), '[]');
+      expect(tester.takeException(), isNull);
+      await closeScreen(tester, activeChats);
+    });
+
+    testWidgets('the Stop action of running rows can be hidden', (
+      tester,
+    ) async {
+      installPlatform('en');
+      final activeChats = await openScreen(
+        tester,
+        logicalSize: const Size(900, 2400),
+      );
+      final s = Strings.of(
+        tester.element(find.byType(NotificationSettingsScreen)),
+      );
+      HermesSwitchTile tile() => tester
+          .widgetList<HermesSwitchTile>(find.byType(HermesSwitchTile))
+          .singleWhere((t) => t.title == s.notifStopActionTitle);
+      // Shown by default: today's behavior.
+      expect(tile().value, isTrue);
+      tile().onChanged!(false);
+      await tester.pump();
+      await tester.pump();
+      final saved = await SharedPreferences.getInstance();
+      expect(saved.getBool('notif_hide_stop_action'), isTrue);
+      // The tile follows the stored value.
+      expect(tile().value, isFalse);
       expect(tester.takeException(), isNull);
       await closeScreen(tester, activeChats);
     });

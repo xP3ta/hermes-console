@@ -31,8 +31,14 @@ final class GitRepoStatus {
   final int untracked;
   final int conflicted;
 
-  /// Distinct changed paths (tracked modified + conflicts + untracked).
+  /// Distinct changed paths (tracked modified + conflicts + untracked),
+  /// without those the review list never shows ([isGitReviewNoise]): the
+  /// same files «Cambios» lists, so its badge and its header agree.
   final int changed;
+
+  /// Every row of `git status`, also those [changed] leaves out: what a
+  /// branch switch carries, so what its confirmation counts.
+  final int dirty;
 
   /// +/- of tracked changes vs HEAD; untracked insertions folded into
   /// [added] (Desktop's coding row reads the same numbers).
@@ -50,9 +56,10 @@ final class GitRepoStatus {
     this.untracked = 0,
     this.conflicted = 0,
     this.changed = 0,
+    int? dirty,
     this.added = 0,
     this.removed = 0,
-  });
+  }) : dirty = dirty ?? changed;
 
   /// Parses the route's JSON. A `null` body (not a repository) arrives as
   /// `{data: null}` from the Dashboard client and yields null.
@@ -60,6 +67,24 @@ final class GitRepoStatus {
     if (!json.containsKey('changed') && !json.containsKey('branch')) {
       return null;
     }
+    // The server counts every row of `git status`; its first rows come
+    // along (`files`), and those the review list hides are taken out of
+    // the counts (the rest, past the server's cap, cannot be told).
+    var hidden = 0;
+    var hiddenUntracked = 0;
+    final rows = json['files'];
+    if (rows is List) {
+      for (final row in rows) {
+        if (row is! Map) continue;
+        final path = _text(row['path'], 4096);
+        if (path == null) continue;
+        final untracked = row['untracked'] == true;
+        if (!isGitReviewNoise(path, untracked: untracked)) continue;
+        hidden++;
+        if (untracked) hiddenUntracked++;
+      }
+    }
+    int less(int count, int by) => count > by ? count - by : 0;
     return GitRepoStatus(
       branch: _text(json['branch'], 512),
       defaultBranch: _text(json['defaultBranch'], 512),
@@ -68,9 +93,10 @@ final class GitRepoStatus {
       behind: _int(json['behind']),
       staged: _int(json['staged']),
       unstaged: _int(json['unstaged']),
-      untracked: _int(json['untracked']),
+      untracked: less(_int(json['untracked']), hiddenUntracked),
       conflicted: _int(json['conflicted']),
-      changed: _int(json['changed']),
+      changed: less(_int(json['changed']), hidden),
+      dirty: _int(json['changed']),
       added: _int(json['added']),
       removed: _int(json['removed']),
     );
@@ -83,12 +109,16 @@ final class GitRepoStatus {
 }
 
 /// The review scope sent to the server: the working tree against HEAD
-/// (`uncommitted`) or the branch against its merge base with the trunk
-/// (`branch`, Desktop's «all branch changes»). Desktop's last-turn scope
-/// has no screen here.
+/// (`uncommitted`), the branch against its merge base with the trunk
+/// (`branch`, Desktop's «all branch changes»), or everything since the
+/// HEAD captured when the last turn started (`lastTurn`, Desktop
+/// `store/review.ts`). `lastTurn` needs that base sha: without one the
+/// server answers an empty list (`hermes_cli/web_git.py::review_list`), so
+/// it is read through [HermesGitLastTurnGateway], never guessed.
 enum GitReviewScope {
   uncommitted('uncommitted'),
-  branch('branch');
+  branch('branch'),
+  lastTurn('lastTurn');
 
   const GitReviewScope(this.wire);
 
@@ -127,6 +157,9 @@ final class GitReviewFile {
       staged: value['staged'] == true,
     );
   }
+
+  /// No change to show, though `git status` lists it ([isGitReviewNoise]).
+  bool get noise => isGitReviewNoise(path, untracked: status == '?');
 
   /// The path without a trailing `/`: an untracked folder arrives as
   /// `nueva/` (`git status --porcelain=v2`, default untracked mode), and
@@ -215,6 +248,23 @@ const Set<String> kGitReviewAlwaysExcluded = {
 /// True when any segment of a repo-relative path is always excluded.
 bool isExcludedReviewPath(String path) =>
     path.split(RegExp(r'[/\\]')).any(kGitReviewAlwaysExcluded.contains);
+
+/// Folders the tools leave in a repository (Hermes's own state, the
+/// threads' copies): unfollowed, they are no change of the project.
+const Set<String> kGitReviewToolFolders = {'.hermes', '.worktrees'};
+
+/// A row of `git status` that is no change to show: a path always hidden
+/// ([isExcludedReviewPath]), or a tool's folder git does not follow
+/// ([kGitReviewToolFolders]), which `git status` collapses into one row
+/// (`?? .hermes/`, +0 −0). Any other new folder is a change (an agent's
+/// `lib/feature/`), and so is a followed file under `.hermes/`.
+bool isGitReviewNoise(String path, {required bool untracked}) {
+  if (isExcludedReviewPath(path)) return true;
+  if (!untracked || !path.endsWith('/')) return false;
+  final segments = path.split(RegExp(r'[/\\]'))
+    ..removeWhere((segment) => segment.isEmpty);
+  return segments.isNotEmpty && kGitReviewToolFolders.contains(segments.last);
+}
 
 /// What a line of a unified diff is.
 enum GitDiffLineKind { context, added, removed, hunk, note }
@@ -503,3 +553,8 @@ GitActionProblem? classifyGitFailureDetail(String body) {
   }
   return null;
 }
+
+/// A commit sha as `git rev-parse` prints it (hex, 7 to 64 characters):
+/// the only base the last-turn scope sends.
+bool isGitCommitSha(String value) =>
+    RegExp(r'^[0-9a-f]{7,64}$').hasMatch(value);

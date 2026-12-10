@@ -9,6 +9,7 @@
 //   POST   /api/cron/jobs | /pause | /resume | /trigger | /cancel
 //   PUT    /api/cron/jobs/:id
 //   DELETE /api/cron/jobs/:id
+import '../services/screen_read_timing.dart';
 import 'package:hermes_android/core/design/hicons.dart';
 import 'dart:async';
 
@@ -30,12 +31,14 @@ import '../services/notifications/notification_mute_store.dart';
 import '../services/notifications/notification_service.dart';
 import '../services/tui_gateway_client.dart';
 import '../theme/app_theme.dart';
+import '../services/screen_snapshots.dart';
 import '../utils/api_error.dart';
 import '../widgets/feature_dependency_notice.dart';
 import '../widgets/form_page.dart';
 import '../widgets/general_dock_shell.dart';
 import '../widgets/hermes_app_bar.dart';
 import '../widgets/hermes_pill.dart' show TuiLoader;
+import '../home/home_feed_cache.dart';
 import '../widgets/hermes_premium_ui.dart'
     show HermesSegment, HermesSegmentedControl;
 import '../widgets/hermes_ui.dart' show HermesField;
@@ -136,6 +139,15 @@ class _CronScreenState extends State<CronScreen> with WidgetsBindingObserver {
   bool _initialJobOpened = false;
   bool _legacyAllProfilesFallback = false;
 
+  /// [_jobs] came from [HomeFeedCache] and no read of this screen has
+  /// confirmed them yet.
+  bool _jobsFromCache = false;
+
+  /// ...and from the phone's copy ([HomeFeedCache.keptCron]): only what a
+  /// row paints, so nothing opens, edits or acts on them until the read
+  /// lands.
+  bool _jobsFromKept = false;
+
   /// Pending Stops by job id: the attempt each one targets, '' until the
   /// cancel route names it.
   final Map<String, String> _stops = {};
@@ -152,6 +164,9 @@ class _CronScreenState extends State<CronScreen> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    // `[lecturas]`: every way in (menu, Home cards, dock, notifications,
+    // a restored tab) starts this screen's load; the menu's mark is reused.
+    ScreenReadTiming.opened('cron', owner: this);
     WidgetsBinding.instance.addObserver(this);
     _client = widget.clientOverride ?? DashboardClient.lazy(widget.connection);
     _repository = CronRepository(_client);
@@ -299,8 +314,60 @@ class _CronScreenState extends State<CronScreen> with WidgetsBindingObserver {
         profile: profile,
         botRoutines: widget.botRoutines,
       );
-      unawaited(_loadJobs(showLoader: true));
+      // What Home (or this screen) read last of this profile paints at
+      // once and the read refreshes it behind, as Desktop paints its shared
+      // `$cronJobs` and shows its loader only while empty
+      // (apps/desktop/src/app/cron/index.tsx:319-320, :717).
+      final active = _profileScope == CronProfileScope.active;
+      final cached = active ? HomeFeedCache.shared.cron(_feedScope) : null;
+      // Else the list kept on the phone, after a relaunch too (the owner, 8 dic:
+      // «abrir todo al toque»).
+      final kept = active && cached == null
+          ? ScreenSnapshots.peek(
+              HomeFeedCache.keptCron,
+              widget.connection,
+              _profileOrDefault,
+            )
+          : null;
+      _jobsFromKept = false;
+      if (cached != null || kept != null) {
+        _jobs = (cached ?? kept)!;
+        _jobsFromCache = true;
+        _jobsFromKept = kept != null;
+        _loading = false;
+      } else if (active) {
+        _loadKeptJobs(profile);
+      }
+      unawaited(_loadJobs(showLoader: cached == null && kept == null));
     }
+  }
+
+  /// The phone's copy of [profile]'s list when this process does not hold
+  /// it yet: painted only while this opening still shows its loader.
+  void _loadKeptJobs(String profile) {
+    unawaited(
+      ScreenSnapshots.load(
+        HomeFeedCache.keptCron,
+        widget.connection,
+        profile.isEmpty ? 'default' : profile,
+      ).then((kept) {
+        if (kept == null ||
+            !mounted ||
+            profile != _profile ||
+            _profileScope != CronProfileScope.active ||
+            !_loading ||
+            _jobs.isNotEmpty ||
+            _error != null) {
+          return;
+        }
+        setState(() {
+          _jobs = kept;
+          _jobsFromCache = true;
+          _jobsFromKept = true;
+          _loading = false;
+        });
+      }),
+    );
   }
 
   @override
@@ -353,9 +420,27 @@ class _CronScreenState extends State<CronScreen> with WidgetsBindingObserver {
         _dependencyFailure = DashboardDependencyFailure.other;
       });
     }
+    final scope = _profileScope;
+    final feedScope = scope == CronProfileScope.active ? _feedScope : null;
+    final profile = _profileOrDefault;
+    // The scope or the profile changed while this read was on its way: its
+    // listing belongs to the old one, and the queued read asks for the new.
+    bool stale() => scope != _profileScope || profile != _profileOrDefault;
     try {
-      final listing = await _repository.listJobsForScope(_profileScope);
+      final listing = await _repository.listJobsForScope(scope);
       final jobs = listing.jobs;
+      // The next opening (and Home) paint this listing at once.
+      if (feedScope != null) {
+        HomeFeedCache.shared.putCron(feedScope, jobs);
+        // ...after a relaunch too.
+        ScreenSnapshots.save(
+          HomeFeedCache.keptCron,
+          widget.connection,
+          profile,
+          jobs,
+        );
+      }
+      if (stale()) return;
       // The Cron launcher widget shows this same listing (no request of
       // its own): every profile's jobs, or only this profile's.
       unawaited(
@@ -363,15 +448,16 @@ class _CronScreenState extends State<CronScreen> with WidgetsBindingObserver {
           connectionId: widget.connection.id,
           jobs: jobs,
           profile:
-              _profileScope == CronProfileScope.all &&
-                  !listing.usedLegacyActiveFallback
+              scope == CronProfileScope.all && !listing.usedLegacyActiveFallback
               ? null
-              : _profileOrDefault,
+              : profile,
         ),
       );
       if (!mounted) return;
       setState(() {
         _jobs = jobs;
+        _jobsFromCache = false;
+        _jobsFromKept = false;
         _loading = false;
         _error = null;
         _legacyAllProfilesFallback = listing.usedLegacyActiveFallback;
@@ -379,9 +465,16 @@ class _CronScreenState extends State<CronScreen> with WidgetsBindingObserver {
       _settleRuns(jobs);
       _openInitialJobIfAvailable(jobs);
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || stale()) return;
       final message = localizedApiError(Strings.of(context), error);
       setState(() {
+        // A list painted from the cache is not proof the server answers:
+        // a failed first read shows its notice (and retry), as before.
+        if (_jobsFromCache) {
+          _jobs = const [];
+          _jobsFromCache = false;
+          _jobsFromKept = false;
+        }
         _loading = false;
         _error = message;
         _dependencyFailure = classifyDashboardDependencyFailure(error);
@@ -478,6 +571,12 @@ class _CronScreenState extends State<CronScreen> with WidgetsBindingObserver {
   }
 
   String get _profileOrDefault => _profile.isEmpty ? 'default' : _profile;
+
+  /// This profile's key in [HomeFeedCache], the one Home reads it under.
+  String get _feedScope => HomeFeedCache.scopeOf(
+    widget.connection.id,
+    Session.profileOwner(_profile),
+  );
 
   bool get _mutationsDisabled =>
       widget.connection.readOnly || _profileScope == CronProfileScope.all;
@@ -1076,6 +1175,12 @@ class _CronScreenState extends State<CronScreen> with WidgetsBindingObserver {
         ),
         children: [
           _scopeHeader(),
+          // A refresh that failed after a read keeps the list and says so.
+          if (_error != null && _jobs.isNotEmpty)
+            HermesInlineNotice(
+              key: const ValueKey('cron-stale'),
+              message: s.projectsCenterStaleView(_error!),
+            ),
           if (_jobs.isEmpty)
             HermesEmptyStateView(
               icon: HIcons.schedule_outlined,
@@ -1139,8 +1244,14 @@ class _CronScreenState extends State<CronScreen> with WidgetsBindingObserver {
                       showProfile: _profileScope == CronProfileScope.all,
                       profileInfo: _profileInfo,
                       avatarCache: _avatarCache,
-                      onTap: () => _showJobDetail(job),
-                      onMenu: (anchor) => _showJobMenu(job, anchor),
+                      // A kept row carries only what it paints: it opens
+                      // once the read confirms it.
+                      onTap: () {
+                        if (!_jobsFromKept) _showJobDetail(job);
+                      },
+                      onMenu: (anchor) {
+                        if (!_jobsFromKept) _showJobMenu(job, anchor);
+                      },
                     ),
                 ],
               ),

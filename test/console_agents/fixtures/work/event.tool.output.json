@@ -1,0 +1,17 @@
+{
+  "event": "tool.output",
+  "frame": {
+    "jsonrpc": "2.0",
+    "method": "event",
+    "params": {
+      "type": "tool.output",
+      "session_id": "cas_C0deAAAAAAAAAAAAAAAAAA",
+      "seq": 56,
+      "payload": {
+        "tool_id": "toolu_01",
+        "text": "PASS test/sesion.test.js\nPASS test/ajustes.test.js\n"
+      }
+    }
+  },
+  "notes": "Not stored (like delta). Codex only."
+}

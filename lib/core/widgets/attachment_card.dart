@@ -25,9 +25,11 @@ import '../theme/theme_contrast.dart';
 import '../design/tokens.dart' show HermesRadius;
 import '../theme/motion.dart' show HermesMotion;
 import 'artifact_viewer/pdf_document_view.dart' show kPdfRenderDeadline;
-import 'artifact_viewer/web_preview.dart'
-    show InlineWebPreviewPlaceholder, kModelMaxBytes;
+import 'artifact_viewer/web_preview.dart' show kModelMaxBytes;
 import 'chat/embeds/document_previews.dart';
+import 'chat/embeds/embed_consent_store.dart';
+import 'chat/embeds/html_preview_frame.dart';
+import 'chat/embeds/html_preview_intent.dart';
 import 'generated_image_card.dart';
 import 'hermes_app_bar.dart';
 import 'hermes_notice.dart';
@@ -701,8 +703,9 @@ class GeneratedFileCard extends StatelessWidget {
   final VoidCallback? onShare;
   final VoidCallback? onSave;
 
-  /// `::preview{file="….html"}`: labelled as an HTML preview. Console has no
-  /// live sandboxed frame yet, so the card stays a downloadable file.
+  /// `::preview{file="….html"}`: labelled as an HTML preview. The live
+  /// preview replaces this card once the file is here; the card stays for a
+  /// page too large to draw inline, or one stopped or failed.
   final bool htmlPreview;
 
   const GeneratedFileCard({
@@ -918,7 +921,16 @@ class GeneratedMediaAttachmentCard extends StatefulWidget {
   /// every time it re-enters the viewport). Null disables the memo.
   final String? readyMemoKey;
 
+  /// The reply citing this file is still being written. A
+  /// `::preview{file="….html"}` page waits for it to end, as on Desktop: the
+  /// agent may still be writing the file, and a half-written page would be
+  /// drawn (and remembered) broken. Other files are not held back.
+  final bool settling;
+
+  final CapturePreviewSubmit? capturePreviewSubmit;
+
   const GeneratedMediaAttachmentCard({
+    this.capturePreviewSubmit,
     super.key,
     required this.reference,
     required this.autoLoad,
@@ -928,6 +940,7 @@ class GeneratedMediaAttachmentCard extends StatefulWidget {
     this.audioPlayback,
     this.errorLabelBuilder,
     this.readyMemoKey,
+    this.settling = false,
   });
 
   static const int _readyMemoCapacity = 128;
@@ -1028,7 +1041,15 @@ class _GeneratedMediaAttachmentCardState
     return state == null || state == AppLifecycleState.resumed;
   }
 
+  /// An HTML preview whose reply is still being written: nothing is loaded
+  /// yet ([GeneratedMediaAttachmentCard.settling]). Only for a file that
+  /// would load by itself: one asked for by hand keeps its compact card, so
+  /// it does not change shape when the reply ends.
+  bool get _waitsForReplyEnd =>
+      widget.settling && widget.autoLoad && widget.reference.htmlPreview;
+
   bool get _mayAutoLoad =>
+      !_waitsForReplyEnd &&
       widget.autoLoad &&
       widget.reference.sourceKind == GeneratedMediaSourceKind.serverPath &&
       GeneratedMediaService.allowsAutoLoad(widget.reference);
@@ -1171,6 +1192,10 @@ class _GeneratedMediaAttachmentCardState
       _errorLabel = null;
       _status = GeneratedFileStatus.consent;
       _restoreRemembered();
+      _scheduleVisibilityCheck();
+    } else if (oldWidget.settling != widget.settling) {
+      // The reply ended: the page waiting for it loads now.
+      setState(() {});
       _scheduleVisibilityCheck();
     }
   }
@@ -1659,8 +1684,10 @@ class _GeneratedMediaAttachmentCardState
   /// preview when the file arrived and pushed the reply down. Null when
   /// the page will not be previewed (too big, asked for by hand, failed).
   Widget? _buildPendingHtmlPreview(BuildContext context) {
+    if (widget.reference.htmlPreview) {
+      return _buildPendingLivePreview(context);
+    }
     if (widget.reference.kind != GeneratedMediaKind.file ||
-        widget.reference.htmlPreview ||
         _stoppedByUser ||
         !_mayAutoLoad ||
         _autoLimitExceeded ||
@@ -1684,14 +1711,58 @@ class _GeneratedMediaAttachmentCardState
         _receivedBytes > limit) {
       return null;
     }
+    // The same box as a `::preview` page: small HTML attachments use the
+    // live preview frame (auto-shown when autoShowCards is on, otherwise
+    // behind «Run preview»), so reserve its height while downloading.
+    return _pendingLivePreviewCard(context, waiting: false);
+  }
+
+  /// The place of a `::preview{file="….html"}` page that is on its way, or
+  /// waits for its reply to end: the live preview's own box at the height it
+  /// will start at, with the progress (and Cancel) or why it waits, and the
+  /// actions not yet active. Null when it will not be previewed (too big,
+  /// stopped by hand, failed): the compact card says so.
+  Widget? _buildPendingLivePreview(BuildContext context) {
+    final waiting = _waitsForReplyEnd;
+    if (!waiting &&
+        (_stoppedByUser ||
+            !_mayAutoLoad ||
+            _autoLimitExceeded ||
+            (_status != GeneratedFileStatus.consent &&
+                _status != GeneratedFileStatus.downloading))) {
+      return null;
+    }
+    if (waiting && _status != GeneratedFileStatus.consent) return null;
+    final limit = math.min(_autoLimit, kInlineDocumentMaxBytes);
+    final knownSize = widget.reference.sizeBytes;
+    final total = _totalBytes;
+    if ((knownSize != null && knownSize > limit) ||
+        (total != null && total > limit) ||
+        _receivedBytes > limit) {
+      return null;
+    }
+    return _pendingLivePreviewCard(context, waiting: waiting);
+  }
+
+  /// The live preview's box at the height it will start at, with the
+  /// progress (and Cancel) or why it waits, and the actions not yet active.
+  Widget _pendingLivePreviewCard(
+    BuildContext context, {
+    required bool waiting,
+  }) {
+    final knownSize = widget.reference.sizeBytes;
+    final total = _totalBytes;
     final strings = Strings.of(context);
     final downloading = _status == GeneratedFileStatus.downloading;
     return GeneratedDocumentPreviewCard(
-      name: name,
+      name: widget.reference.displayName,
       sizeBytes: total ?? knownSize,
-      preview: InlineWebPreviewPlaceholder(
-        label: 'HTML',
-        icon: HIcons.language_rounded,
+      preview: HtmlPreviewPlaceholder(
+        height: HtmlPreviewFrame.startHeight(
+          _htmlPreviewHeightKey,
+          htmlPreviewDirectiveHeight(widget.reference.previewHeight),
+        ),
+        message: waiting ? strings.htmlPreviewWaitingForReply : null,
         footer: !downloading
             ? null
             : Column(
@@ -1725,12 +1796,41 @@ class _GeneratedMediaAttachmentCardState
     );
   }
 
+  /// Names the page for its remembered height: the same file at the same
+  /// place keeps the height it was last measured at.
+  String get _htmlPreviewHeightKey =>
+      '${widget.readyMemoKey ?? ''}\u0000${widget.reference.htmlPreview}\u0000${widget.reference.source}';
+
   /// A document shown as it looks, not as its source: a page, an SVG, a
   /// diagram, a 3D model, a note. Null for everything else (code, data,
   /// plain text keep the text preview; media has its own cards).
   Widget? _inlineDocument(File file) {
-    if (widget.reference.kind != GeneratedMediaKind.file ||
-        widget.reference.htmlPreview) {
+    if (widget.reference.htmlPreview) {
+      // Larger pages keep the compact card; they open full screen.
+      if (_receivedBytes > kInlineDocumentMaxBytes) return null;
+      return GeneratedDocumentPreviewCard(
+        name: widget.reference.displayName,
+        sizeBytes: _receivedBytes,
+        preview: ListenableBuilder(
+          listenable: EmbedConsentStore.shared,
+          builder: (context, _) => HtmlPreviewFrame(
+            autoShow: EmbedConsentStore.shared.autoShowCards,
+            inline: true,
+            captureSubmit: widget.capturePreviewSubmit,
+            key: ValueKey<String>('html-preview-${file.path}'),
+            file: file,
+            heightKey: _htmlPreviewHeightKey,
+            initialHeight: htmlPreviewDirectiveHeight(
+              widget.reference.previewHeight,
+            ),
+          ),
+        ),
+        onOpen: _open,
+        onShare: _share,
+        onSave: _save,
+      );
+    }
+    if (widget.reference.kind != GeneratedMediaKind.file) {
       return null;
     }
     final name = widget.reference.displayName;
@@ -1742,7 +1842,19 @@ class _GeneratedMediaAttachmentCardState
     final Widget preview;
     switch (kind) {
       case ArtifactViewerKind.html when small:
-        preview = DocumentFilePreview.html(file: file, onOpen: _open);
+        // Small HTML attachments follow the same auto-show setting and live
+        // hardening as `::preview` cards (CSP, kHtmlPreviewHardeningScript,
+        // neutralizeHtmlPreviewMarkup, blocked navigation, max 2 live WebViews).
+        preview = ListenableBuilder(
+          listenable: EmbedConsentStore.shared,
+          builder: (context, _) => HtmlPreviewFrame(
+            autoShow: EmbedConsentStore.shared.autoShowCards,
+            inline: true,
+            key: ValueKey<String>('html-preview-${file.path}'),
+            file: file,
+            heightKey: _htmlPreviewHeightKey,
+          ),
+        );
       case ArtifactViewerKind.svg when small:
         preview = DocumentFilePreview.svg(file: file, onOpen: _open);
       case ArtifactViewerKind.mermaid when small:

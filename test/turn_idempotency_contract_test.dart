@@ -2648,12 +2648,15 @@ void main() {
           code: 4001,
         ),
       ),
+      // M3: 4007 «session no longer live; retry resume» is refused before
+      // admission and recovers like 4001 (session_lifecycle.py:950-955);
+      // 4009 (busy) is another code that must not.
       (
         label: 'otro código',
         error: TuiGatewayRpcError(
           'prompt.submit',
-          'session not found',
-          code: 4007,
+          'session disconnect interrupt settling',
+          code: 4009,
         ),
       ),
     ];

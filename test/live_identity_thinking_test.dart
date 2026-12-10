@@ -159,8 +159,10 @@ void main() {
   group('the face rests on the pill', () {
     for (final textScale in const [1.0, 1.34, 2.0]) {
       for (final glass in const [false, true]) {
-        testWidgets('texto ×$textScale${glass ? ', cristal' : ''}: su base '
-            'solapa el borde de la píldora 6 a 8 dp, centrada, sin hueco', (
+        // barra-1463 (the owner, v46 A): la cara va en la fila, a la izquierda
+        // de la píldora y en su línea; ya no se posa sobre su borde.
+        testWidgets('texto ×$textScale${glass ? ', cristal' : ''}: la cara '
+            'junto a la píldora, en su línea, sin tapar el nombre', (
           tester,
         ) async {
           _view(tester, 360);
@@ -168,21 +170,23 @@ void main() {
           await tester.pump();
           final face = tester.getRect(_key('face'));
           final pill = tester.getRect(_key('island'));
-          // The base is BELOW the pill's top edge: no air under the face.
-          expect(face.bottom, greaterThan(pill.top));
-          expect(face.bottom - pill.top, FloatingChatHeader.faceOverlap);
-          expect(FloatingChatHeader.faceOverlap, inInclusiveRange(6, 8));
-          expect(face.center.dx, closeTo(pill.center.dx, 0.5));
-          expect(face.height, 48);
+          // Beside the pill, at the row's face size, on its line.
+          expect(face.height, FloatingChatHeader.rowFaceSize);
+          expect(
+            pill.left - face.right,
+            closeTo(FloatingChatHeader.rowFaceGap, 0.5),
+          );
+          expect(face.center.dy, closeTo(pill.center.dy, 0.5));
           // The face never covers the pill's line, at any text size.
           final line = tester.getRect(_key('island-name'));
-          expect(face.bottom, lessThanOrEqualTo(line.top + 0.01));
-          // The pill's top edge is where it always was: below the face's
-          // whole body and the status bar.
+          expect(face.right, lessThanOrEqualTo(line.left + 0.01));
+          // Negative: no longer perched on the pill's edge.
+          expect(face.overlaps(pill), isFalse);
+          // The pill is centred on the row, whatever the text size: the
+          // face never moves it.
           expect(
-            pill.top,
-            _statusBar + 1 + FloatingChatHeader.faceSize,
-            reason: 'the overlap never moves the island',
+            pill.center.dy,
+            closeTo(_statusBar + FloatingChatHeader.rowHeight / 2, 0.5),
           );
           expect(face.top, greaterThanOrEqualTo(_statusBar));
           expect(tester.takeException(), isNull);

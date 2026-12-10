@@ -120,4 +120,51 @@ void main() {
     expect(formatChatMessageTime('x'), isNull);
     expect(formatChatMessageTime(null), isNull);
   });
+
+  testWidgets(
+    'reserveTime ocupa la altura de la hora sin pintarla ni anunciarla',
+    (tester) async {
+      Future<Size> frameSize({
+        String? time,
+        bool reserve = false,
+        double scale = 1,
+      }) async {
+        await tester.pumpWidget(
+          MediaQuery(
+            data: MediaQueryData(textScaler: TextScaler.linear(scale)),
+            child: _host(
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  ChatMessageFrame(
+                    key: const ValueKey('frame'),
+                    time: time,
+                    reserveTime: reserve,
+                    children: const [Text('cuerpo')],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        return tester.getSize(find.byKey(const ValueKey('frame')));
+      }
+
+      final handle = tester.ensureSemantics();
+      for (final scale in const [1.0, 1.6]) {
+        final none = await frameSize(scale: scale);
+        final stored = await frameSize(time: '12:34', scale: scale);
+        final reserved = await frameSize(reserve: true, scale: scale);
+        expect(stored.height, greaterThan(none.height));
+        expect(reserved.height, stored.height, reason: 'scale $scale');
+        expect(find.byType(ChatMessageTimestampReserve), findsOneWidget);
+        expect(find.bySemanticsLabel('00:00'), findsNothing);
+        // Una hora real gana al hueco: nunca se apilan.
+        await frameSize(time: '12:34', reserve: true, scale: scale);
+        expect(find.byType(ChatMessageTimestampReserve), findsNothing);
+        expect(find.text('12:34'), findsOneWidget);
+      }
+      handle.dispose();
+    },
+  );
 }

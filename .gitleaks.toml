@@ -146,6 +146,70 @@ regexes = [
   '''^-{5}BEGIN OPENSSH PRIVATE KEY-{5}\nb3BlbnNzaC1rZXktdjEAAAAACmFlczI1Ni1jdHIAAAAGYmNyeXB0AAAAGAAAABCAQ4/lel\nSBtqdfJMhQnslaAAAABAAAAAEAAAAzAAAAC3NzaC1lZDI1NTE5AAAAIAcMJ65mib0cYrg3\nwvznIkRJRzDi8\+gZixMatGScEqml[A-Za-z0-9+/=\n]+-{5}END OPENSSH PRIVATE KEY-{5}$''',
 ]
 
+# Inputs of the 1.5.0 notification privacy test: a sample hex private key, a
+# Telegram-shaped bot token and a truncated PEM block, with the fragments the
+# test asserts never reach a notification. The "[...]" classes and "-{5}" keep
+# this config from matching the rules itself. Exact values only.
+[[allowlists]]
+description = "Synthetic secrets in the notification privacy review test (exact values)"
+targetRules = ["generic-api-key", "private-key"]
+condition = "AND"
+paths = [
+  '''^test/notifications/notification_privacy_review4_test\.dart$''',
+]
+regexes = [
+  '''^0x4c0883a6910293[7]d6231471b5dbb6204fe5129617082792ae468d01a3f362318$''',
+  '''^AAHdqTcvCH1[v]GWJxfSeofSAs0K5PALDsaw\.$''',
+  '''^b3BlbnNzaC1[r]ZXkt$''',
+  '''^-{5}BEGIN OPENSSH PRIVATE KEY-{5}\\n'\n {12}'b3BlbnNzaC1rZXktdjE[A]AAAABG5vbmU\\n'\n {12}'-{5}END OPENSSH PRIVATE KEY-{5}$''',
+]
+
+# Sentinel and sample tokens of tests that assert a token is not forwarded on a
+# redirect, not logged and not counted. One block per file, exact value only.
+[[allowlists]]
+description = "Sentinel token in the speech server redirect test (exact value)"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = [
+  '''^test/stt_remote_redirect_test\.dart$''',
+]
+regexes = [
+  '''^stt_SENTINE[L]_4b1d9e7a2c$''',
+]
+
+[[allowlists]]
+description = "Sentinel token in the Console Agents client test (exact value)"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = [
+  '''^test/console_agents/console_agents_client_test\.dart$''',
+]
+regexes = [
+  '''^tok_SENTINE[L]_9f3c2a7b1e5d4c6a8b0f$''',
+]
+
+[[allowlists]]
+description = "Sample query token in the release-log redaction test (exact value)"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = [
+  '''^test/release_log_redaction_test\.dart$''',
+]
+regexes = [
+  '''^abcDEF12345[6]ghiJKL789012mno$''',
+]
+
+[[allowlists]]
+description = "Sample query token in the traffic counter test (exact value)"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = [
+  '''^test/traffic_counter_test\.dart$''',
+]
+regexes = [
+  '''^abc123def45[6]$''',
+]
+
 # History only (the script was deleted in 1.3.x): the QA smoke test wrote the
 # placeholder 0123456789abcdef x2 as API_SERVER_KEY into a temporary .env.
 [[allowlists]]

@@ -10,7 +10,8 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:hermes_android/core/widgets/chat/turn_activity_pill.dart' show debugInlineClockWhenFolded;
+import 'package:hermes_android/core/widgets/chat/turn_activity_pill.dart'
+    show debugInlineClockWhenFolded;
 import 'package:hermes_android/core/models/desktop_session_snapshot.dart';
 import 'package:hermes_android/core/models/interactive_prompt.dart';
 import 'package:hermes_android/core/screens/chat_screen.dart';
@@ -20,8 +21,6 @@ import 'package:hermes_android/core/services/approval_policy.dart';
 import 'package:hermes_android/core/services/connection_manager.dart';
 import 'package:hermes_android/core/services/font_size_service.dart';
 import 'package:hermes_android/core/services/notifications/notification_service.dart';
-import 'package:hermes_android/core/services/pinned_prompt_prefs.dart';
-import 'package:hermes_android/core/services/reasoning_disclosure_prefs.dart';
 import 'package:hermes_android/core/services/secure_storage.dart';
 import 'package:hermes_android/core/services/session_reconciler.dart';
 import 'package:hermes_android/core/services/sftp_transfer_service.dart';
@@ -276,8 +275,6 @@ void main() {
       'onboarding_done': true,
     });
     final prefs = await SharedPreferences.getInstance();
-    await PinnedPromptPrefs.load(prefs);
-    addTearDown(() => PinnedPromptPrefs.debugUse(null));
     final connectionManager = await ConnectionManager.create(prefs);
     final secureStorage = SecureStorage();
     final activeChats = ActiveChatService();
@@ -599,44 +596,10 @@ void main() {
       await tearDownChat(tester, gateway);
     });
 
-    testWidgets('the thought being written stays folded, even with the open '
-        'setting: one row, no fragment of its words', (tester) async {
-      // Mock 137 A's setting off: the owner still sees it folded while it thinks.
-      await ReasoningDisclosurePrefs.shared.setCollapsedByDefault(false);
-      addTearDown(() => ReasoningDisclosurePrefs.debugUse(null));
-      final gateway = _StreamingGateway();
-      await startTurn(tester, gateway);
-      gateway.emit('message.start');
-      gateway.emit('reasoning.delta', {'text': 'Primero miro las fotos'});
-      await settle(tester);
-      final thought = find.byKey(const ValueKey('live-turn-thought'));
-      expect(thought, findsNothing, reason: 'no lower thought capsule');
-      expectWorkStatus(tester);
-      expect(find.byKey(const ValueKey('turn-reasoning')), findsNothing);
-      expect(find.byKey(const ValueKey('turn-thought-tail')), findsNothing);
-      // The live look (9 nov 2026): a short fragment of the last line, in
-      // quiet italic with a cursor, replaces «no fragment of its words».
-      expect(
-        paintedTextsContaining(tester, 'Primero miro las fotos'),
-        isNotEmpty,
-      );
-      // The next delta only grows that fragment; no block opens.
-      gateway.emit('reasoning.delta', {'text': ' y luego las comparo.'});
-      await settle(tester);
-      expect(find.byKey(const ValueKey('turn-reasoning')), findsNothing);
-      expect(find.byKey(const ValueKey('turn-thought-tail')), findsNothing);
-      expect(thoughtLine(), findsOneWidget);
-      expect(paintedTextsContaining(tester, 'luego las comparo'), isNotEmpty);
-      expect(tester.takeException(), isNull);
-      await tearDownChat(tester, gateway);
-    });
-
     testWidgets('QA9715 thought 137 A: one folded «Pensamiento» row, never a '
         'fragment of the text; opened, the thought grows in ONE block', (
       tester,
     ) async {
-      await ReasoningDisclosurePrefs.shared.setCollapsedByDefault(true);
-      addTearDown(() => ReasoningDisclosurePrefs.debugUse(null));
       final semantics = tester.ensureSemantics();
       try {
         final gateway = _StreamingGateway();
@@ -646,10 +609,25 @@ void main() {
         await settle(tester);
         final thought = find.byKey(const ValueKey('turn-reasoning'));
         expect(thoughtLine(), findsOneWidget);
-        expect(tester.widget<Text>(thoughtLine()).data, startsWith('Trabajando'));
+        expect(
+          tester.widget<Text>(thoughtLine()).data,
+          startsWith('Trabajando'),
+        );
         expect(find.byKey(const ValueKey('turn-thought-tail')), findsNothing);
-        // The fragment (9 nov live look) is there; the block is still folded.
-        expect(paintedTextsContaining(tester, 'Primero miro'), isNotEmpty);
+        // Ronda 1 (the owner): with the setting folded no fragment of the
+        // thought shows (the 9 nov fragment is gone); the block is folded.
+        // Reescrito en L9 (el propietario 04-dic + coordinador: razonamiento plegado
+        // como T3): solo asoma su primera línea, una vez, en la fila T3.
+        expect(paintedTextsContaining(tester, 'Primero miro'), [
+          'Primero miro las fotos',
+        ]);
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('turn-thought-t3')),
+            matching: find.text('Primero miro las fotos'),
+          ),
+          findsOneWidget,
+        );
         expect(thought, findsNothing, reason: 'folded');
         expectWorkStatus(tester);
         await pressThought(tester);
@@ -1010,14 +988,22 @@ void main() {
         'goal': 'Revisar el disco',
       });
       await settle(tester);
-      final delegates = find.byKey(const ValueKey('delegates-capsule'));
+      // The one work pill over the box counts the turn's one live agent.
+      final delegates = find.byKey(const ValueKey('work-pill'));
       expect(delegates, findsOneWidget);
-      expect(tester.getSemantics(delegates).label, contains('1 subagente'));
-      // The delegated child lives in the capsule, not as a card of the turn.
       expect(
-        find.byKey(const ValueKey('delegated-child-cards')),
-        findsNothing,
+        tester.getSemantics(delegates).label,
+        contains('1 de 1 agentes activos'),
       );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('work-pill-agents')),
+          matching: find.text('1/1'),
+        ),
+        findsOneWidget,
+      );
+      // The delegated child lives in the pill, not as a card of the turn.
+      expect(find.byKey(const ValueKey('delegated-child-cards')), findsNothing);
       await openInlineDetails(tester);
       expect(stepCard('call-delegate'), findsOneWidget);
       await tester.tap(delegates);
@@ -1128,23 +1114,16 @@ void main() {
       await tester.tap(lineLabel());
       await settle(tester, 12);
       expect(stepCards(), findsNWidgets(1), reason: 'the command');
-      // An unfinished plan rides the capsule above the composer, so the turn
-      // keeps no task line of its own while it is open.
+      // An unfinished plan rides the one work pill above the composer, so
+      // the turn keeps no task line of its own while it is open.
+      expect(find.byKey(const ValueKey('thinking-trace-tasks')), findsNothing);
+      final pill = find.byKey(const ValueKey('work-pill'));
+      expect(pill, findsOneWidget, reason: 'the open plan shows somewhere');
       expect(
-        find.byKey(const ValueKey('thinking-trace-tasks')),
-        findsNothing,
+        find.descendant(of: pill, matching: find.text('3 de 5 tareas')),
+        findsOneWidget,
       );
-      final capsuleTasks = find.byKey(
-        const ValueKey('delegates-capsule-tasks'),
-      );
-      expect(capsuleTasks, findsOneWidget);
-      expect(tester.widget<Text>(capsuleTasks).data, '3/5');
-      expect(
-        tester
-            .getSemantics(find.byKey(const ValueKey('delegates-capsule')))
-            .label,
-        contains('3 de 5'),
-      );
+      expect(tester.getSemantics(pill).label, contains('3 de 5'));
       // The thought's card opens the thought.
       final card = thoughtCard();
       expect(
@@ -1537,7 +1516,10 @@ void main() {
       expect(after, lessThan(before), reason: 'the bars grew upwards');
       expect(midway, after, reason: 'the dock has no moving decision targets');
       expect(tester.getRect(composer), composerBefore);
-      expect(tester.getRect(find.byType(ChatApprovalDock)).bottom, lessThanOrEqualTo(composerBefore.top));
+      expect(
+        tester.getRect(find.byType(ChatApprovalDock)).bottom,
+        lessThanOrEqualTo(composerBefore.top),
+      );
       expect(tester.takeException(), isNull);
       await tearDownChat(tester, gateway);
     });
@@ -1691,6 +1673,79 @@ void main() {
       },
     );
 
+    testWidgets('PERF-01: an approval settled elsewhere mid-turn leaves no '
+        'dead button and shows the next one', (tester) async {
+      final gateway = _PromptGateway();
+      final chat = await startTurn(tester, gateway);
+      await askApproval(gateway);
+      await settle(tester);
+      gateway.emit('approval.request', const {
+        'request_id': 'approval-perf01-a',
+        'tool': 'terminal',
+        'choices': ['once', 'deny'],
+        'command': 'rm -rf perf01a',
+      });
+      await untilFound(tester, find.byType(ChatApprovalDock));
+      await settle(tester);
+      gateway.emit('approval.request', const {
+        'request_id': 'approval-perf01-b',
+        'tool': 'terminal',
+        'choices': ['once', 'deny'],
+        'command': 'rm -rf perf01b',
+      });
+      await settle(tester);
+      // Answered on Desktop while the turn is still streaming tool steps.
+      gateway.emit('approval.responded', const {
+        'request_id': 'approval-perf01-a',
+      });
+      for (var i = 0; i < 10; i++) {
+        await tester.pump();
+      }
+      expect(
+        chat.pendingApproval.toString(),
+        allOf(contains('perf01b'), isNot(contains('perf01a'))),
+        reason: 'precondition: the service moved on',
+      );
+      await settle(tester);
+      // The dock shows the queued request, not the settled one.
+      expect(find.textContaining('rm -rf perf01b'), findsWidgets);
+      expect(find.textContaining('rm -rf perf01a'), findsNothing);
+      // Tapping now answers the live request, once.
+      final deny = find.byKey(const ValueKey('approval-deny'));
+      if (deny.evaluate().isNotEmpty) {
+        await tester.tap(deny.first, warnIfMissed: false);
+        await settle(tester);
+      }
+      expect(gateway.approvalAnswers, lessThanOrEqualTo(1));
+      expect(tester.takeException(), isNull);
+      await tearDownChat(tester, gateway);
+    });
+
+    testWidgets('PERF-01: a Desktop request that expires mid-turn takes its '
+        'notice and dead dismiss button away', (tester) async {
+      final gateway = _PromptGateway();
+      final chat = await startTurn(tester, gateway);
+      await askApproval(gateway);
+      await settle(tester);
+      final card = find.byKey(const ValueKey('desktop-continuation-required'));
+      gateway.emit('vault.code.request', const {
+        'origin': 'https://x.example',
+      });
+      await settle(tester);
+      expect(card, findsOneWidget, reason: 'precondition');
+      // Expired on Desktop while the turn keeps streaming its tool steps.
+      gateway.emit('vault.code.expire');
+      await settle(tester);
+      expect(chat.desktopContinuationRequired, isFalse);
+      expect(card, findsNothing);
+      expect(
+        find.byKey(const ValueKey('desktop-continuation-dismiss')),
+        findsNothing,
+      );
+      expect(tester.takeException(), isNull);
+      await tearDownChat(tester, gateway);
+    });
+
     testWidgets('C1: an approval on its way out takes no tap and is not read '
         '(REVIEW-T3-B C3)', (tester) async {
       final gateway = _PromptGateway();
@@ -1714,9 +1769,17 @@ void main() {
       }
       expect(chat.pendingApproval, isNull, reason: 'precondition');
       await tester.pump(const Duration(milliseconds: 30));
-      expect(find.byKey(const ValueKey('approval-once')), findsNothing,
-        reason: 'a remotely settled request is immediately removed from touch and semantics');
-      expect(find.bySemanticsLabel(RegExp('Permiso para ejecutar')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('approval-once')),
+        findsNothing,
+        reason:
+            'a remotely settled request is immediately removed from touch '
+            'and semantics',
+      );
+      expect(
+        find.bySemanticsLabel(RegExp('Permiso para ejecutar')),
+        findsNothing,
+      );
       expect(gateway.approvalAnswers, 0, reason: 'nothing answered twice');
       await settle(tester, 6);
       expect(find.byType(ChatApprovalDock), findsNothing);

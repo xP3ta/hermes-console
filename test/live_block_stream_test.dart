@@ -38,7 +38,6 @@ import 'package:hermes_android/core/services/approval_policy.dart';
 import 'package:hermes_android/core/services/connection_manager.dart';
 import 'package:hermes_android/core/services/font_size_service.dart';
 import 'package:hermes_android/core/services/notifications/notification_service.dart';
-import 'package:hermes_android/core/services/pinned_prompt_prefs.dart';
 import 'package:hermes_android/core/services/secure_storage.dart';
 import 'package:hermes_android/core/services/sftp_transfer_service.dart';
 import 'package:hermes_android/core/services/ssh_manager.dart';
@@ -631,8 +630,6 @@ void main() {
 
     SharedPreferences.setMockInitialValues({'onboarding_done': true});
     final prefs = await SharedPreferences.getInstance();
-    await PinnedPromptPrefs.load(prefs);
-    addTearDown(() => PinnedPromptPrefs.debugUse(null));
     final connectionManager = await ConnectionManager.create(prefs);
     final secureStorage = SecureStorage();
     final activeChats = ActiveChatService();

@@ -5,6 +5,7 @@ import 'package:hermes_android/core/design/hicons.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../l10n/app_localizations.dart';
@@ -18,10 +19,12 @@ import '../theme/app_theme.dart';
 import '../widgets/action_approval.dart';
 import '../widgets/hermes_notice.dart';
 import '../widgets/mcp_provisioning_surface.dart' show showMcpOAuthFlowSurface;
+import '../console_agents/ui/work/work_chrome.dart' show WorkSubpage;
 import 'capabilities_repository.dart';
 import 'capability_env_sheet.dart';
 import 'capability_models.dart';
 import 'capability_ui.dart';
+import 'con_det_header.dart';
 import 'mcp_logs_screen.dart';
 import 'mcp_runtime_status.dart';
 import 'skill_content_screen.dart';
@@ -125,14 +128,30 @@ class _CapabilityDetailScreenState extends State<CapabilityDetailScreen>
   final CapabilityActionToken _token = CapabilityActionToken();
   bool _busy = false;
 
+  /// The MCP log is a debugging aid (owner, 30 nov): its row shows only
+  /// with the app's own diagnostics preference on (`dev_diagnostics`, the
+  /// one the chat reads for its verbose details).
+  bool _diagnostics = false;
+
   CapabilitiesRepository get _repo => widget.repository;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    unawaited(_loadDiagnostics());
     if (_item.kind == CapabilityKind.mcp && _item.installed) {
       unawaited(_loadRuntime());
+    }
+  }
+
+  Future<void> _loadDiagnostics() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final on = prefs.getBool('dev_diagnostics') ?? false;
+      if (mounted && on != _diagnostics) setState(() => _diagnostics = on);
+    } on Object {
+      // No preferences to read: the log stays hidden.
     }
   }
 
@@ -890,8 +909,16 @@ class _CapabilityDetailScreenState extends State<CapabilityDetailScreen>
     if (chosen != null) await _run(chosen);
   }
 
+  /// A server configured on this profile (not a catalog entry, a skill or a
+  /// plugin): the server page of mock v2 07.
+  bool get _configuredServer =>
+      _item.kind == CapabilityKind.mcp &&
+      _item.installed &&
+      _item.id.startsWith('mcp:server:');
+
   @override
   Widget build(BuildContext context) {
+    if (_configuredServer) return _buildServer(context);
     final s = Strings.of(context);
     final item = _item;
     final actions = capabilityActions(item, readOnly: widget.readOnly);
@@ -1138,7 +1165,8 @@ class _CapabilityDetailScreenState extends State<CapabilityDetailScreen>
             ],
           ),
         ],
-        if (item.kind == CapabilityKind.mcp &&
+        if (_diagnostics &&
+            item.kind == CapabilityKind.mcp &&
             item.installed &&
             _repo.supports(CapabilityFeature.mcpLogs) != false) ...[
           const SizedBox(height: HermesSpace.x4),
@@ -1260,6 +1288,173 @@ class _CapabilityDetailScreenState extends State<CapabilityDetailScreen>
                   onTap: _busy ? null : _showScan,
                 ),
             ],
+          ),
+        ],
+      ],
+    );
+  }
+
+  /// Mock v2 07, centre: the server's initial, name and live state; its
+  /// address, type and header in one group; the tools the configuration
+  /// names; «Quitar servidor» at the end. Switching it on or off, testing it
+  /// and its docs stay in «…».
+  Widget _buildServer(BuildContext context) {
+    final s = Strings.of(context);
+    final colors = Theme.of(context).hermes;
+    final item = _item;
+    final actions = capabilityActions(item, readOnly: widget.readOnly);
+    final canRemove = actions.contains(CapabilityAction.remove);
+    final secondary = [
+      for (final action in actions)
+        if (action != CapabilityAction.remove) action,
+    ];
+    final runtime = _runtime;
+    final status = runtime == null
+        ? capabilityDetailStatus(s, item)
+        : mcpRuntimeStatusLabel(s, runtime.status);
+    final oauth = item.description == 'oauth';
+    final reason = widget.readOnly
+        ? s.cphReadOnly
+        : item.stateUnknown
+        ? s.cphStateUnknownBody
+        : null;
+
+    return WorkSubpage(
+      listKey: const ValueKey('cph-detail-list'),
+      title: item.name,
+      actions: [
+        if (secondary.isNotEmpty)
+          IconButton(
+            key: _moreKey,
+            tooltip: s.cphMore,
+            icon: const Icon(HIcons.more_horiz_rounded),
+            onPressed: _busy ? null : () => _openMore(secondary),
+          ),
+      ],
+      children: [
+        ConDetHeader(
+          mark: ConDetInitial(item.name),
+          name: item.name,
+          status: Wrap(
+            spacing: 10,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              HermesStatusText(
+                key: const ValueKey('cph-detail-status'),
+                label: status.label,
+                tone: status.tone,
+                meta: runtime != null && runtime.tools > 0
+                    ? s.cphMcpToolCount(runtime.tools)
+                    : null,
+              ),
+              if (widget.readOnly)
+                HermesTag(
+                  key: const ValueKey('cph-detail-readonly'),
+                  label: s.cphReadOnlyTag,
+                  tone: HermesStatusTone.neutral,
+                  icon: HIcons.lock_outline_rounded,
+                ),
+            ],
+          ),
+        ),
+        if (reason != null) ...[
+          HermesInlineNotice(message: reason),
+          const SizedBox(height: HermesPaneScale.gap),
+        ],
+        HermesListGroup(
+          children: [
+            if (item.url.isNotEmpty)
+              HermesListRow(
+                key: const ValueKey('con-det-address'),
+                title: s.conDetMcpAddress,
+                value: sppSafeEndpoint(item.url),
+              ),
+            if (item.command.isNotEmpty)
+              HermesListRow(
+                key: const ValueKey('con-det-command'),
+                title: s.cphRowCommand,
+                subtitle: sppSafeTarget(item.command),
+                subtitleMaxLines: 4,
+              ),
+            if (item.transport.isNotEmpty)
+              HermesListRow(
+                key: const ValueKey('con-det-type'),
+                title: s.conDetMcpType,
+                value: item.transport.toUpperCase(),
+              ),
+            // The server says only that an Authorization header is set
+            // (`auth: header`); its value never reaches the phone.
+            if (item.disclosure.authType == 'header')
+              HermesListRow(
+                key: const ValueKey('con-det-header'),
+                title: s.conDetMcpHeader,
+                value: 'Authorization $sppMask',
+              ),
+            if (oauth) HermesListRow(title: s.cphRowAuth, value: 'OAuth'),
+            // A plugin's server leaves with its plugin: why there is no
+            // «Quitar servidor».
+            if (item.source == 'plugin')
+              HermesListRow(
+                key: const ValueKey('con-det-source'),
+                title: s.cphRowSource,
+                value: capabilityLabel(item.source),
+              ),
+            // Plain http inside a private network is not worth a row.
+            if (sppMcpUrlIsPublicCleartext(item.url))
+              HermesListRow(
+                key: const ValueKey('spp-row-insecure'),
+                icon: HIcons.warning_amber_rounded,
+                iconColor: colors.warning,
+                title: s.sppInsecureTitle,
+                subtitle: s.sppInsecurePublicBody,
+                subtitleMaxLines: 4,
+              ),
+            if (oauth && !widget.readOnly)
+              HermesListRow(
+                key: const ValueKey('cph-authorize-row'),
+                title: AdminIntegrationsCopy.of(context).authorize,
+                onTap: _busy ? null : _authorizeMcp,
+              ),
+            if (_diagnostics &&
+                _repo.supports(CapabilityFeature.mcpLogs) != false)
+              HermesListRow(
+                key: const ValueKey('cph-logs-row'),
+                title: s.conDetMcpViewLog,
+                onTap: _openLogs,
+              ),
+          ],
+        ),
+        // The tools the configuration names. Console has no way to switch
+        // one of them yet, so they are listed without a switch.
+        if (item.tools.isNotEmpty) ...[
+          HermesSectionHeader(s.cphRowTools),
+          HermesListGroup(
+            children: [
+              for (final tool in item.tools)
+                HermesListRow(key: ValueKey('con-det-tool-$tool'), title: tool),
+            ],
+          ),
+        ],
+        if (canRemove) ...[
+          const SizedBox(height: HermesSpace.x5),
+          OutlinedButton(
+            key: const ValueKey('con-det-remove'),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size.fromHeight(HermesSpace.tap),
+              foregroundColor: colors.error,
+              side: BorderSide(color: colors.error.withValues(alpha: .45)),
+              shape: const StadiumBorder(),
+              // The theme's family (a bare style drops it), at a row's size.
+              textStyle:
+                  (Theme.of(context).textTheme.labelLarge ?? const TextStyle())
+                      .copyWith(
+                        fontSize: HermesType.bodySize,
+                        fontWeight: FontWeight.w600,
+                      ),
+            ),
+            onPressed: _busy ? null : () => _run(CapabilityAction.remove),
+            child: Text(s.conDetMcpRemove),
           ),
         ],
       ],

@@ -14,6 +14,8 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:hermes_android/core/models/prepared_turn.dart';
+import 'package:hermes_android/core/services/notifications/followed_reply.dart';
+import 'package:hermes_android/core/services/notifications/notification_service.dart';
 import 'package:hermes_android/core/services/active_chat_service.dart';
 import 'package:hermes_android/core/services/connection_manager.dart';
 import 'package:hermes_android/core/services/sealed_local_files.dart';
@@ -128,10 +130,12 @@ class _Rig {
 Future<_Rig> _rig(
   CanonicalAuthorityServer server, {
   bool withOutbox = false,
+  NotificationService? notifications,
   String sessionId = 's',
   InstanceKind kind = InstanceKind.localhost,
 }) async {
   final service = ActiveChatService(
+    notifications: notifications,
     compressionRestoreStore: testCompressionRestoreStore(),
   );
   LocalConversationLifecycle? lifecycle;
@@ -337,6 +341,49 @@ void main() {
       reason: 'the client sent methods the authority fake does not model',
     );
   }, createHttpClient: _RealHttp().createHttpClient);
+
+  test(
+    'Always alerts for a followed admission in the visible chat, including '
+    'when its prompt text repeats a send from this phone',
+    () => withServer(true, (server) async {
+      final service = NotificationService(
+        await SharedPreferences.getInstance(),
+      );
+      await service.setFollowedReplyMode(FollowedReplyMode.always);
+      await service.setHideSensitiveContent(false);
+      service.markVisibleChat(Object(), 'c', 'default', 's');
+      final seen = <InAppNotice>[];
+      final subscription = service.inAppNotices.listen(seen.add);
+      addTearDown(subscription.cancel);
+      final rig = await _rig(server, notifications: service, withOutbox: true);
+      addTearDown(rig.dispose);
+      expect(await rig.sendDurable('same prompt', 'phone-send'), isTrue);
+      server.startTurn(admission: 'adm-1', gen: 4);
+      server.completeTurn(text: 'local answer', admission: 'adm-1', gen: 4);
+      await _until(() => rig.doneCount == 1);
+      await _settle();
+      expect(seen, isEmpty);
+
+      server.pending.add({
+        'admission_id': 'adm-other',
+        'input_id': 'other-send',
+        'status': 'queued',
+        'text': 'same prompt',
+      });
+      server.publishPendingInfo();
+      server.startTurn(admission: 'adm-other', gen: 5);
+      server.publishPendingInfo();
+      server.completeTurn(text: 'other answer', admission: 'adm-other', gen: 5);
+      await _until(
+        () => seen.isNotEmpty,
+        what: 'followed reply',
+        dump: rig.chat,
+      );
+      expect(seen.single.open.sessionId, 's');
+      expect(seen.single.body, contains('other answer'));
+      expect(server.framesOf('prompt.submit'), hasLength(1));
+    }),
+  );
 
   group('capability negotiation', () {
     test(

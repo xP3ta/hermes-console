@@ -88,6 +88,10 @@ class SftpBrowserScreen extends StatefulWidget {
 class _SftpBrowserScreenState extends State<SftpBrowserScreen> {
   SSHClient? _client;
   SftpClient? _sftp;
+
+  /// Bumped by every [_connect]: an older attempt that resumes after a
+  /// retry (or after the screen left) closes what it opened.
+  int _connectGen = 0;
   String _path = '/';
   List<SftpName> _entries = const [];
 
@@ -178,10 +182,13 @@ class _SftpBrowserScreenState extends State<SftpBrowserScreen> {
         return;
       }
     }
+    if (!mounted) return;
     await _connect();
   }
 
   Future<void> _connect() async {
+    final gen = ++_connectGen;
+    bool stale() => !mounted || gen != _connectGen;
     setState(() {
       _loading = true;
       _error = null;
@@ -196,11 +203,26 @@ class _SftpBrowserScreenState extends State<SftpBrowserScreen> {
     try {
       final client = await _mgr.connect(
         widget.connection.id,
-        onHostKey: (p) => showSshHostKeyDialog(context, p),
+        onHostKey: (p) => mounted
+            ? showSshHostKeyDialog(context, p)
+            : Future<bool>.value(false),
       );
       pending = client;
+      if (stale()) {
+        client.close();
+        return;
+      }
       await client.authenticated;
+      if (stale()) {
+        client.close();
+        return;
+      }
       final sftp = await client.sftp();
+      if (stale()) {
+        sftp.close();
+        client.close();
+        return;
+      }
       _client = client;
       _sftp = sftp;
       pending = null;
@@ -212,6 +234,8 @@ class _SftpBrowserScreenState extends State<SftpBrowserScreen> {
         debugPrint('[sftp] no se pudo obtener el pwd remoto, se usa "/": $e');
         _path = '/';
       }
+      // Left or retried meanwhile: dispose or the newer attempt closes them.
+      if (stale()) return;
       await _list();
     } catch (e) {
       // Connected but no SFTP (or auth failed): close what was opened.
@@ -611,7 +635,7 @@ class _SftpBrowserScreenState extends State<SftpBrowserScreen> {
     final s = Strings.of(context);
     if (_readOnly) return;
     final res = await FilePicker.platform.pickFiles(withData: false);
-    if (res == null || res.files.isEmpty) return;
+    if (res == null || res.files.isEmpty || !mounted) return;
     final picked = res.files.first;
     final localPath = picked.path;
     if (localPath == null || localPath.isEmpty) {
@@ -650,7 +674,7 @@ class _SftpBrowserScreenState extends State<SftpBrowserScreen> {
         ),
       ],
     );
-    if (ok != true) return;
+    if (ok != true || !mounted) return;
     setState(() => _busy = true);
     try {
       await sftp.remove(_pathOf(e));

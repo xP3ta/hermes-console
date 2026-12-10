@@ -36,6 +36,8 @@ import 'mission_bot_chat_store.dart';
 import 'secure_storage.dart';
 import 'session_repository.dart' show deleteDashboardSession;
 import 'server_restart_signal.dart';
+import 'ssh_gateway_connector.dart';
+import 'ssh_gateway_transport.dart';
 import 'turn_outbox_store.dart';
 import '../utils/byte_bounded_lru_cache.dart';
 
@@ -457,7 +459,8 @@ class ConnectionManager {
             storedKind == null ||
             storedKind.isEmpty ||
             storedKind == InstanceKind.localhost.name;
-        if (map['host'] == '127.0.0.1' &&
+        if (map['ssh_gateway'] != true &&
+            map['host'] == '127.0.0.1' &&
             (map['port'] as num?)?.toInt() == 8642 &&
             isLegacyLocalKind) {
           map['port'] = 9119;
@@ -531,7 +534,7 @@ class ConnectionManager {
 
     final wantedHost = canonicalHost(host);
     for (final connection in getConnections()) {
-      if (connection.id == excludingId) continue;
+      if (connection.id == excludingId || connection.sshGateway) continue;
       if (canonicalHost(connection.host) == wantedHost &&
           connection.port == port &&
           connection.useHttps == useHttps) {
@@ -547,6 +550,7 @@ class ConnectionManager {
     final wanted = host.trim().toLowerCase();
     final found = getConnections().where(
       (c) =>
+          !c.sshGateway &&
           c.host.trim().toLowerCase() == wanted &&
           (c.apiKey.trim().isNotEmpty ||
               (c.port == 8642 && (c.dashboardUrl ?? '').trim().isEmpty)),
@@ -826,6 +830,7 @@ class ConnectionManager {
     SavedConnection previous,
     SavedConnection next,
   ) =>
+      previous.sshGateway == next.sshGateway &&
       previous.host == next.host &&
       previous.port == next.port &&
       previous.useHttps == next.useHttps;
@@ -975,6 +980,14 @@ class ConnectionManager {
     'mission_control.organizations.v1.',
     'mission_control.rooms.v1.',
     'mission_control.bot_chat_pins.v1.',
+    // ConsoleAgentsPluginSourceStore (the agents plugin's source, its commit
+    // and the commit installed from here): `console_agents_plugin_<field>_`
+    // and then the id, so each field is its own prefix. With only
+    // `console_agents_plugin_` the id read was `<field>_<id>`, never a live
+    // one, and every start removed them.
+    'console_agents_plugin_source_',
+    'console_agents_plugin_ref_',
+    'console_agents_plugin_installed_',
     // CleartextNoticeMemory.keyPrefix (one-line plain-http note, seen once).
     'krh_http_seen_',
     _dashboardSignInsPrefix,
@@ -1073,6 +1086,10 @@ class ConnectionManager {
       () async => MissionBotChatStore(prefs).deleteForConnection(id),
     );
     // Credenciales (Keystore).
+    if (getConnections().any((c) => c.id == id && c.sshGateway)) {
+      SshGatewayConnector.current?.forget(id);
+      await bestEffortCleanup(() => _secure.deleteSsh(id));
+    }
     await _secure.deleteApiKey(id);
     NativeSessionCoordinator.instance.invalidate(id);
     await _secure.deleteDashboardSecrets(id);
@@ -1359,11 +1376,13 @@ class ApiClient {
   }) : _apiKey = apiKey,
        _connectionId = connectionId,
        _profileDashboard = profileDashboard,
-       baseUrl = TransportPrivacy.requireAllowed(
-         baseUrl.endsWith('/')
-             ? baseUrl.substring(0, baseUrl.length - 1)
-             : baseUrl,
-       ),
+       baseUrl = profileDashboard?.sshGateway == true
+           ? baseUrl
+           : TransportPrivacy.requireAllowed(
+               baseUrl.endsWith('/')
+                   ? baseUrl.substring(0, baseUrl.length - 1)
+                   : baseUrl,
+             ),
        _http = OriginBoundHttpClient(httpClient, _requestTimeout);
 
   /// A client for [connection] with its Dashboard attached, so the reads
@@ -1420,8 +1439,10 @@ class ApiClient {
     int? maxPages,
   }) async {
     var pagesRead = 0;
-    final owner = validateCronProfile(profile);
     final dashboard = _profileDashboard;
+    final owner =
+        dashboard?._explicitRestProfile(profile) ??
+        validateCronProfile(profile);
     // The Dashboard caps `limit` at 100 (422 above it).
     final pageLimit = pageSize.clamp(1, dashboard == null ? 200 : 100);
     final endpoint = profileEndpoint('api/sessions', profile: owner); // U6c
@@ -1617,11 +1638,14 @@ class ApiClient {
   Future<http.Response> _getBounded(Uri uri, int maxBytes) async {
     final request = http.Request('GET', uri)..headers.addAll(_headers);
     final streamed = await _http.send(request).timeout(_requestTimeout);
+    // A body that is not read is let go, or it stays on its connection.
     if (streamed.statusCode != 200) {
+      await streamed.stream.listen((_) {}).cancel();
       return http.Response('', streamed.statusCode);
     }
     final declared = streamed.contentLength;
     if (declared != null && declared > maxBytes) {
+      await streamed.stream.listen((_) {}).cancel();
       throw const SessionTranscriptTooLargeException();
     }
     final bytes = <int>[];
@@ -1662,7 +1686,9 @@ class ApiClient {
     if (offset < 0) {
       throw const CoreReadException(CoreReadErrorKind.malformed);
     }
-    final owner = validateCronProfile(profile);
+    final owner =
+        _profileDashboard?._explicitRestProfile(profile) ??
+        validateCronProfile(profile);
     final boundedLimit = limit.clamp(1, 500);
     final uri = Uri.parse(
       '$baseUrl/${profileEndpoint('api/sessions/${Uri.encodeComponent(sessionId)}/messages', profile: owner)}' // U6c
@@ -1855,7 +1881,7 @@ class ApiClient {
         body = await deleteDashboardSession(
           dashboard,
           sessionId,
-          validateCronProfile(profile),
+          dashboard._explicitRestProfile(profile),
         );
       } on DashboardHttpException catch (error) {
         // 409: a turn or a compression is running, the row stays.
@@ -1925,8 +1951,10 @@ class ApiClient {
 
   /// GET /api/sessions/{id} — detalle con métricas (tokens, coste, lineage).
   Future<Session> getSession(String sessionId, {String? profile}) async {
-    final owner = validateCronProfile(profile);
     final dashboard = _profileDashboard;
+    final owner =
+        dashboard?._explicitRestProfile(profile) ??
+        validateCronProfile(profile);
     if (dashboard != null) {
       // A named profile's row comes from the Dashboard (`?profile=`), as on
       // Desktop: a Dashboard-only connection has no `/p/<profile>/` route.
@@ -2212,6 +2240,8 @@ class DashboardClient {
 
   final OriginBoundHttpClient _http;
   final String _baseUrl;
+  final String? _sshIdentity;
+  bool get sshGateway => _sshIdentity != null;
   final DateTime Function() _now;
   String? _manualToken;
   String? _basicUser;
@@ -2263,7 +2293,8 @@ class DashboardClient {
     return Duration(milliseconds: milliseconds);
   }
 
-  String get baseUrl => _baseUrl;
+  // A cache identity for direct SSH callers, never a reachable HTTP origin.
+  String get baseUrl => _sshIdentity ?? _baseUrl;
 
   DashboardClient({
     required String host,
@@ -2275,7 +2306,8 @@ class DashboardClient {
     http.Client? httpClientOverride,
     @visibleForTesting DateTime Function()? nowOverride,
     @visibleForTesting bool? simpleConnectOverride,
-  }) : _baseUrl = TransportPrivacy.requireAllowed(
+  }) : _sshIdentity = null,
+       _baseUrl = TransportPrivacy.requireAllowed(
          '${useHttps ? 'https' : 'http'}://$host:$port',
        ),
        _manualToken = manualToken,
@@ -2284,6 +2316,19 @@ class DashboardClient {
        _http = OriginBoundHttpClient(httpClientOverride, _kTimeout),
        _now = nowOverride ?? DateTime.now,
        simpleConnect = simpleConnectOverride ?? kSimpleConnectEnabled;
+
+  DashboardClient._sshGateway(SavedConnection connection)
+    : _sshIdentity = '${connection.baseUrl}/${Uri.encodeComponent(connection.id)}',
+      _baseUrl = SshGatewayTransport.requestOrigin.toString(),
+      _http = OriginBoundHttpClient(
+        SshGatewayHttpClient(
+          () => SshGatewayConnector.transportFor(connection),
+          authorizeWrite: _requireWriteAuthority,
+        ),
+        _kTimeout,
+      ),
+      _now = DateTime.now,
+      simpleConnect = kSimpleConnectEnabled;
 
   /// S2 behaviour (retry after a 401, socket latch, sign-in banner) is behind
   /// the simple-connect flag; only the expired-session mapping is not.
@@ -2296,6 +2341,7 @@ class DashboardClient {
     SavedConnection conn, {
     http.Client? httpClientOverride,
   }) {
+    if (conn.sshGateway) return DashboardClient._sshGateway(conn);
     final client = DashboardClient(
       host: conn.dashboardHost,
       port: conn.dashboardPort,
@@ -2385,6 +2431,7 @@ class DashboardClient {
     http.Client? httpClientOverride,
     @visibleForTesting bool? simpleConnectOverride,
   }) {
+    if (conn.sshGateway) return DashboardClient._sshGateway(conn);
     final client = DashboardClient(
       host: conn.dashboardHost,
       port: conn.dashboardPort,
@@ -2583,7 +2630,8 @@ class DashboardClient {
       changed = true;
       final name = match.group(1)!;
       final value = match.group(2)!;
-      if (value.isEmpty || value == 'deleted') {
+      // A cleared cookie reads `name=""` (Hermes, with `Max-Age=0`).
+      if (value.isEmpty || value == '""' || value == 'deleted') {
         updated.remove(name);
       } else {
         updated[name] = value;
@@ -2765,6 +2813,7 @@ class DashboardClient {
 
   Future<Map<String, String>> _authHeaders() async {
     _requireOpen();
+    if (sshGateway) return {'Content-Type': 'application/json'};
     await _ensureSecrets();
     _requireOpen();
     if (_hasNativeEnvelope) {
@@ -2936,6 +2985,7 @@ class DashboardClient {
     required bool retried,
     String? sentAuthorization,
   }) {
+    if (sshGateway) return null;
     if (simpleConnect && _hasNativeEnvelope) {
       // Desktop's single retry after a 401 (portal-session, main.ts:8189).
       final sent = sentAuthorization?.startsWith('Bearer ') == true
@@ -2985,7 +3035,12 @@ class DashboardClient {
 
   /// Resuelve los headers de auth sin hacer ninguna llamada de datos.
   /// Usado por ConnectionDiagnostics para clasificar fallos de auth.
-  Future<Map<String, String>> authHeadersForDiagnostics() => _authHeaders();
+  Future<Map<String, String>> authHeadersForDiagnostics() async {
+    if (sshGateway) {
+      throw const SshGatewayException(SshGatewayFailure.unsupportedFeature);
+    }
+    return _authHeaders();
+  }
 
   /// Mintea un ticket de un solo uso (30s) para autenticar un WebSocket.
   /// Los sockets no pueden mandar la cookie/Authorization en el upgrade, así
@@ -3003,6 +3058,13 @@ class DashboardClient {
       );
     } on DashboardHttpException catch (error) {
       if (error.statusCode == 404 || error.statusCode == 405) return null;
+      // A standalone loopback Dashboard (`auth_required: false`) has no OAuth
+      // session to mint a ticket for and answers 401, while its page token is
+      // what the socket takes (`?token=`). Only that verified mode proceeds;
+      // any other 401/403 stays a failure.
+      if (error.statusCode == 401 && await _isVerifiedLoopbackTokenMode()) {
+        return null;
+      }
       throw DashboardWebSocketAuthException(
         DashboardWebSocketAuthFailureCode.unavailable,
         statusCode: error.statusCode,
@@ -3050,10 +3112,174 @@ class DashboardClient {
     }
   }
 
+  /// Whether this Dashboard is a standalone loopback one whose session token
+  /// is the socket credential, as Hermes Desktop decides it: the PUBLIC
+  /// `/api/status` says `auth_required` is exactly `false` (asked without any
+  /// credential, same origin) and `/api/auth/me` with our token reports the
+  /// `loopback` identity. Gated (OAuth/cookie/Webapp) Dashboards, native
+  /// envelopes, odd answers and every failure are `false`: no fallback.
+  Future<bool> _isVerifiedLoopbackTokenMode() async {
+    if (_hasNativeEnvelope) return false;
+    try {
+      final status = await _http
+          .within(const Duration(seconds: 10))
+          .get(Uri.parse('$_baseUrl/api/status'));
+      if (status.statusCode != 200) return false;
+      final decoded = jsonDecode(status.body);
+      if (decoded is! Map || decoded['auth_required'] != false) return false;
+      final me = await apiGet('auth/me');
+      return me['provider'] == 'loopback';
+    } on Object {
+      return false;
+    }
+  }
+
+  /// [credentialEpoch] under which [_isVerifiedLoopbackTokenMode] said yes.
+  /// Only a yes is remembered: a no is asked again on the next ticket.
+  int? _agentsLoopbackEpoch;
+
+  /// One request to the Dashboard plugin `console-agents`, signed like every
+  /// other `/api` call of this connection (native bearer, session cookie,
+  /// page token, proxy Basic Auth). A native login or a verified loopback
+  /// token goes as `Authorization: Bearer`, which a service-mode plugin
+  /// needs to pass it on ([consoleAgentsBearer]); every other mode goes as
+  /// it is and the plugin decides.
+  ///
+  /// [url] must be on this Dashboard's origin under the plugin's path: the
+  /// sign-in goes nowhere else, and no redirect is followed
+  /// ([OriginBoundHttpClient]). [mayCarry] is asked before the sign-in is
+  /// obtained (a password login sends the password) and again right before
+  /// each send; null when it said no. A 401 renews the sign-in and resends
+  /// once, as for any Dashboard route; the plugin's own `bearer_required`
+  /// is returned as it is.
+  ///
+  /// Throws [DashboardAuthException] when there is no sign-in left.
+  Future<http.Response?> consoleAgentsRequest(
+    String method,
+    Uri url, {
+    required Future<bool> Function() mayCarry,
+    bool retried = false,
+  }) async {
+    if (sshGateway ||
+        url.origin != Uri.parse(_baseUrl).origin ||
+        !url.path.startsWith('/api/plugins/console-agents/') ||
+        url.pathSegments.contains('..')) {
+      throw ArgumentError('Not the Console Agents plugin of this Dashboard');
+    }
+    _requireOpen();
+    if (!await mayCarry()) return null;
+    final bearer = await consoleAgentsBearer(forceRefresh: retried);
+    final headers = bearer != null
+        ? <String, String>{'Authorization': 'Bearer $bearer'}
+        : Map<String, String>.of(await _authHeaders());
+    headers.remove('Content-Type');
+    headers['Accept'] = 'application/json';
+    _requireOpen();
+    if (!await mayCarry()) return null;
+    final request = http.Request(method, url)
+      ..followRedirects = false
+      ..headers.addAll(headers);
+    final response = await _http
+        .send(request)
+        .then(http.Response.fromStream)
+        .timeout(_kTimeout);
+    _ingestSetCookie(response, sentCookie: headers['Cookie']);
+    if (response.statusCode == 401 &&
+        !response.body.contains('"bearer_required"')) {
+      if (bearer != null) {
+        // [consoleAgentsBearer] renews on the next pass.
+        if (!retried) {
+          return consoleAgentsRequest(
+            method,
+            url,
+            mayCarry: mayCarry,
+            retried: true,
+          );
+        }
+      } else {
+        final nextRetried = _unauthorizedRetry(
+          sentCookie: headers['Cookie'],
+          sentAuthorization: headers['Authorization'],
+          retried: retried,
+        );
+        if (nextRetried != null) {
+          return consoleAgentsRequest(
+            method,
+            url,
+            mayCarry: mayCarry,
+            retried: nextRetried,
+          );
+        }
+      }
+    }
+    return response;
+  }
+
+  /// The Bearer Console Agents accepts for this connection (1.5.0 plan F4b
+  /// and §3.4; `console_agents/agents_bearer.dart`):
+  /// - native login (browser OAuth or native password): the access token of
+  ///   the stored envelope, renewed once with [forceRefresh] after a 401;
+  /// - a verified standalone loopback Dashboard: its page token, which
+  ///   `_has_valid_session_token` also takes as a Bearer;
+  /// - anything else (cookie Webapp login, Basic proxy, unverified token,
+  ///   no sign-in): null. Sending such a token would only spend the service's
+  ///   per-address auth budget.
+  ///
+  /// The token is never logged or stored by this method.
+  Future<String?> consoleAgentsBearer({bool forceRefresh = false}) async {
+    if (sshGateway) return null;
+    _requireOpen();
+    await _ensureSecrets();
+    _requireOpen();
+    if (_hasNativeEnvelope) {
+      try {
+        final access = await _nativeAccess();
+        if (!forceRefresh) return access.accessToken;
+        // Renewed through the coordinator directly: the refusal came from
+        // Console Agents, not from this Dashboard, so this client's own
+        // refused/dead sets stay as they are.
+        final fresh = await NativeSessionCoordinator.instance.ensureAccess(
+          _nativeOwner,
+          _baseUrl,
+          forceRefresh: true,
+          rejectedAccess: access.accessToken,
+        );
+        return fresh.accessToken;
+      } on DashboardAuthException {
+        return null;
+      } on MobileOAuthException {
+        return null;
+      }
+    }
+    // A user name and password is either the cookie Webapp login or a Basic
+    // proxy: neither has a Bearer `/api/auth/me` answers on its own.
+    if (_hasPasswordCreds) return null;
+    final epoch = credentialEpoch;
+    if (forceRefresh || _agentsLoopbackEpoch != epoch) {
+      _agentsLoopbackEpoch = null;
+      if (!await _isVerifiedLoopbackTokenMode()) return null;
+      _requireOpen();
+      _agentsLoopbackEpoch = epoch;
+    }
+    if (forceRefresh && (_manualToken?.isEmpty ?? true)) {
+      // A scraped page token may have rotated with a Dashboard restart.
+      _token = null;
+      _tokenFromSharedCache = false;
+    }
+    try {
+      return await _getToken(allowShared: !forceRefresh);
+    } on Exception {
+      return null;
+    }
+  }
+
   /// Resuelve la autenticación que espera `/api/ws`, el mismo endpoint usado
   /// por Hermes Desktop. Prefiere tickets de 30 s en Dashboards con login y
   /// degrada al token de sesión únicamente para instalaciones heredadas.
   Future<DashboardWebSocketAuth> webSocketAuth() async {
+    if (sshGateway) {
+      throw const SshGatewayException(SshGatewayFailure.unsupportedFeature);
+    }
     try {
       final ticket = await mintWsTicket();
       final basic = _basicAuthHeader;
@@ -3141,6 +3367,7 @@ class DashboardClient {
     required Duration timeout,
     int maxBytes = 512 * 1024,
   }) async {
+    if (sshGateway) throw const BackgroundTransportRefused();
     // Nobody is looking at the phone: it may be on a rogue Wi-Fi. Credentials
     // only go over TLS, loopback or a Tailscale tunnel that is really up.
     if (!TransportPrivacy.isEncryptedPath(_baseUrl,
@@ -3531,7 +3758,7 @@ class DashboardClient {
     }
     // The Dashboard has no `/p/<profile>/` prefix (Gateway only): the named
     // profile travels as `profile=`, which routes that accept it honour.
-    final owner = validateCronProfile(profile);
+    final owner = _explicitRestProfile(profile);
     var uri = Uri.parse('$_baseUrl/api/$endpoint');
     if (owner != null) {
       uri = uri.replace(
@@ -3890,8 +4117,17 @@ class DashboardClient {
   /// Sufijo `?profile=<name>` para escalar una llamada a un perfil concreto.
   /// Vacío para el perfil por defecto (sin scoping). El servidor admite este
   /// parámetro en model/*, skills, config y env.
-  static String _profileQuery(String? profile, {String sep = '?'}) {
-    if (profile == null || profile.isEmpty || profile == 'default') return '';
+  String? _explicitRestProfile(String? profile) =>
+      sshGateway && profile?.trim().toLowerCase() == 'default'
+      ? 'default'
+      : validateCronProfile(profile);
+
+  String _profileQuery(String? profile, {String sep = '?'}) {
+    if (profile == null ||
+        profile.isEmpty ||
+        (!sshGateway && profile == 'default')) {
+      return '';
+    }
     return '${sep}profile=${Uri.encodeQueryComponent(profile)}';
   }
 
@@ -4796,7 +5032,7 @@ class DashboardClient {
     final scopedProfile = validateCronProfile(profile);
     final endpoint = 'cron/jobs/${Uri.encodeComponent(id)}';
     final deleted = await _deleteCronEndpoint(
-      '$endpoint${_profileQuery(scopedProfile)}',
+      '$endpoint${_profileQuery(sshGateway ? scopedProfile ?? 'default' : scopedProfile)}',
       profile: scopedProfile ?? 'default',
     );
     if (!deleted) {

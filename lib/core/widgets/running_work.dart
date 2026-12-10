@@ -2,6 +2,8 @@ import 'package:hermes_android/core/design/hicons.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 
+import 'hermes_stop_circle.dart';
+
 import '../../l10n/app_localizations.dart';
 import '../design/list.dart' show HermesSectionHeader;
 import '../design/tokens.dart';
@@ -13,6 +15,7 @@ import '../screens/subagent_detail_screen.dart'
 import '../theme/app_theme.dart';
 import 'activity_pill.dart' show ActivityTicker, formatTurnElapsed;
 import 'chat/chat_markdown_body.dart' show chatCodeTextStyle;
+import 'goal_glyph.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // «En marcha» · what a conversation still has alive outside its turn
@@ -34,6 +37,9 @@ class RunningWorkActions {
     this.dismissSubagents,
     this.stopProcess,
     this.stopAllProcesses,
+    this.clearGoal,
+    this.clearSchedule,
+    this.clearEnded,
   });
 
   static const RunningWorkActions none = RunningWorkActions();
@@ -55,6 +61,16 @@ class RunningWorkActions {
   /// Stops every background process of the conversation at once; offered
   /// only while two or more are alive (one has its own «Stop»).
   final VoidCallback? stopAllProcesses;
+
+  /// Clears on the server the goal that ended (`goal.clear`).
+  final VoidCallback? clearGoal;
+
+  /// Clears on the server a loop or heartbeat that ended.
+  final void Function(SessionActivitySchedule schedule)? clearSchedule;
+
+  /// Clears on the server everything that ended; offered while two or
+  /// more wait to be cleared (one has its own «Limpiar»).
+  final VoidCallback? clearEnded;
 }
 
 /// Type and room of a row: read at the size of a reply, never a footnote.
@@ -107,7 +123,9 @@ class RunningWork extends StatelessWidget {
   /// Whether [snapshot] has anything this section shows ([subagents]: the
   /// subagents count as content).
   static bool hasContent(ActivitySnapshot snapshot, {bool subagents = true}) =>
-      snapshot.backgroundCount > 0 || (subagents && snapshot.hasSubagents);
+      snapshot.backgroundCount > 0 ||
+      snapshot.hasRestingWork ||
+      (subagents && snapshot.hasSubagents);
 
   /// How many things are alive: processes, subagents still working, loops
   /// and the goal. Subagents that ended wait to be cleared and are content,
@@ -120,8 +138,8 @@ class RunningWork extends StatelessWidget {
         : snapshot.subagentLive;
     return snapshot.processes.length +
         subagents +
-        snapshot.schedules.length +
-        (snapshot.goal == null ? 0 : 1);
+        snapshot.liveSchedules.length +
+        (snapshot.liveGoal == null ? 0 : 1);
   }
 
   /// How many subagents ended and wait to be cleared: still to be seen
@@ -138,8 +156,8 @@ class RunningWork extends StatelessWidget {
     if (alive > 0) {
       final others =
           snapshot.processes.length +
-          snapshot.schedules.length +
-          (snapshot.goal == null ? 0 : 1);
+          snapshot.liveSchedules.length +
+          (snapshot.liveGoal == null ? 0 : 1);
       // The durable remote tail shares the generic counter without
       // identifying children. Only its roster confirms subagents.
       final knownSubagents =
@@ -211,8 +229,8 @@ class RunningWork extends StatelessWidget {
         ? actions.stopAllProcesses
         : null;
     final rows = [
-      for (final process in value.processes)
-        _process(s, process, now, staleWork),
+      for (final (index, process) in value.processes.indexed)
+        _process(s, process, index, now, staleWork),
       if (showSubagents)
         for (final activity in value.subagents)
           if (!activity.isTerminal &&
@@ -233,11 +251,20 @@ class RunningWork extends StatelessWidget {
           meta: s.runKindSubagent,
           stale: staleAgents,
         ),
-      for (final (index, schedule) in value.schedules.indexed)
+      for (final (index, schedule) in value.liveSchedules.indexed)
         _schedule(context, s, schedule, index, staleWork),
-      if (value.goal case final goal?) _goal(s, goal, staleWork),
+      if (value.liveGoal ?? value.pausedGoal case final goal?)
+        _goal(s, goal, staleWork, idle: value.goalOutlivedStop),
       for (final activity in ended) _subagent(s, colors, activity, now, null),
     ];
+    // What ended on the server and waits there to be cleared: listed apart,
+    // not counted, and cleared on the server (never only hidden here).
+    final endedWork = [
+      for (final (index, schedule) in value.endedSchedules.indexed)
+        _endedSchedule(s, schedule, index),
+      if (value.endedGoal case final goal?) _endedGoal(s, goal),
+    ];
+    final clearEnded = endedWork.length >= 2 ? actions.clearEnded : null;
     final line = Divider(
       height: 1,
       thickness: 1,
@@ -254,6 +281,35 @@ class RunningWork extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(14, 0, 14, 4),
           ),
         for (final (index, row) in rows.indexed) ...[if (index > 0) line, row],
+        if (endedWork.isNotEmpty) ...[
+          if (rows.isNotEmpty) line,
+          Padding(
+            key: const ValueKey('running-ended-header'),
+            padding: const EdgeInsetsDirectional.fromSTEB(14, 8, 12, 2),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    s.runEndedGroup,
+                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      color: colors.textSecondary,
+                    ),
+                  ),
+                ),
+                if (clearEnded != null)
+                  _RowAction(
+                    key: const ValueKey('running-clear-ended'),
+                    label: s.runClearEnded,
+                    onPressed: clearEnded,
+                  ),
+              ],
+            ),
+          ),
+          for (final (index, row) in endedWork.indexed) ...[
+            if (index > 0) line,
+            row,
+          ],
+        ],
         if (dismiss != null || stopAll != null)
           Align(
             alignment: AlignmentDirectional.centerEnd,
@@ -288,6 +344,7 @@ class RunningWork extends StatelessWidget {
   Widget _process(
     Strings s,
     SessionActivityProcess process,
+    int index,
     DateTime now,
     String? stale,
   ) {
@@ -296,34 +353,45 @@ class RunningWork extends StatelessWidget {
         ? null
         : now.toUtc().difference(started.toUtc());
     final stop = actions.stopProcess;
-    final command = process.command.trim();
+    // A readable name (the owner, Fold 14060: the row said «for»).
+    final command = processDisplayName(process.command) ?? '';
     final more = [
       if (process.watchHit) s.chaBackgroundWatchHit,
       if (process.watchPatterns.isNotEmpty)
         '${s.chaBackgroundWatchPatterns}: ${process.watchPatterns.join(', ')}',
-      if (process.notifyOnComplete) s.chaBackgroundProcessWillNotify,
     ];
+    // Hoja v58 (the owner): its real command, else «Proceso N» (never «cd»).
+    final title = command.isEmpty ? s.runProcessNumbered(index + 1) : command;
+    final notifies = s.runProcessNotifiesShort;
     return _RunningRow(
       key: ValueKey('running-process-${process.id}'),
       // The icon the transcript gives a command that runs.
       icon: HIcons.terminal_rounded,
       kind: s.runKindProcess,
       live: true,
-      title: command.isEmpty ? s.chaBackgroundProcessRunning : command,
+      title: title,
+      titleKey: ValueKey('running-process-title-${process.id}'),
       mono: command.isNotEmpty,
-      meta: [
-        s.runKindProcess,
-        if (since != null)
-          formatTurnElapsed(since.isNegative ? Duration.zero : since),
-      ].join(' · '),
+      // Hoja A (the owner, v41): a card like the agents', its name on one line.
+      card: true,
+      titleLines: 1,
+      // v58: the grey detail says what it does for you; how long it has
+      // been at it goes on the right, as on every row.
+      meta: process.notifyOnComplete
+          ? notifies.substring(0, 1).toUpperCase() + notifies.substring(1)
+          : s.runKindProcess,
       more: more.isEmpty ? null : more.join(' · '),
       stale: stale,
+      trailing: since == null
+          ? null
+          : formatTurnElapsed(since.isNegative ? Duration.zero : since),
+      trailingKey: ValueKey('running-process-elapsed-${process.id}'),
       action: stop == null
           ? null
-          : _RowAction(
+          : HermesStopCircle(
               key: ValueKey('running-process-stop-${process.id}'),
               label: s.chaBackgroundActionStop,
-              about: command.isEmpty ? s.runKindProcess : command,
+              about: title,
               onPressed: () => stop(process),
             ),
     );
@@ -411,7 +479,14 @@ class RunningWork extends StatelessWidget {
     );
   }
 
-  Widget _goal(Strings s, SessionActivityGoal goal, String? stale) {
+  /// [idle]: only the turn was stopped and no turn runs since. The active
+  /// goal then does nothing until the next message, and its row says so.
+  Widget _goal(
+    Strings s,
+    SessionActivityGoal goal,
+    String? stale, {
+    bool idle = false,
+  }) {
     final details = actions.goalDetails;
     final (label, act) = switch (goal.status) {
       'paused' when actions.resumeGoal != null => (
@@ -426,11 +501,18 @@ class RunningWork extends StatelessWidget {
     };
     return _RunningRow(
       key: const ValueKey('running-goal'),
-      // The flag of the goal's notices.
       icon: HIcons.flag_outlined,
+      glyph: GoalGlyph(
+        key: const ValueKey('running-goal-glyph'),
+        state: goal.status == 'paused'
+            ? GoalGlyphState.paused
+            : GoalGlyphState.active,
+        size: _Run.icon,
+      ),
       kind: s.runKindGoal,
       title: goal.title.trim().isEmpty ? s.chaGoalSheetTitle : goal.title,
-      meta: '${s.runKindGoal} · ${_statusWord(s, goal.status).toLowerCase()}',
+      meta: '${s.runKindGoal} · ${_goalWord(s, goal.status).toLowerCase()}',
+      more: idle && goal.status == 'active' ? s.runGoalIdleWarning : null,
       stale: stale,
       onTap: details,
       action: act == null
@@ -443,6 +525,63 @@ class RunningWork extends StatelessWidget {
             ),
     );
   }
+
+  Widget _endedGoal(Strings s, SessionActivityGoal goal) {
+    final clear = actions.clearGoal;
+    return _RunningRow(
+      key: const ValueKey('running-goal-ended'),
+      icon: HIcons.check_circle_outline,
+      glyph: const GoalGlyph(
+        key: ValueKey('running-goal-glyph'),
+        state: GoalGlyphState.ended,
+        size: _Run.icon,
+      ),
+      kind: s.runKindGoal,
+      muted: true,
+      title: goal.title.trim().isEmpty ? s.chaGoalSheetTitle : goal.title,
+      meta: '${s.runKindGoal} · ${s.chaBackgroundStatusDone.toLowerCase()}',
+      onTap: actions.goalDetails,
+      action: clear == null
+          ? null
+          : _RowAction(
+              key: const ValueKey('running-goal-clear'),
+              label: s.runClear,
+              about: s.runKindGoal,
+              onPressed: clear,
+            ),
+    );
+  }
+
+  Widget _endedSchedule(
+    Strings s,
+    SessionActivitySchedule schedule,
+    int index,
+  ) {
+    final isLoop = schedule.kind == SessionActivityScheduleKind.loop;
+    final name = isLoop ? s.chaBackgroundLoop : s.chaBackgroundHeartbeat;
+    final id = '${isLoop ? 'loop' : 'heartbeat'}-$index';
+    final clear = actions.clearSchedule;
+    return _RunningRow(
+      key: ValueKey('running-ended-$id'),
+      icon: HIcons.check_circle_outline,
+      kind: name,
+      muted: true,
+      title: name,
+      meta: '$name · ${s.chaBackgroundStatusDone.toLowerCase()}',
+      action: clear == null
+          ? null
+          : _RowAction(
+              key: ValueKey('running-clear-$id'),
+              label: s.runClear,
+              about: name,
+              onPressed: () => clear(schedule),
+            ),
+    );
+  }
+
+  /// A paused goal is «En espera»: it waits for Reanudar.
+  static String _goalWord(Strings s, String value) =>
+      value == 'paused' ? s.runGoalOnHold : _statusWord(s, value);
 
   static String _statusWord(Strings s, String value) => switch (value) {
     'active' => s.chaBackgroundStatusActive,
@@ -470,6 +609,7 @@ class _RunningRow extends StatelessWidget {
     required this.kind,
     required this.title,
     required this.meta,
+    this.glyph,
     this.live = false,
     this.muted = false,
     this.mono = false,
@@ -478,10 +618,33 @@ class _RunningRow extends StatelessWidget {
     this.stale,
     this.action,
     this.onTap,
+    this.card = false,
+    this.titleLines = 6,
+    this.titleKey,
+    this.trailing,
+    this.trailingKey,
     super.key,
   });
 
+  /// Painted as a card (the chrome's raised fill and hairline) with its icon
+  /// on a tile, like the agents' cards of the sheet (hoja A, v41).
+  final bool card;
+
+  /// Lines the name may take; past them it ends in an ellipsis.
+  final int titleLines;
+
+  /// The title's key (hoja v58: a process is found by its name).
+  final Key? titleKey;
+
+  /// How long it has been at it, on the right (hoja v58): a duration,
+  /// never a time of the clock.
+  final String? trailing;
+  final Key? trailingKey;
+
   final IconData icon;
+
+  /// A drawn mark instead of [icon] (the goal's), in the same box and ink.
+  final Widget? glyph;
 
   /// What the icon stands for, in words (read by a screen reader).
   final String kind;
@@ -531,14 +694,29 @@ class _RunningRow extends StatelessWidget {
       child: Row(
         children: [
           // The icon alone, in the quiet ink: no coloured tile behind it.
-          SizedBox.square(
-            dimension: _Run.iconBox,
-            child: Icon(
-              icon,
-              size: _Run.icon,
-              color: colors.textSecondary,
-              semanticLabel: kind,
-            ),
+          Container(
+            width: _Run.iconBox,
+            height: _Run.iconBox,
+            decoration: card
+                ? BoxDecoration(
+                    color: HermesChrome.of(colors).opaque,
+                    borderRadius: BorderRadius.circular(HermesRadius.control),
+                  )
+                : null,
+            child: glyph == null
+                ? Icon(
+                    icon,
+                    size: _Run.icon,
+                    color: colors.textSecondary,
+                    semanticLabel: kind,
+                  )
+                : Semantics(
+                    label: kind,
+                    child: IconTheme.merge(
+                      data: IconThemeData(color: colors.textSecondary),
+                      child: Center(child: glyph),
+                    ),
+                  ),
           ),
           const SizedBox(width: 13),
           Expanded(
@@ -548,7 +726,8 @@ class _RunningRow extends StatelessWidget {
               children: [
                 Text(
                   title,
-                  maxLines: 6,
+                  key: titleKey,
+                  maxLines: titleLines,
                   overflow: TextOverflow.ellipsis,
                   style: mono
                       // The code face of the transcript.
@@ -605,7 +784,7 @@ class _RunningRow extends StatelessWidget {
               child: said,
             ),
     );
-    return ConstrainedBox(
+    final row = ConstrainedBox(
       constraints: const BoxConstraints(minHeight: _Run.minHeight),
       child: Padding(
         padding: const EdgeInsetsDirectional.fromSTEB(14, 10, 12, 10),
@@ -619,13 +798,42 @@ class _RunningRow extends StatelessWidget {
                     padding: const EdgeInsetsDirectional.only(
                       start: _Run.iconBox + 13,
                     ),
-                    child: action,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (trailing != null)
+                          Padding(
+                            padding: const EdgeInsetsDirectional.only(
+                              end: HermesSpace.x2,
+                            ),
+                            child: Text(
+                              trailing!,
+                              key: trailingKey,
+                              maxLines: 1,
+                              style: quiet,
+                            ),
+                          ),
+                        ?action,
+                      ],
+                    ),
                   ),
                 ],
               )
             : Row(
                 children: [
                   Expanded(child: words),
+                  if (trailing != null)
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(
+                        start: HermesSpace.x2,
+                      ),
+                      child: Text(
+                        trailing!,
+                        key: trailingKey,
+                        maxLines: 1,
+                        style: quiet,
+                      ),
+                    ),
                   if (action != null)
                     Padding(
                       padding: const EdgeInsetsDirectional.only(start: 8),
@@ -633,6 +841,23 @@ class _RunningRow extends StatelessWidget {
                     ),
                 ],
               ),
+      ),
+    );
+    if (!card) return row;
+    final chrome = HermesChrome.of(colors);
+    return Padding(
+      key: const ValueKey('running-row-card'),
+      padding: const EdgeInsets.symmetric(
+        horizontal: HermesSpace.x4,
+        vertical: HermesSpace.x1,
+      ),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: chrome.raised,
+          borderRadius: BorderRadius.circular(HermesRadius.row),
+          border: Border.all(color: chrome.line),
+        ),
+        child: row,
       ),
     );
   }
@@ -687,6 +912,94 @@ class _RowAction extends StatelessWidget {
     );
   }
 }
+
+/// The shell keywords that are no name by themselves («for», «do»…).
+const Set<String> _shellConstructs = {
+  'for',
+  'while',
+  'until',
+  'if',
+  'case',
+  'select',
+  'do',
+  'then',
+  'else',
+  'elif',
+  'done',
+  'fi',
+  'esac',
+  'function',
+  '{',
+  '}',
+  '(',
+  ')',
+  ';',
+  '&&',
+  '||',
+  '|',
+  '!',
+};
+
+/// The words a line may end in and still go on in the next one.
+final RegExp _continues = RegExp(r'(\bdo|\bthen|\belse|\{|\||&&|\|\||\\)$');
+
+/// A shell's own wrapper: `bash -lc '…'`, `sh -c "…"`.
+final RegExp _shellWrapper = RegExp(
+  r"""^(?:/\S*/)?(?:ba|z|da)?sh\s+-[a-z]*c\s+(['"])([\s\S]*)\1$""",
+);
+
+/// A background process's command as one readable line (el propietario, Fold 14060:
+/// a loop over several lines was shown as «for»): its lines joined (with
+/// «; » where one ends a command), its spaces collapsed, a shell's
+/// wrapper taken off. Null when what is left is no name (empty, or a shell
+/// construct by itself): its row then says what it is in words.
+String? processDisplayName(String command) {
+  var text = command.trim();
+  final wrapped = _shellWrapper.firstMatch(text);
+  if (wrapped != null) text = wrapped.group(2)!.trim();
+  final out = StringBuffer();
+  for (final raw in text.split('\n')) {
+    final line = raw.trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (line.isEmpty) continue;
+    if (out.isEmpty) {
+      out.write(line);
+      continue;
+    }
+    final before = out.toString();
+    if (_continues.hasMatch(before) || before.endsWith(';')) {
+      final kept = before.endsWith('\\')
+          ? before.substring(0, before.length - 1).trimRight()
+          : before;
+      out
+        ..clear()
+        ..write('$kept $line');
+    } else {
+      out.write('; $line');
+    }
+  }
+  var name = out.toString().trim();
+  // Hoja v58 (the owner): the real command, never the «cd» that leads to it nor
+  // the variables set for it: «cd /app && flutter test» is «flutter test».
+  for (;;) {
+    final lead = _leadingCdOrEnv.firstMatch(name);
+    if (lead == null) break;
+    name = name.substring(lead.end).trim();
+  }
+  if (name.isEmpty ||
+      _shellConstructs.contains(name) ||
+      _bareCd.hasMatch(name)) {
+    return null;
+  }
+  return name;
+}
+
+/// A `cd DIR &&` (or `;`) or a `NAME=value` before the command.
+final RegExp _leadingCdOrEnv = RegExp(
+  r'^(?:cd(?:\s+\S+)?\s*(?:&&|;)\s*|[A-Za-z_][A-Za-z0-9_]*=\S*\s+)',
+);
+
+/// A «cd» alone, with its directory or not: not a name.
+final RegExp _bareCd = RegExp(r'^cd(?:\s+\S+)?$');
 
 /// What of the running work a change is about.
 enum RunningWorkKind { subagent, process, loop, goal }
@@ -787,12 +1100,12 @@ final class RunningWorkChange {
     }
 
     // Loops have no name of their own: their number says it.
-    if (after.schedules.length < before.schedules.length) {
+    if (after.liveSchedules.length < before.liveSchedules.length) {
       ended ??= const RunningWorkChange(
         RunningWorkEvent.ended,
         kind: RunningWorkKind.loop,
       );
-    } else if (after.schedules.length > before.schedules.length) {
+    } else if (after.liveSchedules.length > before.liveSchedules.length) {
       started ??= const RunningWorkChange(
         RunningWorkEvent.started,
         kind: RunningWorkKind.loop,
@@ -800,8 +1113,9 @@ final class RunningWorkChange {
     }
 
     // The goal.
-    final goalBefore = before.goal;
-    final goalAfter = after.goal;
+    // A paused goal is still listed: pausing it is not its end.
+    final goalBefore = before.liveGoal ?? before.pausedGoal;
+    final goalAfter = after.liveGoal ?? after.pausedGoal;
     if (goalBefore != null && goalAfter == null) {
       ended ??= RunningWorkChange(
         RunningWorkEvent.ended,

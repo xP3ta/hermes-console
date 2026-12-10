@@ -379,6 +379,29 @@ void main() {
     expect(chat.stopConfirmationOnlyBackground, isFalse);
   });
 
+  // Review of «Terminados»: the server leaves a finished loop «done» until
+  // it is cleared. Nothing runs: the composer must not hold Stop for it.
+  test('a loop the server left done is nothing to stop', () async {
+    final gateway = _StopGateway()..running = false;
+    final chat = await _hydrateBackgroundChat(gateway);
+    addTearDown(chat.dispose);
+    addTearDown(gateway.close);
+    gateway.emitControlUpdate(const {
+      'loop': {
+        'status': 'done',
+        'interval_seconds': 300,
+        'ticks_fired': 9,
+        'awaiting_response': false,
+      },
+      'revision': 'loop-done',
+    });
+    await Future<void>.delayed(Duration.zero);
+
+    expect(chat.sessionActivity.schedules, hasLength(1));
+    expect(chat.sessionActivity.active, isFalse);
+    expect(chat.canStopSessionWork, isFalse);
+  });
+
   test('schedule-only Stop confirms zero remaining background work', () async {
     final gateway = _StopGateway()..running = false;
     final chat = await _hydrateBackgroundChat(gateway);

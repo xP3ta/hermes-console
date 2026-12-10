@@ -838,6 +838,10 @@ class SessionArchive extends ChangeNotifier {
   /// Latest local intent per field and session; an answer that belongs to
   /// an older intent never touches the state.
   int _intentSeq = 0;
+
+  /// The generation of the last «mark unread» asked per logical id: what
+  /// [markSessionReadOnLeave] must not undo, kept after its overlay goes.
+  final Map<String, int> _unreadAsked = {};
   final Map<String, int> _intents = {};
 
   /// One write per field and session at a time, in intent order, so the
@@ -1233,6 +1237,11 @@ class SessionArchive extends ChangeNotifier {
     if (!canToggleUnread(session)) return Future.value();
     final id = session.logicalId;
     final generation = _newIntent(_unreadField, id);
+    if (unread) {
+      _unreadAsked[id] = generation;
+    } else {
+      _unreadAsked.remove(id);
+    }
     _unreadOverlay[id] = _StateOverlay(unread, generation);
     _changed();
     return _serialized<void>(_intentKey(_unreadField, id), () async {
@@ -1268,10 +1277,60 @@ class SessionArchive extends ChangeNotifier {
   /// Opening a session marks it read on the server when it shows unread
   /// (Desktop `clearUnreadOnOpen`: on every open, no debounce). Best effort:
   /// a failure only leaves the dot until the next read.
+  ///
+  /// The owner, 09-dic («no sé qué chat no he leído»): it also seeds the read
+  /// watermark of a chat the server never tracked (`last_read_at` NULL,
+  /// which Hermes reads as read: such a chat can never turn unread). Measured
+  /// on the owner's server: 564 of 575 sessions had none, so «SIN LEER»
+  /// was always empty. Once seeded, a reply after it shows unread.
   Future<void> markSessionReadOnOpen(Session session) async {
-    if (!isSessionUnread(session) || !canToggleUnread(session)) return;
+    if (!canToggleUnread(session)) return;
+    final untracked = session.unread == false && session.lastReadAt == null;
+    if (!isSessionUnread(session) && !untracked) return;
     try {
       await setSessionUnread(session, false);
+    } catch (_) {}
+  }
+
+  /// Where the state writes stand now: a chat passes it back to
+  /// [markSessionReadOnLeave] as `since`, the moment it was opened.
+  int get readStateMark => _intentSeq;
+
+  /// Leaving a chat stamps its read watermark (`last_read_at` = now): what
+  /// the reader saw while it was open is read, and what the agent answers
+  /// after they left shows unread (the «SIN LEER» block). A chat started on
+  /// this device is still the local draft it was opened as: [storedId], the
+  /// id the server gave it, and [profile], the one it was started under,
+  /// are written instead; while it is the draft's own id nothing was sent
+  /// and there is nothing to stamp. A «mark unread» asked after [since]
+  /// (the [readStateMark] taken on opening) is kept: the reader asked for
+  /// it with the chat open. Not the row's own `unread`: the chat holds the
+  /// row as it was opened, stale by now. Best effort.
+  Future<void> markSessionReadOnLeave(
+    Session session, {
+    String? storedId,
+    String? profile,
+    int since = 0,
+  }) async {
+    var row = session;
+    final stored = storedId?.trim() ?? '';
+    if (session.isUnpersistedMobileDraft) {
+      if (stored.isEmpty || stored == session.id) return;
+      final owner = profile?.trim();
+      // The persisted row: its server id and profile, a turn sent, no
+      // draft source (only the id and profile reach the PATCH).
+      row = session.copyWith(
+        id: stored,
+        source: 'mobile',
+        profile: owner == null || owner.isEmpty ? null : owner,
+        unread: session.unread ?? false,
+        messageCount: session.messageCount > 0 ? session.messageCount : 1,
+      );
+    }
+    if (!canToggleUnread(row)) return;
+    if ((_unreadAsked[row.logicalId] ?? -1) > since) return;
+    try {
+      await setSessionUnread(row, false);
     } catch (_) {}
   }
 

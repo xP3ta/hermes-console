@@ -1,0 +1,28 @@
+{
+  "event": "subagent.start",
+  "frame": {
+    "jsonrpc": "2.0",
+    "method": "event",
+    "params": {
+      "type": "subagent.start",
+      "session_id": "cas_C0deAAAAAAAAAAAAAAAAAA",
+      "seq": 62,
+      "payload": {
+        "goal": "Comprobar el cierre de sesión",
+        "task_count": 1,
+        "task_index": 0,
+        "subagent_id": "sa-0-1a2b3c4d",
+        "child_session_id": "cas_He1perAAAAAAAAAAAAAAAA",
+        "delegation_id": "dlg-9f8e7d6c",
+        "depth": 0,
+        "origin": "requested",
+        "agent": "codex",
+        "name": "Codex",
+        "status": "running",
+        "accepting_steer": true,
+        "can_stop": true
+      }
+    }
+  },
+  "notes": "§10.17. Same payload names as Hermes' SubagentEventPayload."
+}

@@ -16,6 +16,31 @@ import 'app_theme.dart';
 export '../design/tokens.dart';
 export 'motion.dart' show HermesMotion;
 
+/// Ink a glyph falls back to with no colour of its own and no [IconTheme]
+/// colour: black, as Flutter's own icons do.
+abstract final class HermesInk {
+  static const Color fallback = Color(0xFF000000);
+}
+
+/// Timings that came with 1.5.0's live turn and agents' sheet (token
+/// ratchet, ronda 1 tramo 4b): literals moved here, not new ones.
+abstract final class HermesLiveTiming {
+  /// T3's shimmer: the sweep of its 12 steps and the rest after it
+  /// (work-shimmer-steps.ts:1-2).
+  static const Duration shimmerSweep = Duration(milliseconds: 1350);
+  static const Duration shimmerPause = Duration(milliseconds: 1450);
+
+  /// How long the agents' half sheet waits for the keyboard to go.
+  static const Duration halfSheetKeyboardWait = Duration(milliseconds: 600);
+}
+
+/// Shades with no theme role (token ratchet, ronda 1 tramo 4b).
+abstract final class HermesShade {
+  /// T3's `shadow-black/10` under the work capsule
+  /// (floating-working-control.tsx:348).
+  static const Color black10 = Color(0x1A000000);
+}
+
 /// Visible sizes of controls (§3.7). The touch target is always
 /// [HermesSpace.tap] (48), whatever is drawn.
 abstract final class HermesSize {

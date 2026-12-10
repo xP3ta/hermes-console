@@ -57,6 +57,67 @@ void main() {
       expect(status.untrackedOnly, isTrue);
     });
 
+    // Pixel, APK 14075 (hermes-console, rama backup/turn-recovery-wip-…):
+    // `git status --short` = `?? .hermes/` y `?? .worktrees/`. Two folders
+    // git does not follow, collapsed, with nothing counted: no change.
+    test('untracked folders and always-hidden paths are not counted', () {
+      final status = GitRepoStatus.tryParse({
+        'branch': 'backup/turn-recovery-wip-20260914',
+        'defaultBranch': 'main',
+        'untracked': 2,
+        'unstaged': 2,
+        'changed': 2,
+        'added': 0,
+        'removed': 0,
+        'files': [
+          {'path': '.hermes/', 'untracked': true, 'unstaged': true},
+          {'path': '.worktrees/', 'untracked': true, 'unstaged': true},
+        ],
+      })!;
+      expect(status.changed, 0);
+      expect(status.untracked, 0);
+      expect(status.untrackedOnly, isFalse);
+      // A branch switch still says what git carries.
+      expect(status.dirty, 2);
+
+      // A new file and a tracked edit stay; a folder, and what the review
+      // list hides (dist/), go.
+      final mixed = GitRepoStatus.tryParse({
+        'branch': 'main',
+        'untracked': 2,
+        'unstaged': 3,
+        'changed': 4,
+        'added': 5,
+        'files': [
+          {'path': '.hermes/', 'untracked': true},
+          {'path': 'lib/nuevo.dart', 'untracked': true},
+          {'path': 'lib/a.dart', 'untracked': false},
+          {'path': 'dist/app.js', 'untracked': false},
+        ],
+      })!;
+      expect(mixed.changed, 2);
+      expect(mixed.untracked, 1);
+      expect(mixed.dirty, 4);
+
+      // Only the tools' own folders are hidden: a new folder of the
+      // agent's (`lib/feature/`) is a change, and a followed file under
+      // `.hermes/` too.
+      final folders = GitRepoStatus.tryParse({
+        'branch': 'main',
+        'untracked': 3,
+        'changed': 4,
+        'files': [
+          {'path': '.hermes/', 'untracked': true},
+          {'path': 'sub/.worktrees/', 'untracked': true},
+          {'path': 'lib/feature/', 'untracked': true},
+          {'path': '.hermes/config.json', 'untracked': false},
+        ],
+      })!;
+      expect(folders.changed, 2);
+      expect(folders.untracked, 1);
+      expect(const GitRepoStatus(changed: 3).dirty, 3);
+    });
+
     test('a clean repository has no counts to show', () {
       final status = GitRepoStatus.tryParse({'branch': 'main', 'changed': 0})!;
       expect(status.changed, 0);
@@ -341,13 +402,15 @@ void main() {
       expect(staged('it'), 'Preparato');
     });
 
-    test('C-G11: the uncommitted and branch scopes, no last-turn one', () {
+    test('C-G11: uncommitted, branch and (1.5.0) last-turn scopes', () {
       expect(GitReviewScope.values, [
         GitReviewScope.uncommitted,
         GitReviewScope.branch,
+        GitReviewScope.lastTurn,
       ]);
       expect(GitReviewScope.uncommitted.wire, 'uncommitted');
       expect(GitReviewScope.branch.wire, 'branch');
+      expect(GitReviewScope.lastTurn.wire, 'lastTurn');
     });
   });
 }

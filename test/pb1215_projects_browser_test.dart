@@ -104,14 +104,33 @@ void main() {
   });
 
   group('root', () {
-    testWidgets('projects are folders: name and a short "N chats · when"', (
-      tester,
-    ) async {
+    // v57: the grey line is the latest chat and when; the count sits on the
+    // right of the row.
+    testWidgets('projects are folders: name, latest chat · when, and how '
+        'many', (tester) async {
       await _pump(tester, Pj1215FakeProjectsGateway.sample());
 
       expect(find.text('Hermes Console'), findsOneWidget);
-      expect(find.text('7 chats · hace 20 min'), findsOneWidget);
-      expect(find.text('3 chats · hace 5 h'), findsOneWidget);
+      expect(find.text('Rediseñar Proyectos · hace 20 min'), findsOneWidget);
+      expect(
+        find.descendant(of: _folder('p_console'), matching: find.text('7')),
+        findsOneWidget,
+      );
+      // homelab lists no chat in the overview: just when.
+      expect(
+        find.descendant(
+          of: _folder('/srv/work/homelab'),
+          matching: find.text('hace 5 h'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: _folder('/srv/work/homelab'),
+          matching: find.text('3'),
+        ),
+        findsOneWidget,
+      );
       // No raw path as row text, no per-row overflow menu, no intro prose.
       expect(find.text('~/code/hermes-console'), findsNothing);
       expect(
@@ -182,9 +201,10 @@ void main() {
       expect(iconsIn(sub), findsNothing);
     });
 
-    testWidgets('folders carry no status dot', (tester) async {
+    testWidgets('the active project carries no status dot', (tester) async {
       await _pump(tester, Pj1215FakeProjectsGateway.sample());
-      // p_console is the active project: still no badge or dot on its row.
+      // p_console is the active project: still no badge or dot on its row
+      // (v57's green dot is for a chat that works, none does here).
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('pj1215-card-p_console')),
@@ -209,7 +229,14 @@ void main() {
         find.descendant(of: other, matching: find.text('Otros chats')),
         findsOneWidget,
       );
-      expect(find.text('4 chats sin carpeta · hace 1 h'), findsOneWidget);
+      expect(
+        find.descendant(of: other, matching: find.text('hace 1 h')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: other, matching: find.text('4')),
+        findsOneWidget,
+      );
       final ys = [
         for (final id in ['p_console', 'p_notes', '/srv/work/homelab'])
           tester.getTopLeft(_folder(id)).dy,
@@ -510,7 +537,7 @@ void main() {
         Pj1215FakeProjectsGateway.sample(),
         locale: const Locale('en'),
       );
-      expect(find.text('7 chats · 20 min ago'), findsOneWidget);
+      expect(find.text('Rediseñar Proyectos · 20 min ago'), findsOneWidget);
       expect(find.text('Other chats'), findsOneWidget);
     });
   });

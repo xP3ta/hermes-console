@@ -7,14 +7,13 @@ import 'package:hermes_android/core/services/session_reconciler.dart'
 import 'package:hermes_android/core/models/session_activity.dart';
 import 'package:hermes_android/core/models/subagent_activity.dart';
 import 'package:hermes_android/core/theme/app_theme.dart';
-import 'package:hermes_android/core/widgets/chat/chat_pinned_prompt_header.dart';
-import 'package:hermes_android/core/widgets/chat/chat_queue_chip.dart';
+import 'package:hermes_android/core/widgets/chat/console_work_pill.dart';
+import 'package:hermes_android/core/widgets/chat/work_provider_logos.dart';
 import 'package:hermes_android/core/widgets/chat/tool_steps_summary.dart';
 import 'package:hermes_android/core/widgets/chat_event_cards.dart';
 import 'package:hermes_android/core/widgets/chat_turn_activity.dart';
 import 'package:hermes_android/core/widgets/subagent_activity_card.dart';
 import 'package:hermes_android/l10n/app_localizations.dart';
-import 'package:hermes_android/core/design/hicons.dart';
 
 final _start = DateTime(2026, 11, 6);
 final _now = _start.add(const Duration(seconds: 18));
@@ -128,33 +127,23 @@ Widget _delegates({
 }) => SizedBox(
   height: 520,
   child: Align(
-  alignment: Alignment.bottomCenter,
-  child: SubagentActivityCard(
-    capsule: true,
-    capsulePadding: const EdgeInsets.symmetric(horizontal: 16),
-    activities: agents,
-    now: _now,
-    turnSnapshot: ActivitySnapshot(
-      turnActive: true,
-      turnStartedAt: _start,
-      processes: processes,
+    alignment: Alignment.bottomCenter,
+    child: SubagentActivityCard(
+      capsule: true,
+      capsulePadding: const EdgeInsets.symmetric(horizontal: 16),
+      activities: agents,
+      now: _now,
+      turnSnapshot: ActivitySnapshot(
+        turnActive: true,
+        turnStartedAt: _start,
+        processes: processes,
+      ),
+      onStop: stop,
+      queuedCount: 1,
+      queueSectionBuilder: (_) => const Text('QUEUE MUST STAY BELOW'),
+      canSteer: (_) => false,
     ),
-    onStop: stop,
-    queuedCount: 1,
-    queueSectionBuilder: (_) => const Text('QUEUE MUST STAY BELOW'),
-    canSteer: (_) => false,
   ),
-),
-);
-
-Widget _jump(VoidCallback tap) => ChatPinnedPromptHeader(
-  youLabel: 'Tú',
-  text: 'Prueba de interfaz',
-  attachmentCount: 0,
-  semanticLabel: 'Saltar a mi mensaje',
-  hideLabel: 'Ocultar',
-  onTap: tap,
-  onHide: () {},
 );
 
 void main() {
@@ -168,10 +157,9 @@ void main() {
       );
       final row = find.byKey(const ValueKey('chat-inline-activity'));
       expect(row, findsOneWidget);
-      // The live look (9 nov): while tools run, the window of actions
-      // hangs under the card, so the reply rests lower than with no step.
-      // What must not move it is a change of PHASE: it is measured on the
-      // first phase and every other one must keep it.
+      // While tools run, the window of actions hangs under the row, so the
+      // reply rests lower than with no step. A change of PHASE moves it
+      // only by the line of the action in hand (v34).
       Offset? resting;
       for (final (phase, snapshot) in [
         (
@@ -220,23 +208,53 @@ void main() {
         );
         await tester.pump(const Duration(milliseconds: 400));
         expect(row, findsOneWidget);
-        // The delegated children live in the capsule: no cards under the
-        // row, and nothing moves the reply.
+        // Reescrito en L9 (el propietario, 04-dic: el chat añade la tarjeta de
+        // subagente de T3 sin quitar nada). Antes: «the delegated children
+        // live in the capsule: no cards under the row, and nothing moves
+        // the reply». Sigue: el diseño B no se monta. Cambia: con hijos,
+        // sus tarjetas T3 van bajo la fila y la respuesta baja su alto.
         expect(
           find.byKey(const ValueKey('delegated-child-cards')),
           findsNothing,
         );
+        final cardsFinder = find.byKey(const ValueKey('turn-subagent-cards'));
+        expect(
+          cardsFinder,
+          snapshot.subagents.isEmpty ? findsNothing : findsOneWidget,
+          reason: phase,
+        );
+        final cards = cardsFinder.evaluate().isEmpty
+            ? 0.0
+            : tester.getSize(cardsFinder).height;
+        // v34 (the owner, 2 dic): a phase that runs an action says it on its
+        // own line under «Trabajando N s»; the reply moves by that line and
+        // nothing else.
+        final action = find.byKey(const ValueKey('live-turn-running'));
+        final line = action.evaluate().isEmpty
+            ? 0.0
+            : tester.getSize(action).height;
         final anchor = tester.getTopLeft(
           find.byKey(const ValueKey('reply-anchor')),
         );
-        resting ??= anchor;
-        expect(anchor, resting);
+        resting ??= anchor - Offset(0, line + cards);
+        expect(anchor, resting + Offset(0, line + cards), reason: phase);
         expect(find.text(phase), findsOneWidget);
         expect(find.byKey(const ValueKey('turn-step-card-t0')), findsNothing);
         expect(find.byKey(const ValueKey('live-turn-window')), findsOneWidget);
-        expect(find.text('2 herramientas'), findsOneWidget);
+        // v34 (the owner, 2 dic; T3 real-08): no tool count in the live row.
+        expect(find.text('2 herramientas'), findsNothing);
+        expect(
+          find.byKey(const ValueKey('chat-inline-activity-count')),
+          findsNothing,
+        );
       }
-      expect(tester.getSize(row).height, 48);
+      // Writing says what it does in its one line: no line of action under
+      // it, the row is the line alone.
+      expect(find.byKey(const ValueKey('live-turn-running')), findsNothing);
+      expect(
+        tester.getSize(row).height,
+        tester.getSize(find.byKey(const ValueKey('live-turn-card'))).height,
+      );
       await tester.tap(row);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 80));
@@ -344,55 +362,46 @@ void main() {
   );
 
   testWidgets(
-    'queue is a small glass chip with independent open and remove targets',
+    'queue is a segment of the flat pill with independent open targets',
     (tester) async {
-      var opened = 0;
-      var removed = 0;
+      // Owner's v30: the queue chip became the one pill's «N en cola»
+      // segment. Its own tap opens the queue (where a message is removed);
+      // the rest of the pill opens the work sheet.
+      var queueOpened = 0;
+      var sheetOpened = 0;
       await tester.pumpWidget(
         _host(
-          ChatQueueChip(
-            text: 'Y después resúmelo',
-            onOpen: () => opened++,
-            onRemove: () => removed++,
+          ConsoleWorkPill(
+            working: true,
+            agents: const ConsoleWorkPillAgents(
+              providers: [],
+              live: 1,
+              total: 2,
+              settled: 0,
+              turnActive: true,
+              latestTurn: true,
+            ),
+            queued: 2,
+            onTap: () => sheetOpened++,
+            onQueueTap: () => queueOpened++,
           ),
         ),
       );
-      final chip = find.byKey(const ValueKey('chat-queue-chip'));
-      expect(chip, findsOneWidget);
-      expect(tester.getSize(chip).height, 48);
+      final pill = find.byKey(const ValueKey('work-pill'));
+      expect(pill, findsOneWidget);
+      expect(tester.getSize(pill).height, ConsoleWorkPill.height);
+      final queue = find.byKey(const ValueKey('work-pill-queue'));
       expect(
-        tester.getSize(find.byKey(const ValueKey('chat-queue-glass'))).height,
-        28,
+        find.descendant(of: queue, matching: find.text('2 en cola')),
+        findsOneWidget,
       );
-      await tester.tap(find.byKey(const ValueKey('chat-queue-open')));
-      await tester.tap(find.byKey(const ValueKey('chat-queue-remove')));
-      expect(opened, 1);
-      expect(removed, 1);
-      expect(
-        tester.getSize(find.byKey(const ValueKey('chat-queue-remove'))).width,
-        greaterThanOrEqualTo(48),
-      );
-    },
-  );
-
-  testWidgets(
-    'jump is round at rest and briefly reveals the prompt when tapped',
-    (tester) async {
-      var taps = 0;
-      await tester.pumpWidget(_host(_jump(() => taps++), reduced: false));
-      final button = find.byKey(const ValueKey('chat-jump-to-prompt'));
-      expect(button, findsOneWidget);
-      expect(tester.getSize(button), const Size(48, 48));
-      expect(find.textContaining('Prueba de interfaz'), findsNothing);
-      expect(find.byIcon(HIcons.arrow_upward_rounded), findsOneWidget);
-      await tester.tap(button);
-      await tester.pump(const Duration(milliseconds: 300));
-      expect(taps, 1);
-      expect(find.textContaining('Prueba de interfaz'), findsOneWidget);
-      expect(tester.getSize(button).width, greaterThan(48));
-      await tester.pump(const Duration(seconds: 2));
-      await tester.pumpAndSettle();
-      expect(tester.getSize(button), const Size(48, 48));
+      await tester.tap(find.byKey(const ValueKey('work-pill-queue-tap')));
+      expect(queueOpened, 1);
+      expect(sheetOpened, 0);
+      // v34: no «Trabajando» segment; the agents' opens the sheet.
+      await tester.tap(find.byKey(const ValueKey('work-pill-agents')));
+      expect(queueOpened, 1);
+      expect(sheetOpened, 1);
     },
   );
 
@@ -412,10 +421,7 @@ void main() {
         ),
       );
       // The children are in the capsule, never cards in the turn's flow.
-      expect(
-        find.byKey(const ValueKey('delegated-child-cards')),
-        findsNothing,
-      );
+      expect(find.byKey(const ValueKey('delegated-child-cards')), findsNothing);
       final before = tester.getTopLeft(
         find.byKey(const ValueKey('reply-anchor')),
       );
@@ -488,8 +494,9 @@ void main() {
       expect(find.textContaining('Falló'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('delegates-capsule')));
       await tester.pumpAndSettle();
-      Navigator.of(tester.element(find.byKey(const ValueKey('subagent-panel'))))
-          .pop();
+      Navigator.of(
+        tester.element(find.byKey(const ValueKey('subagent-panel'))),
+      ).pop();
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('delegates-capsule')), findsNothing);
       await tester.pumpWidget(const SizedBox());
@@ -517,30 +524,17 @@ void main() {
     },
   );
 
-  testWidgets('inline row and jump expose descriptive accessible tap actions', (
+  testWidgets('inline row exposes a descriptive accessible label', (
     tester,
   ) async {
     final semantics = tester.ensureSemantics();
     try {
-      await tester.pumpWidget(
-        _host(
-          Column(
-            children: [
-              _turn(headline: 'Ejecutando date'),
-              _jump(() {}),
-            ],
-          ),
-        ),
-      );
+      await tester.pumpWidget(_host(_turn(headline: 'Ejecutando date')));
       expect(
         tester
             .getSemantics(find.byKey(const ValueKey('chat-inline-activity')))
             .label,
         contains('Ejecutando date'),
-      );
-      expect(
-        find.bySemanticsLabel('Saltar a mi mensaje: Tú · Prueba de interfaz'),
-        findsOneWidget,
       );
     } finally {
       semantics.dispose();
@@ -568,37 +562,40 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  test('observed child counts survive a sparse history read and never transfer to a new turn', () {
-    final memory = TurnActivityMemory();
-    memory.observeDelegates(1, 2);
-    memory.observeDelegates(1, 1);
-    final rich = memory.withDelegates({
-      'id': 'answer-1',
-      'role': 'assistant',
-      'content': 'Respuesta',
-      assistantActivityTraceKey: [
-        {
-          'id': 't1',
-          'kind': 'tool',
-          'label': 'terminal',
-          'status': 'completed',
-        },
-      ],
-    }, 1);
-    memory.settle(rich);
-    final reread = memory.settle({
-      'id': 'answer-1',
-      'role': 'assistant',
-      'content': 'Respuesta',
-    });
-    expect(reread[TurnActivityMemory.delegatedCountKey], 2);
-    expect(
-      memory
-          .withDelegates({'id': 'answer-2'}, 2)
-          .containsKey(TurnActivityMemory.delegatedCountKey),
-      isFalse,
-    );
-  });
+  test(
+    'observed child counts survive a sparse history read and never transfer to a new turn',
+    () {
+      final memory = TurnActivityMemory();
+      memory.observeDelegates(1, 2);
+      memory.observeDelegates(1, 1);
+      final rich = memory.withDelegates({
+        'id': 'answer-1',
+        'role': 'assistant',
+        'content': 'Respuesta',
+        assistantActivityTraceKey: [
+          {
+            'id': 't1',
+            'kind': 'tool',
+            'label': 'terminal',
+            'status': 'completed',
+          },
+        ],
+      }, 1);
+      memory.settle(rich);
+      final reread = memory.settle({
+        'id': 'answer-1',
+        'role': 'assistant',
+        'content': 'Respuesta',
+      });
+      expect(reread[TurnActivityMemory.delegatedCountKey], 2);
+      expect(
+        memory
+            .withDelegates({'id': 'answer-2'}, 2)
+            .containsKey(TurnActivityMemory.delegatedCountKey),
+        isFalse,
+      );
+    },
+  );
 
   testWidgets(
     'chat controls fit widths, scale, direction, themes and nine locales',
@@ -629,20 +626,28 @@ void main() {
                           agents: [_agent('a'), _agent('b')],
                           processes: [_process],
                         ),
-                        Align(
-                          alignment: AlignmentDirectional.centerEnd,
-                          child: _jump(() {}),
-                        ),
                         _turn(
                           headline: 'Ejecutando un comando largo',
                           events: [_tool(0)],
                         ),
-                        ChatQueueChip(
-                          text:
-                              'Una entrada muy larga para comprobar el espacio disponible ' *
-                              3,
-                          onOpen: () {},
-                          onRemove: () {},
+                        // The one pill, every segment at once.
+                        ConsoleWorkPill(
+                          working: true,
+                          agents: const ConsoleWorkPillAgents(
+                            providers: [
+                              WorkProvider.claude,
+                              WorkProvider.codex,
+                              WorkProvider.hermes,
+                            ],
+                            live: 2,
+                            total: 3,
+                            settled: 1,
+                            turnActive: true,
+                            latestTurn: true,
+                          ),
+                          queued: 12,
+                          onTap: () {},
+                          onQueueTap: () {},
                         ),
                       ],
                     ),
@@ -656,22 +661,20 @@ void main() {
                   find.byKey(const ValueKey('chat-inline-activity')),
                   findsOneWidget,
                 );
+                for (final key in ['work-pill-agents', 'work-pill-queue']) {
+                  expect(find.byKey(ValueKey(key)), findsOneWidget);
+                }
+                // v34 (T3): what runs is said in the chat, not the pill.
+                expect(
+                  find.byKey(const ValueKey('work-pill-status')),
+                  findsNothing,
+                );
                 expect(
                   tester.takeException(),
                   isNull,
                   reason: '$size $scale $locale rtl=$rtl light=$light',
                 );
                 if (scale == 2.0) {
-                  await tester.tap(
-                    find.byKey(const ValueKey('chat-jump-to-prompt')),
-                  );
-                  await tester.pump();
-                  expect(
-                    tester.takeException(),
-                    isNull,
-                    reason:
-                        'expanded jump: $size $locale rtl=$rtl light=$light',
-                  );
                   await tester.ensureVisible(
                     find.byKey(const ValueKey('delegates-capsule')),
                   );

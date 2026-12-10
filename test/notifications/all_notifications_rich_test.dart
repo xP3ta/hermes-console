@@ -250,7 +250,8 @@ void main() {
     final row = sink.posts.single;
     expect(row['style'], 'row');
     expect(row['title'], 'QA aviso Console 2');
-    expect(row['text'], 'Terminó · 3 novedades hoy');
+    // #233: the first line collapsed, the rest when the row is expanded.
+    expect(row['text'], 'Terminó · 3 novedades hoy\nuna\ndos');
     expect(row['subText'], 'Tareas programadas');
     expect(row.containsKey('largeIconPath'), isFalse);
     expect(row['accent'], RichAccent.done);

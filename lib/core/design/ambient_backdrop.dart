@@ -4,13 +4,14 @@
 // page the blur and the refraction of the header, the dock and the composer
 // have nothing to bend. This paints, under every page, the page colour with
 // one faint glow of that same colour (a few per cent lighter on a dark page,
-// darker on a light one): nearly flat, with some depth. With the glass off,
-// in high contrast and in the Outline style the page is completely flat.
+// darker on a light one): nearly flat, with some depth. With the glass off
+// and in the Outline style the page is completely flat.
 //
 // It is one layer under the route (a page and its own light move together
 // when the route does), static, and drawn once: a scroll never repaints it.
-// It leaves a plain page where the system asks for high contrast and in the
-// terminal themes, whose look is flat on purpose.
+// It leaves a plain page in the terminal themes, whose look is flat on
+// purpose. The system's high contrast does not flatten it (r150-contraste,
+// The owner: the same look on every phone; see HermesContrast).
 import 'dart:math' as math;
 
 import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
@@ -20,7 +21,8 @@ import '../theme/app_theme.dart';
 import '../theme/glass_look.dart';
 import '../theme/theme_contrast.dart';
 import 'box_edge.dart';
-import 'tokens.dart' show HermesGel, HermesType;
+import 'hermes_contrast.dart';
+import 'tokens.dart' show HermesChrome, HermesGel, HermesType;
 
 /// Whether the app paints its pages over the ambient light at all.
 ///
@@ -33,12 +35,13 @@ abstract final class HermesAmbient {
 /// The glass the surfaces of [context] wear, or null when they wear none.
 ///
 /// The level is the user's ([GlassLookScope]); the theme may bring it down
-/// ([GlassMaterial.resolve]). High contrast, the themes that outline their
-/// resting controls and a page painted without the ambient light stay flat:
-/// glass over a flat page has nothing to show.
+/// ([GlassMaterial.resolve]). The themes that outline their resting
+/// controls and a page painted without the ambient light stay flat: glass
+/// over a flat page has nothing to show. The system's high contrast does
+/// not ([HermesContrast]).
 abstract final class HermesGlassLook {
   static GlassMaterial? of(BuildContext context) {
-    if (!HermesAmbient.enabled || MediaQuery.highContrastOf(context)) {
+    if (!HermesAmbient.enabled || HermesContrast.isHigh(context)) {
       return null;
     }
     final theme = Theme.of(context);
@@ -76,6 +79,8 @@ abstract final class HermesGlassLook {
   /// The body of a piece of glass: [fill] (the group or card body) with the
   /// glint of the top. Its contour, rims and shadow are [HermesBoxEdges]'s:
   /// the box leaves [HermesGel.rimWidth] all round for the contour.
+  ///
+  /// Solid (L3): the body is its fill, without the glint.
   static BoxDecoration decoration(
     GlassMaterial glass,
     BorderRadius radius, {
@@ -83,7 +88,9 @@ abstract final class HermesGlassLook {
   }) => BoxDecoration(
     color: fill ?? glass.groupFill,
     borderRadius: radius,
-    gradient: sheen(glass, fill: fill ?? glass.groupFill),
+    gradient: HermesChrome.solid
+        ? null
+        : sheen(glass, fill: fill ?? glass.groupFill),
   );
 
   /// The body of a small choice (a mode button, a chip-like option): the glass
@@ -220,9 +227,9 @@ class _HermesAmbientBackdropState extends State<HermesAmbientBackdrop> {
   Widget build(BuildContext context) {
     if (!HermesAmbient.enabled) return widget.child;
     final colors = Theme.of(context).hermes;
-    final flat = MediaQuery.highContrastOf(context) || colors.outlined;
-    // No glass (off, a theme whose ink does not read on it, high contrast,
-    // Outline) is a flat page: there is no other light to paint.
+    final flat = HermesContrast.isHigh(context) || colors.outlined;
+    // No glass (off, a theme whose ink does not read on it, Outline) is a
+    // flat page: there is no other light to paint.
     final glass = flat
         ? null
         : GlassMaterial.resolve(colors, GlassLookScope.levelOf(context));
@@ -406,7 +413,12 @@ ThemeData hermesAmbientTheme(ThemeData theme, {GlassLevel? level}) {
     colors,
     level ?? GlassLookPrefs.shared.level,
   );
-  final end = glass?.buttonEnd;
+  // Solid (L3): the primary button is the flat accent, no gradient.
+  final end = HermesChrome.solid ? null : glass?.buttonEnd;
+  // Solid (L3): Material's elevation paints no shadow under a dialog, a menu
+  // or a sheet; their hairline cuts them out. A null glass.shadow (a dark
+  // page) kept the base theme's black shadow under the menus.
+  final shadow = HermesChrome.solid ? Colors.transparent : glass?.shadow;
   final filled = theme.filledButtonTheme.style;
   return theme.copyWith(
     scaffoldBackgroundColor: Colors.transparent,
@@ -419,19 +431,19 @@ ThemeData hermesAmbientTheme(ThemeData theme, {GlassLevel? level}) {
     dialogTheme: glass == null
         ? null
         : theme.dialogTheme.copyWith(
-            shadowColor: glass.shadow,
+            shadowColor: shadow,
             shape: _glassShape(theme.dialogTheme.shape, glass),
           ),
     popupMenuTheme: glass == null
         ? null
         : theme.popupMenuTheme.copyWith(
-            shadowColor: glass.shadow,
+            shadowColor: shadow,
             shape: _glassShape(theme.popupMenuTheme.shape, glass),
           ),
     bottomSheetTheme: glass == null
         ? null
         : theme.bottomSheetTheme.copyWith(
-            shadowColor: glass.shadow,
+            shadowColor: shadow,
             shape: _glassShape(theme.bottomSheetTheme.shape, glass),
           ),
     filledButtonTheme: end == null

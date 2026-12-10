@@ -1,0 +1,56 @@
+{
+  "method": "hosts.add",
+  "request": {
+    "jsonrpc": "2.0",
+    "id": 28,
+    "method": "hosts.add",
+    "params": {
+      "label": "Portátil del taller",
+      "host": "taller.example",
+      "user": "me",
+      "port": 22
+    }
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 28,
+    "result": {
+      "host": {
+        "id": "ssh_Lab0AAAAAAAAAAAAAAAAAA",
+        "kind": "ssh",
+        "label": "Portátil del taller",
+        "host": "taller.example",
+        "user": "me",
+        "port": 22,
+        "fingerprint": "SHA256:Q2xhdmUgZGUgZWplbXBsbyBwYXJhIHByb2JhcjEyMw",
+        "trusted": false,
+        "last_ok_at": null
+      }
+    }
+  },
+  "errors": [
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 29,
+        "method": "hosts.add",
+        "params": {
+          "label": "x",
+          "host": "nope.example",
+          "user": "me"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 29,
+        "error": {
+          "code": -32000,
+          "message": "could not reach nope.example:22",
+          "data": {
+            "reason": "host_unreachable"
+          }
+        }
+      }
+    }
+  ]
+}

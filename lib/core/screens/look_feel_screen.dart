@@ -7,6 +7,7 @@ import '../../l10n/app_localizations.dart';
 import '../../main.dart';
 import '../characters/bot_motion.dart';
 import '../feedback/haptics.dart';
+import '../services/connection_manager.dart';
 import '../services/drawer_swipe_prefs.dart';
 import '../services/font_size_service.dart';
 import '../theme/app_theme.dart';
@@ -19,23 +20,45 @@ import '../widgets/hermes_theme_reveal.dart';
 import '../widgets/hermes_ui.dart';
 import '../widgets/text_size_control.dart';
 import '../widgets/theme_color_picker.dart';
+import 'companion/mascotas_screen.dart';
+import 'settings_screen.dart'
+    show
+        ChatWallpaperTile,
+        SettingsCharactersTile,
+        SettingsDockTile,
+        SettingsHeaderTitleField,
+        SettingsLanguageEntry,
+        SettingsStartupDestinationTile,
+        SettingsUseDockTile;
 import 'themes_screen.dart';
 
-/// Look & Feel: the short list of appearance choices (mode, accent, light and
-/// dark background, font) with the effect on the whole app at once. The 42
-/// themes of the catalogue live one level down, in «Más temas».
+/// Aspecto (L7): the one screen of the look of the app, every control once.
+/// In order: mode, accent and background (the derived look, «tu estilo»),
+/// the row to the theme catalogue, font and text size, the chat's wallpaper,
+/// the dock, pets and characters, touch and gestures, and language, header
+/// name and start. Ajustes has one row to it and the deep link to
+/// [SettingsSection.appearance] ends here too.
 ///
-/// The rule between the two: a theme chosen in «Más temas» is in force and
-/// this screen says so («Tema: X» with a button back); touching Appearance,
-/// Accent or Background puts the derived Look & Feel in force again.
+/// The themes are one screen, one level down ([ThemesScreen], «Temas»), with
+/// the studio under it. The rule between the two: a theme chosen there is in
+/// force and this screen says so («Tema: X» with a button back); touching
+/// Appearance, Accent or Background puts the derived look in force again.
+///
+/// [connection] and [connManager] are for what belongs to the active
+/// profile (Personajes); without them that row is not offered.
 class LookFeelScreen extends StatefulWidget {
   const LookFeelScreen({
     super.key,
+    this.connection,
+    this.connManager,
     this.prefsForTesting,
     this.fontIdForTesting,
     this.onFontForTesting,
     this.fontSizeForTesting,
   });
+
+  final SavedConnection? connection;
+  final ConnectionManager? connManager;
 
   /// Tests drive the screen without a running [HermesApp].
   @visibleForTesting
@@ -118,6 +141,12 @@ class _LookFeelScreenState extends State<LookFeelScreen> {
     Navigator.of(
       context,
     ).push(MaterialPageRoute<void>(builder: (_) => const ThemesScreen()));
+  }
+
+  void _openPets() {
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => const MascotasScreen()));
   }
 
   /// Name of the theme in force when it is one of the list.
@@ -266,6 +295,19 @@ class _LookFeelScreenState extends State<LookFeelScreen> {
               ],
             ),
           ],
+          // The catalogue of themes: their one screen, the studio under it.
+          const SizedBox(height: HermesSpace.x4),
+          HermesGroup(
+            children: [
+              HermesNavRow(
+                key: const ValueKey('lfl-more-themes'),
+                icon: HIcons.palette_outlined,
+                title: strings.lflMoreThemes,
+                subtitle: strings.lflMoreThemesBody(AppTheme.presets.length),
+                onTap: _openMoreThemes,
+              ),
+            ],
+          ),
           // The faces that travel inside the app (AppFonts: Inter, Montserrat,
           // Nunito and JetBrains Mono) plus the system one; no font is ever
           // downloaded. Still to package before they can be offered: Manrope
@@ -293,8 +335,27 @@ class _LookFeelScreenState extends State<LookFeelScreen> {
             ),
           ],
           const SizedBox(height: HermesSpace.x4),
+          const HermesGroup(children: [ChatWallpaperTile()]),
+          HermesSectionHeader(strings.dockSettingsTitle),
+          const HermesGroup(
+            children: [SettingsUseDockTile(), SettingsDockTile()],
+          ),
+          HermesSectionHeader(strings.navCharactersPets),
           HermesGroup(
             children: [
+              HermesNavRow(
+                key: const ValueKey('lfl-pets'),
+                icon: HIcons.pets_outlined,
+                title: strings.petScreenTitle,
+                subtitle: strings.lflPetsSubtitle,
+                onTap: _openPets,
+              ),
+              if (widget.connection case final connection?)
+                if (widget.connManager case final connManager?)
+                  SettingsCharactersTile(
+                    connection: connection,
+                    connManager: connManager,
+                  ),
               // The group paints its body: the tile's ink needs a Material.
               Material(
                 type: MaterialType.transparency,
@@ -309,7 +370,7 @@ class _LookFeelScreenState extends State<LookFeelScreen> {
               ),
             ],
           ),
-          const SizedBox(height: HermesSpace.x4),
+          HermesSectionHeader(strings.lflTouchGestures),
           HermesGroup(
             children: [
               Material(
@@ -327,11 +388,6 @@ class _LookFeelScreenState extends State<LookFeelScreen> {
                   },
                 ),
               ),
-            ],
-          ),
-          const SizedBox(height: HermesSpace.x4),
-          HermesGroup(
-            children: [
               Material(
                 type: MaterialType.transparency,
                 child: HermesSwitchTile(
@@ -345,16 +401,12 @@ class _LookFeelScreenState extends State<LookFeelScreen> {
               ),
             ],
           ),
-          const SizedBox(height: HermesSpace.x4),
-          HermesGroup(
+          HermesSectionHeader(strings.lflGeneral),
+          const HermesGroup(
             children: [
-              HermesNavRow(
-                key: const ValueKey('lfl-more-themes'),
-                icon: HIcons.palette_outlined,
-                title: strings.lflMoreThemes,
-                subtitle: strings.lflMoreThemesBody(AppTheme.presets.length),
-                onTap: _openMoreThemes,
-              ),
+              SettingsLanguageEntry(),
+              SettingsHeaderTitleField(),
+              SettingsStartupDestinationTile(),
             ],
           ),
         ],

@@ -21,6 +21,22 @@ void main() {
     expect(EmbedConsentStore.shared.modeFor(EmbedType.youtube), EmbedMode.off);
   });
 
+  test(
+    'automatic preview cards default on and remember an explicit opt-out',
+    () async {
+      final prefs = await SharedPreferences.getInstance();
+      final store = EmbedConsentStore.forTesting(prefs);
+      expect(store.autoShowCards, isTrue);
+      await store.setAutoShowCards(false);
+      expect(EmbedConsentStore.forTesting(prefs).autoShowCards, isFalse);
+      await store.setAutoShowCards(true);
+      expect(EmbedConsentStore.forTesting(prefs).autoShowCards, isTrue);
+      expect(store.modeFor(EmbedType.youtube), EmbedMode.off);
+      await store.setAutoShowCards(false);
+      expect(EmbedConsentStore.forTesting(prefs).autoShowCards, isFalse);
+    },
+  );
+
   test('modes persist per type across a reload', () async {
     final prefs = await SharedPreferences.getInstance();
     final store = EmbedConsentStore.forTesting(prefs);

@@ -51,6 +51,9 @@ class _WsTestServer {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  // El binding instala un HttpClient simulado (siempre 400); estas pruebas
+  // hablan con un servidor real de loopback.
+  HttpOverrides.global = null;
 
   test('error público STT nunca incorpora el body remoto', () {
     final message = serverSttPublicErrorMessage({

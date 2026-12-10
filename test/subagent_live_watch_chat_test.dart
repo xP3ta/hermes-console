@@ -261,7 +261,8 @@ Future<void> _openChildFromActivity(
   WidgetTester tester,
   _WatchableGateway gateway,
 ) async {
-  await tester.tap(find.byKey(const ValueKey('delegates-capsule')));
+  // The one pill over the input (it replaced the capsule, owner 29 nov).
+  await tester.tap(find.byKey(const ValueKey('work-pill')));
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 400));
   await _selectChildFromActivity(tester, gateway);
@@ -424,10 +425,26 @@ void main() {
           await tester.pump(const Duration(milliseconds: 50));
         }
         expect(chat.isStreaming, isTrue);
-        final see = find.byKey(const ValueKey('delegates-capsule'));
+        // The one pill (the capsule before) is there and takes the tap;
+        // the failure it used to say is said by its sheet (coordinator,
+        // 29 nov: the chip only shows n/m).
+        final see = find.byKey(const ValueKey('work-pill'));
+        // The pill says how many agents are active and, after it, the
+        // capsule's words: the failure (and again in its sheet below).
+        expect(tester.getSemantics(see).label, contains('1 of 2'));
         expect(tester.getSemantics(see).label, contains('Failed'));
         expect(see.hitTestable(), findsOneWidget);
         await tester.tap(see);
+        for (var frame = 0; frame < 8; frame++) {
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('subagent-panel')),
+            matching: find.textContaining('Failed', findRichText: true),
+          ),
+          findsWidgets,
+        );
       } else {
         await tester.tap(find.byKey(const ValueKey('chat-settings-button')));
         await tester.pump();

@@ -1,0 +1,83 @@
+{
+  "method": "hosts.rescan",
+  "request": {
+    "jsonrpc": "2.0",
+    "id": 33,
+    "method": "hosts.rescan",
+    "params": {
+      "host": "ssh_Lab0AAAAAAAAAAAAAAAAAA"
+    }
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 33,
+    "result": {
+      "host": {
+        "id": "ssh_Lab0AAAAAAAAAAAAAAAAAA",
+        "kind": "ssh",
+        "label": "Portátil del taller",
+        "host": "taller.example",
+        "user": "me",
+        "port": 22,
+        "fingerprint": "SHA256:T3RyYSBjbGF2ZSBkZSBlamVtcGxvIHBhcmEgcHJvYmFy",
+        "trusted": false,
+        "last_ok_at": 1795800030.0
+      },
+      "changed": true,
+      "previous_fingerprint": "SHA256:Q2xhdmUgZGUgZWplbXBsbyBwYXJhIHByb2JhcjEyMw"
+    }
+  },
+  "examples": [
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 34,
+        "method": "hosts.rescan",
+        "params": {
+          "host": "ssh_Lab0AAAAAAAAAAAAAAAAAA"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 34,
+        "result": {
+          "host": {
+            "id": "ssh_Lab0AAAAAAAAAAAAAAAAAA",
+            "kind": "ssh",
+            "label": "Portátil del taller",
+            "host": "taller.example",
+            "user": "me",
+            "port": 22,
+            "fingerprint": "SHA256:Q2xhdmUgZGUgZWplbXBsbyBwYXJhIHByb2JhcjEyMw",
+            "trusted": true,
+            "last_ok_at": 1795800030.0
+          },
+          "changed": false
+        }
+      }
+    }
+  ],
+  "errors": [
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 35,
+        "method": "hosts.rescan",
+        "params": {
+          "host": "ssh_Lab0AAAAAAAAAAAAAAAAAA"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 35,
+        "error": {
+          "code": -32000,
+          "message": "the host did not give its key",
+          "data": {
+            "reason": "host_unreachable"
+          }
+        }
+      }
+    }
+  ]
+}

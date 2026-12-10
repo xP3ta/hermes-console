@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../services/screen_read_timing.dart';
 import 'unsaved_work_guard.dart';
 
 /// Opens a chat as the only route above the app home.
@@ -35,6 +36,8 @@ Future<T?> openChatWithParent<T extends Object?>(
   // nearest navigator would nest the list screen inside the pane.
   final navigator = Navigator.of(context, rootNavigator: true);
   return UnsavedWorkGuard.leaveWith<T>(navigator, () {
+    // `[lecturas]`: a chat's reads are not those of the list below it.
+    ScreenReadTiming.opened('chat');
     navigator.pushAndRemoveUntil<void>(
       MaterialPageRoute<void>(builder: parentBuilder),
       (route) => route.isFirst,
@@ -49,11 +52,12 @@ Future<T?> openChatFromHomeNavigator<T extends Object?>(
   NavigatorState navigator, {
   required WidgetBuilder builder,
 }) {
-  return UnsavedWorkGuard.leaveWith<T>(
-    navigator,
-    () => navigator.pushAndRemoveUntil<T>(
+  return UnsavedWorkGuard.leaveWith<T>(navigator, () {
+    // `[lecturas]`: a chat's reads are not those of the screen before it.
+    ScreenReadTiming.opened('chat');
+    return navigator.pushAndRemoveUntil<T>(
       MaterialPageRoute<T>(builder: builder),
       (route) => route.isFirst,
-    ),
-  );
+    );
+  });
 }

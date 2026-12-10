@@ -19,7 +19,10 @@ import 'package:hermes_android/core/services/home_widget_publisher.dart';
 import 'package:hermes_android/core/services/mission_control_repository.dart';
 import 'package:hermes_android/core/services/mission_snapshot_cache.dart';
 import 'package:hermes_android/core/services/mission_snapshot_prewarm.dart';
+import 'package:hermes_android/core/services/screen_read_timing.dart';
 import 'package:hermes_android/core/theme/app_theme.dart';
+import 'package:hermes_android/core/widgets/hermes_drawer.dart';
+import 'package:hermes_android/main.dart' show hermesRouteObserver;
 import 'package:hermes_android/core/widgets/instance_status_panel.dart';
 import 'package:hermes_android/l10n/app_localizations.dart';
 import 'package:http/http.dart' as http;
@@ -155,6 +158,8 @@ void main() {
       SavedConnection connection,
     )?
     beforeMount,
+    bool disableAnimations = false,
+    bool observeRoutes = false,
   }) async {
     final manager = await ConnectionManager.create(
       await SharedPreferences.getInstance(),
@@ -178,6 +183,16 @@ void main() {
         theme: AppTheme.fromId('dark'),
         localizationsDelegates: Strings.localizationsDelegates,
         supportedLocales: Strings.supportedLocales,
+        // The app's route observer: Home's didPopNext (its return refresh).
+        navigatorObservers: [if (observeRoutes) hermesRouteObserver],
+        builder: disableAnimations
+            ? (context, child) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(disableAnimations: true),
+                child: child!,
+              )
+            : null,
         home: HomeDashboardScreen(
           connManager: manager,
           clientFactory: (conn) =>
@@ -261,6 +276,155 @@ void main() {
     );
     Navigator.of(context).pop();
     await settleHome(tester);
+    await unmount(tester);
+  });
+
+  // The owner, 8 dic (auditoría de lecturas): going from one drawer section to
+  // another pops the first (the `.then` of Home's push calls the drawer's
+  // `onSectionReturn`) and pushes the second at once. Home reloaded right
+  // then, covered, and its whole chain (status, list, cron, Bot Mode…)
+  // competed with the screen being opened. It now waits to be uncovered,
+  // and that return is one refresh, not two.
+  for (final disableAnimations in [false, true]) {
+    testWidgets('a section return while another section covers Home waits '
+        'for Home to be seen, and is one refresh'
+        '${disableAnimations ? ' (no animations)' : ''}', (tester) async {
+      final server = _Server();
+      await pumpHome(
+        tester,
+        server,
+        disableAnimations: disableAnimations,
+        observeRoutes: true,
+      );
+      await settleHome(tester);
+      final scaffold = tester.widget<Scaffold>(
+        find.byWidgetPredicate(
+          (w) => w is Scaffold && w.drawer is HermesDrawer,
+        ),
+      );
+      final sectionReturn = (scaffold.drawer! as HermesDrawer).onSectionReturn!;
+      final context = tester.element(find.byType(HomeDashboardScreen));
+      unawaited(
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => const Scaffold(body: Text('next section')),
+          ),
+        ),
+      );
+      await settleHome(tester);
+      final before = server.count('/api/status');
+      sectionReturn();
+      await settleHome(tester);
+      expect(
+        server.count('/api/status'),
+        before,
+        reason: 'covered: nothing competes with the section opening on top',
+      );
+      Navigator.of(context).pop();
+      await settleHome(tester);
+      expect(
+        server.count('/api/status'),
+        before + 1,
+        reason: 'seen again: one refresh for the return',
+      );
+      await unmount(tester);
+    });
+  }
+
+  // `[lecturas]`: Home's return refresh is attributed to Home, not to the
+  // section that closed within its 30 s window.
+  testWidgets('back on Home, its reads are Home\'s again in [lecturas]', (
+    tester,
+  ) async {
+    final server = _Server();
+    await pumpHome(tester, server, observeRoutes: true);
+    await settleHome(tester);
+    ScreenReadTiming.reset();
+    final lines = <String>[];
+    ScreenReadTiming.log = lines.add;
+    addTearDown(ScreenReadTiming.reset);
+    final context = tester.element(find.byType(HomeDashboardScreen));
+    unawaited(
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => const Scaffold(body: Text('a section')),
+        ),
+      ),
+    );
+    ScreenReadTiming.opened('connectors');
+    await settleHome(tester);
+    Navigator.of(context).pop();
+    await settleHome(tester);
+    final status = lines.where((l) => l.contains('GET /api/status pedida'));
+    expect(status, isNotEmpty);
+    expect(status, everyElement(contains(' home GET /api/status ')));
+    await unmount(tester);
+  });
+
+  // Coordinación (01:54, punto 3): from one section to another the drawer
+  // marks the new one, pops back to Home (`popUntil`) and pushes it. That
+  // pop is Home's `didPopNext`; marking there opened a phantom «home» load
+  // and the section's own reads started a third one.
+  testWidgets('section to section through the drawer: one load, no phantom '
+      '«home»', (tester) async {
+    final server = _Server();
+    final manager = await pumpHome(tester, server, observeRoutes: true);
+    await settleHome(tester);
+    final context = tester.element(find.byType(HomeDashboardScreen));
+    final sectionKey = GlobalKey<ScaffoldState>();
+    unawaited(
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => Scaffold(
+            key: sectionKey,
+            drawer: HermesDrawer(
+              connection: manager.getConnections().single,
+              connManager: manager,
+              current: DrawerSection.settings,
+            ),
+            body: const Text('a section'),
+          ),
+        ),
+      ),
+    );
+    await settleHome(tester);
+    final lines = <String>[];
+    ScreenReadTiming.log = lines.add;
+    sectionKey.currentState!.openDrawer();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('Instances'));
+    await settleHome(tester);
+    final opened = lines.where((l) => l.contains(' abierta ')).toList();
+    expect(opened, hasLength(1), reason: '$opened');
+    expect(opened.single, contains(' gateways abierta '));
+    await unmount(tester);
+  });
+
+  testWidgets('back from a section: the drawer\'s return and the pop make '
+      'one refresh', (tester) async {
+    final server = _Server();
+    await pumpHome(tester, server, observeRoutes: true);
+    await settleHome(tester);
+    final scaffold = tester.widget<Scaffold>(
+      find.byWidgetPredicate((w) => w is Scaffold && w.drawer is HermesDrawer),
+    );
+    final sectionReturn = (scaffold.drawer! as HermesDrawer).onSectionReturn!;
+    final context = tester.element(find.byType(HomeDashboardScreen));
+    unawaited(
+      Navigator.of(context)
+          .push(
+            MaterialPageRoute<void>(
+              builder: (_) => const Scaffold(body: Text('a section')),
+            ),
+          )
+          .then((_) => sectionReturn()),
+    );
+    await settleHome(tester);
+    final before = server.count('/api/status');
+    Navigator.of(context).pop();
+    await settleHome(tester);
+    expect(server.count('/api/status'), before + 1);
     await unmount(tester);
   });
 

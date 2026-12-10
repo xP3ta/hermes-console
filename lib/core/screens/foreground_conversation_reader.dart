@@ -51,6 +51,9 @@ class ForegroundConversationReader {
   ({bool active, bool recovery})? _settledConvergenceSnapshot;
   int _agreeingSnapshots = 0;
 
+  /// The reader runs (its screen is on view).
+  bool get visible => _visible;
+
   void setVisible(bool visible, {bool immediate = false}) {
     if (_disposed) return;
     if (_visible == visible && !immediate) return;

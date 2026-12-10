@@ -42,6 +42,7 @@ class ProviderLogoSpec {
 
 const Map<String, String> _labels = {
   'anthropic': 'Anthropic',
+  'claude': 'Claude',
   'openai': 'OpenAI',
   'gemini': 'Google Gemini',
   'google': 'Google',
@@ -77,7 +78,9 @@ ProviderLogoSpec? providerLogoSpecFor(String id) {
 /// `deepseek-r1-distill-qwen` is DeepSeek's and `o3-mini` is OpenAI's while
 /// `photo3` matches nothing.
 final List<(RegExp, String)> _modelRules = [
-  (RegExp(r'^claude'), 'anthropic'),
+  // L2 (the owner, 04-dic): a Claude model wears Claude's own mark, not
+  // Anthropic's.
+  (RegExp(r'^claude'), 'claude'),
   (
     RegExp(r'^(gpt|chatgpt|davinci|dall)|^o[134](mini|pro|preview)?$'),
     'openai',
@@ -110,7 +113,7 @@ const List<(String, String)> _providerRules = [
   ('llamacpp', 'llamacpp'),
   ('lmstudio', 'lmstudio'),
   ('anthropic', 'anthropic'),
-  ('claude', 'anthropic'),
+  ('claude', 'claude'),
   ('openrouter', 'openrouter'),
   ('openai', 'openai'),
   ('codex', 'openai'),
@@ -173,7 +176,7 @@ String? _providerBrand(String text) {
 }
 
 /// One lookup for every surface that names a model or a provider. The
-/// model's own maker wins (Claude served by OpenRouter shows Anthropic);
+/// model's own family wins (Claude served by OpenRouter shows Claude);
 /// then the serving provider by slug, by display name, by the model's
 /// `vendor/` prefix; otherwise a monogram of the best name available.
 ProviderLogoSpec resolveProviderLogo({

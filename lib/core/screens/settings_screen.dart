@@ -6,8 +6,10 @@ import '../../l10n/app_localizations.dart';
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import '../services/startup_destination.dart';
+import '../services/chat_display_prefs.dart';
 import '../services/dock_preferences_store.dart';
 
 import 'package:http/http.dart' as http;
@@ -46,6 +48,7 @@ import '../widgets/hermes_notice.dart';
 import '../widgets/hermes_ui.dart';
 import '../widgets/hermes_update_card.dart';
 import '../widgets/read_only.dart';
+import '../widgets/hermes_drawer.dart' show buildConnectorsHub;
 import 'about_screen.dart';
 import 'lock_screen.dart';
 import 'gateway_manager_screen.dart';
@@ -60,7 +63,6 @@ import 'security_info_screen.dart';
 import 'look_feel_screen.dart';
 import '../theme/look_feel.dart';
 import 'gesture_dock_settings_screen.dart';
-import 'guided_tours_screen.dart';
 import 'notification_settings_screen.dart';
 import 'voice_settings_screen.dart';
 
@@ -68,23 +70,26 @@ import 'package:package_info_plus/package_info_plus.dart';
 
 import '../services/message_reaction_prefs.dart';
 import '../services/motion_prefs.dart';
-import '../services/pinned_prompt_prefs.dart';
-import '../services/reasoning_disclosure_prefs.dart';
+import '../services/chat_wallpaper_store.dart';
+import '../services/link_opening_prefs.dart';
+import '../services/session_swipe_prefs.dart';
 import '../widgets/hermes_app_bar.dart';
 import 'backup_restore_screen.dart';
 import '../widgets/diagnostic_bundle_tile.dart';
 import '../widgets/install_source_section.dart';
+import '../widgets/chat/embeds/embed_consent_store.dart';
 import '../design/content.dart' show HermesToggleRow;
 import '../design/hermes_design.dart'
     show
         HermesDialogAction,
         HermesDialogActionStyle,
-        HermesOption,
-        HermesSelectField,
         showHermesDialog,
         showHermesDialogRoute;
 import '../feedback/feedback_policy.dart';
-import '../characters/bot_motion.dart';
+import '../console_agents/ui/work/work_busy_input.dart'
+    show WorkBusyInputSetting;
+import '../console_agents/ui/work/work_resume_after_restart.dart'
+    show WorkResumeAfterRestartSetting;
 import 'characters/character_studio_screen.dart';
 import 'characters/studio_ask_agent.dart';
 
@@ -433,7 +438,8 @@ class SettingsSectionScreen extends StatelessWidget {
 }
 
 /// The screen that shows [section] and only it. Voice and Notifications have
-/// had screens of their own since before; the rest is [SettingsSectionScreen].
+/// had screens of their own since before, and Aspecto is [LookFeelScreen]
+/// (L7: one screen for the whole look); the rest is [SettingsSectionScreen].
 /// This is the one place that says where a section lives: the rows of
 /// Ajustes, the wide-window pane and [openSettingsSection] (the deep link) all
 /// go through it.
@@ -443,6 +449,10 @@ Widget settingsSectionScreen({
   required ConnectionManager connManager,
   bool embedded = false,
 }) => switch (section) {
+  SettingsSection.appearance => LookFeelScreen(
+    connection: connection,
+    connManager: connManager,
+  ),
   SettingsSection.voice => VoiceSettingsScreen(connection: connection),
   SettingsSection.notifications => const NotificationSettingsScreen(),
   _ => SettingsSectionScreen(
@@ -492,23 +502,15 @@ List<Widget> settingsSectionRows(
       child: _ConnectionCard(connection: conn, connManager: connManager),
     ),
   ],
+  // Aspecto is one screen ([LookFeelScreen]) with every control of the look
+  // once (L7). Here, in the list, it is the one row that opens it; its
+  // controls are not repeated.
   SettingsSection.appearance => [
     if (header) _SectionHeader(Strings.of(context).setSecAppearance),
     SettingsDeepLinkTarget(
       section: SettingsSection.appearance,
       child: HermesGroup(
-        children: [
-          _ThemesEntry(),
-          _FontStyleEntry(),
-          _LanguageEntry(),
-          _HeaderTitleField(),
-          _UseDockTile(),
-          _DockTile(),
-          _GuidedTourTile(connection: conn, connManager: connManager),
-          _StartupDestinationTile(),
-          _AnimateBotsTile(),
-          _CharactersTile(connection: conn, connManager: connManager),
-        ],
+        children: [_ThemesEntry(connection: conn, connManager: connManager)],
       ),
     ),
   ],
@@ -537,27 +539,53 @@ List<Widget> settingsSectionRows(
               onChanged: MessageReactionPrefs.shared.setEnabled,
             ),
           ),
+          // The row gesture of Conversaciones: right swipes pin unless the
+          // reader would rather they archived, the gesture a conversation
+          // list is expected to have. One gesture, one choice.
           ListenableBuilder(
-            listenable: PinnedPromptPrefs.shared,
+            listenable: SessionSwipePrefs.shared,
             builder: (context, _) => HermesToggleRow(
-              key: const ValueKey('settings-pinned-prompt'),
-              icon: HIcons.vertical_align_top_rounded,
-              title: Strings.of(context).cs1215PinnedPromptSetting,
-              subtitle: Strings.of(context).cs1215PinnedPromptSettingSubtitle,
-              value: PinnedPromptPrefs.shared.enabled,
-              onChanged: PinnedPromptPrefs.shared.setEnabled,
+              key: const ValueKey('settings-swipe-archive'),
+              icon: HIcons.archive_outlined,
+              title: Strings.of(context).slSwipeArchiveTitle,
+              subtitle: Strings.of(context).slSwipeArchiveSubtitle,
+              value: SessionSwipePrefs.shared.archivesOnSwipe,
+              onChanged: SessionSwipePrefs.shared.setArchivesOnSwipe,
             ),
           ),
-          // Hermes Desktop's «Collapse thinking by default».
           ListenableBuilder(
-            listenable: ReasoningDisclosurePrefs.shared,
+            listenable: EmbedConsentStore.shared,
             builder: (context, _) => HermesToggleRow(
-              key: const ValueKey('settings-reasoning-collapsed'),
-              icon: HIcons.unfold_less_rounded,
-              title: Strings.of(context).fluidReasoningCollapsedTitle,
-              subtitle: Strings.of(context).fluidReasoningCollapsedDesc,
-              value: ReasoningDisclosurePrefs.shared.collapsedByDefault,
-              onChanged: ReasoningDisclosurePrefs.shared.setCollapsedByDefault,
+              key: const ValueKey('settings-auto-show-cards'),
+              icon: HIcons.language_rounded,
+              title: Strings.of(context).htmlPreviewAutoTitle,
+              subtitle: Strings.of(context).htmlPreviewAutoSubtitle,
+              value: EmbedConsentStore.shared.autoShowCards,
+              onChanged: EmbedConsentStore.shared.setAutoShowCards,
+            ),
+          ),
+          ListenableBuilder(
+            listenable: MotionPrefs.shared,
+            builder: (context, _) => HermesToggleRow(
+              key: const ValueKey('settings-hold-replies'),
+              icon: HIcons.hourglass_empty_rounded,
+              title: Strings.of(context).setHoldRepliesTitle,
+              subtitle: Strings.of(context).setHoldRepliesSubtitle,
+              value: MotionPrefs.shared.holdReplies,
+              onChanged: MotionPrefs.shared.setHoldReplies,
+            ),
+          ),
+          // A link of a conversation stays with the conversation by default;
+          // this is the opt-in for links that need the person's own sessions.
+          ListenableBuilder(
+            listenable: LinkOpeningPrefs.shared,
+            builder: (context, _) => HermesToggleRow(
+              key: const ValueKey('settings-links-outside'),
+              icon: HIcons.open_in_browser_rounded,
+              title: Strings.of(context).linkOpenOutsideTitle,
+              subtitle: Strings.of(context).linkOpenOutsideDesc,
+              value: LinkOpeningPrefs.shared.opensOutside,
+              onChanged: LinkOpeningPrefs.shared.setOpenOutside,
             ),
           ),
           // The typing cursor is how a reply looks while it streams: a chat
@@ -566,6 +594,17 @@ List<Widget> settingsSectionRows(
         ],
       ),
     ),
+    // A thread's box (mock v2/01-compositor-steer): steer or queue what is
+    // written while its agent works.
+    _SectionHeader(Strings.of(context).hilCmpSection),
+    // L5: T3's «Continue after restart» (off: a «Continuar» row instead).
+    const HermesGroup(
+      children: [WorkBusyInputSetting(), WorkResumeAfterRestartSetting()],
+    ),
+    // The official app's «In New Chats»: what every chat shows between
+    // messages until it is changed in that chat's own settings.
+    _SectionHeader(Strings.of(context).setNewChatsTitle),
+    _NewChatsDisplayGroup(),
   ],
   SettingsSection.voice => [
     if (header) _SectionHeader(Strings.of(context).voiceTitle),
@@ -607,6 +646,24 @@ List<Widget> settingsSectionRows(
               context,
               MaterialPageRoute(
                 builder: (_) => PermissionsScreen(connection: conn),
+              ),
+            ),
+          ),
+          // «Conectores» (owner, 28 nov: «debe haber un apartado en
+          // ajustes»): the same page as the menu, the profile hub and
+          // Hilos ⋯ → Conexiones open, for the profile these Settings show.
+          HermesNavRow(
+            key: const ValueKey('settings-connectors'),
+            icon: HIcons.hub_outlined,
+            title: Strings.of(context).connTitle,
+            subtitle: Strings.of(context).connSettingsSub,
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => buildConnectorsHub(
+                  connection: conn,
+                  connManager: connManager,
+                ),
               ),
             ),
           ),
@@ -844,6 +901,58 @@ class _KeptAliveSectionState extends State<_KeptAliveSection>
   }
 }
 
+class _NewChatsDisplayGroup extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final s = Strings.of(context);
+    final colors = Theme.of(context).hermes;
+    final defaults = ChatDisplayDefaults.shared;
+    final group = ListenableBuilder(
+      listenable: defaults,
+      builder: (context, _) => HermesGroup(
+        children: [
+          HermesToggleRow(
+            key: const ValueKey('settings-new-chats-tool-calls'),
+            icon: HIcons.build_outlined,
+            title: s.chatDisplayToolCalls,
+            subtitle: s.chatDisplayToolCallsDesc,
+            value: defaults.show(ChatDisplayCategory.toolCalls),
+            onChanged: (value) =>
+                defaults.setShow(ChatDisplayCategory.toolCalls, value),
+          ),
+          HermesToggleRow(
+            key: const ValueKey('settings-new-chats-memory'),
+            icon: HIcons.psychology_outlined,
+            title: s.chatDisplayMemory,
+            subtitle: s.chatDisplayMemoryDesc,
+            value: defaults.show(ChatDisplayCategory.memoryUpdates),
+            onChanged: (value) =>
+                defaults.setShow(ChatDisplayCategory.memoryUpdates, value),
+          ),
+        ],
+      ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        group,
+        Padding(
+          padding: const EdgeInsetsDirectional.only(
+            start: HermesSpace.x1,
+            top: HermesSpace.x2,
+            end: HermesSpace.x1,
+          ),
+          child: Text(
+            s.setNewChatsNote,
+            key: const ValueKey('settings-new-chats-note'),
+            style: HermesType.support.copyWith(color: colors.textSecondary),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _SectionHeader extends StatelessWidget {
   final String title;
   const _SectionHeader(this.title);
@@ -864,11 +973,11 @@ class _SectionHeader extends StatelessWidget {
 /// dentro de un [HermesGroup]; el aire y los separadores los pone el grupo.
 class _PrefField extends StatelessWidget {
   final String title;
-  final String caption;
+  final String? caption;
   final Widget child;
   const _PrefField({
     required this.title,
-    required this.caption,
+    this.caption,
     required this.child,
     super.key,
   });
@@ -894,11 +1003,13 @@ class _PrefField extends StatelessWidget {
               color: colors.textPrimary,
             ),
           ),
-          const SizedBox(height: 2),
-          Text(
-            caption,
-            style: TextStyle(fontSize: 12, color: colors.textSecondary),
-          ),
+          if (caption case final caption?) ...[
+            const SizedBox(height: 2),
+            Text(
+              caption,
+              style: TextStyle(fontSize: 12, color: colors.textSecondary),
+            ),
+          ],
           const SizedBox(height: 12),
           child,
         ],
@@ -971,18 +1082,28 @@ class _Choice extends StatelessWidget {
   }
 }
 
-/// Entrada compacta de Temas en Ajustes: muestra una vista previa del tema
-/// activo y abre el apartado completo (galería en cuadrícula, Oscuros/Claros).
+/// The row of the list that opens Aspecto ([LookFeelScreen]), with a swatch
+/// of the colours in force.
 class _ThemesEntry extends StatefulWidget {
+  const _ThemesEntry({required this.connection, required this.connManager});
+
+  final SavedConnection connection;
+  final ConnectionManager connManager;
+
   @override
   State<_ThemesEntry> createState() => _ThemesEntryState();
 }
 
 class _ThemesEntryState extends State<_ThemesEntry> {
   Future<void> _open() async {
-    await Navigator.of(
-      context,
-    ).push(MaterialPageRoute(builder: (_) => const LookFeelScreen()));
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => LookFeelScreen(
+          connection: widget.connection,
+          connManager: widget.connManager,
+        ),
+      ),
+    );
     if (mounted) setState(() {}); // refresca el nombre/preview al volver
   }
 
@@ -1038,6 +1159,7 @@ class _ThemesEntryState extends State<_ThemesEntry> {
   }) {
     final colors = Theme.of(context).hermes;
     return InkWell(
+      key: const ValueKey('settings-appearance'),
       onTap: _open,
       child: Padding(
         padding: const EdgeInsets.symmetric(
@@ -1149,70 +1271,14 @@ class _ThemeSwatch extends StatelessWidget {
   );
 }
 
-/// Selector de estilo de fuente global. Un desplegable evita convertir un
-/// catálogo amplio en dos o tres filas de chips y mantiene el ajuste integrado
-/// con la superficie/colores del tema activo.
-class _FontStyleEntry extends StatefulWidget {
-  @override
-  State<_FontStyleEntry> createState() => _FontStyleEntryState();
-}
-
-class _FontStyleEntryState extends State<_FontStyleEntry> {
-  String _currentId() {
-    final root = context.findAncestorStateOfType<HermesAppState>();
-    return root?.fontId.value ?? AppFonts.defaultId;
-  }
-
-  Future<void> _select(String id) async {
-    final root = context.findAncestorStateOfType<HermesAppState>();
-    await root?.setFontId(id);
-    if (mounted) setState(() {});
-  }
+class SettingsLanguageEntry extends StatefulWidget {
+  const SettingsLanguageEntry({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    final current = _currentId();
-    final colors = Theme.of(context).hermes;
-    return _PrefField(
-      title: Strings.of(context).setFontStyle,
-      caption: Strings.of(context).setAppliesInstantly,
-      child: HermesSelectField<String>(
-        key: ValueKey('settings-font-$current'),
-        value: AppFonts.byId(current).id,
-        title: Strings.of(context).setFontStyle,
-        icon: const Icon(HIcons.keyboard_arrow_down_rounded),
-        style: TextStyle(
-          color: colors.textPrimary,
-          fontSize: HermesType.textSize,
-          fontWeight: FontWeight.w500,
-          letterSpacing: 0,
-        ),
-        decoration: const InputDecoration(
-          contentPadding: EdgeInsets.symmetric(
-            horizontal: 14,
-            vertical: HermesSpace.x3,
-          ),
-        ),
-        options: [
-          for (final font in AppFonts.all)
-            HermesOption(
-              value: font.id,
-              label: font.label,
-              fontFamily: AppFonts.resolvedFamily(font),
-            ),
-        ],
-        onChanged: _select,
-      ),
-    );
-  }
+  State<SettingsLanguageEntry> createState() => _SettingsLanguageEntryState();
 }
 
-class _LanguageEntry extends StatefulWidget {
-  @override
-  State<_LanguageEntry> createState() => _LanguageEntryState();
-}
-
-class _LanguageEntryState extends State<_LanguageEntry> {
+class _SettingsLanguageEntryState extends State<SettingsLanguageEntry> {
   String _currentId() {
     final root = context.findAncestorStateOfType<HermesAppState>();
     return root?.localeId.value ?? AppLocales.defaultId;
@@ -1276,7 +1342,9 @@ class _VoiceTile extends StatelessWidget {
 /// app. Activado por defecto. Vive aquí, junto al resto de ajustes de
 /// apariencia, en vez de dentro de Ajustes › Dock, porque "usar o no dock"
 /// es una decisión previa a personalizarlo.
-class _UseDockTile extends StatelessWidget {
+class SettingsUseDockTile extends StatelessWidget {
+  const SettingsUseDockTile({super.key});
+
   @override
   Widget build(BuildContext context) {
     final strings = Strings.of(context);
@@ -1296,6 +1364,166 @@ class _UseDockTile extends StatelessWidget {
           onChanged: (value) => unawaited(controller.setUseDock(value)),
         ),
       ),
+    );
+  }
+}
+
+/// Ajustes › Apariencia › Fondo del chat: the owner's own photo under the
+/// chat (one, local, never uploaded) and, with a photo, how much of it shows.
+class ChatWallpaperTile extends StatefulWidget {
+  const ChatWallpaperTile({super.key, this.store, this.pick});
+
+  /// Defaults to [ChatWallpaperStore.shared].
+  final ChatWallpaperStore? store;
+
+  /// Defaults to the system photo picker ([pickChatWallpaperPhoto]).
+  final Future<Uint8List?> Function()? pick;
+
+  @override
+  State<ChatWallpaperTile> createState() => _ChatWallpaperTileState();
+}
+
+class _ChatWallpaperTileState extends State<ChatWallpaperTile> {
+  bool _picking = false;
+  bool _failed = false;
+
+  ChatWallpaperStore get _store => widget.store ?? ChatWallpaperStore.shared;
+
+  Future<void> _choose() async {
+    if (_picking) return;
+    setState(() {
+      _picking = true;
+      _failed = false;
+    });
+    try {
+      final bytes = await (widget.pick ?? pickChatWallpaperPhoto)();
+      if (bytes == null || bytes.isEmpty) return;
+      await _store.setPhoto(bytes);
+    } catch (_) {
+      if (mounted) setState(() => _failed = true);
+    } finally {
+      if (mounted) setState(() => _picking = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = Strings.of(context);
+    final colors = Theme.of(context).hermes;
+    final store = _store;
+    final labels = {
+      ChatWallpaperStrength.faint: strings.cwpStrengthFaint,
+      ChatWallpaperStrength.medium: strings.cwpStrengthMedium,
+      ChatWallpaperStrength.strong: strings.cwpStrengthStrong,
+    };
+    return ListenableBuilder(
+      listenable: store,
+      builder: (context, _) {
+        final image = store.image;
+        final ratio = MediaQuery.devicePixelRatioOf(context);
+        return Column(
+          key: const ValueKey('settings-chat-wallpaper'),
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _PrefField(
+              title: strings.cwpTitle,
+              caption: strings.cwpSubtitle,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        key: const ValueKey('settings-chat-wallpaper-thumb'),
+                        width: 40,
+                        height: 64,
+                        clipBehavior: Clip.antiAlias,
+                        decoration: BoxDecoration(
+                          color: colors.surfaceVariant,
+                          borderRadius: BorderRadius.circular(HermesSpace.x1),
+                          border: image == null
+                              ? null
+                              : Border.all(color: colors.divider),
+                        ),
+                        child: image == null
+                            ? null
+                            : Image(
+                                image: ResizeImage(
+                                  image,
+                                  width: (40 * ratio).round(),
+                                  height: (64 * ratio).round(),
+                                  policy: ResizeImagePolicy.fit,
+                                ),
+                                fit: BoxFit.cover,
+                                gaplessPlayback: true,
+                                excludeFromSemantics: true,
+                              ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Wrap(
+                          spacing: HermesSpace.x1,
+                          runSpacing: HermesSpace.x1,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            HermesSecondaryButton(
+                              key: const ValueKey(
+                                'settings-chat-wallpaper-choose',
+                              ),
+                              icon: HIcons.image_outlined,
+                              label: image == null
+                                  ? strings.cwpChoose
+                                  : strings.cwpChange,
+                              onTap: _picking
+                                  ? null
+                                  : () => unawaited(_choose()),
+                            ),
+                            if (image != null)
+                              TextButton(
+                                key: const ValueKey(
+                                  'settings-chat-wallpaper-remove',
+                                ),
+                                onPressed: () => unawaited(store.clear()),
+                                child: Text(
+                                  strings.cwpRemove,
+                                  style: TextStyle(color: colors.textSecondary),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (_failed) ...[
+                    const SizedBox(height: HermesSpace.x1),
+                    Text(
+                      strings.cwpError,
+                      style: TextStyle(fontSize: 12, color: colors.error),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            if (image != null)
+              _PrefField(
+                key: const ValueKey('settings-chat-wallpaper-strength'),
+                title: strings.cwpStrengthTitle,
+                child: Wrap(
+                  spacing: 4,
+                  runSpacing: 4,
+                  children: [
+                    for (final entry in labels.entries)
+                      _Choice(
+                        label: entry.value,
+                        selected: store.strength == entry.key,
+                        onTap: () => unawaited(store.setStrength(entry.key)),
+                      ),
+                  ],
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
 }
@@ -1335,35 +1563,16 @@ class _StreamingCursorTile extends StatelessWidget {
   }
 }
 
-/// Ajustes › Animar bots: the one switch that stills every bot face. The
-/// system's reduced motion still applies when it is on.
-class _AnimateBotsTile extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    final strings = Strings.of(context);
-    final prefs = BotMotionPrefs.shared;
-    return ListenableBuilder(
-      listenable: prefs,
-      builder: (context, _) => Material(
-        type: MaterialType.transparency,
-        child: HermesSwitchTile(
-          controlKey: const ValueKey('settings-animate-bots'),
-          title: strings.charactersAnimateTitle,
-          subtitle: strings.charactersAnimateSubtitle,
-          value: prefs.animate,
-          onChanged: (value) => unawaited(prefs.setAnimate(value)),
-        ),
-      ),
-    );
-  }
-}
-
 /// Ajustes › Personajes: the character editor of the active profile.
-class _CharactersTile extends StatelessWidget {
+class SettingsCharactersTile extends StatelessWidget {
   final SavedConnection connection;
   final ConnectionManager connManager;
 
-  const _CharactersTile({required this.connection, required this.connManager});
+  const SettingsCharactersTile({
+    required this.connection,
+    required this.connManager,
+    super.key,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -1390,13 +1599,16 @@ class _CharactersTile extends StatelessWidget {
   }
 }
 
-class _StartupDestinationTile extends StatefulWidget {
+class SettingsStartupDestinationTile extends StatefulWidget {
+  const SettingsStartupDestinationTile({super.key});
+
   @override
-  State<_StartupDestinationTile> createState() =>
-      _StartupDestinationTileState();
+  State<SettingsStartupDestinationTile> createState() =>
+      _SettingsStartupDestinationTileState();
 }
 
-class _StartupDestinationTileState extends State<_StartupDestinationTile> {
+class _SettingsStartupDestinationTileState
+    extends State<SettingsStartupDestinationTile> {
   StartupDestination? _destination;
 
   @override
@@ -1433,37 +1645,11 @@ class _StartupDestinationTileState extends State<_StartupDestinationTile> {
   }
 }
 
-/// Ajustes › Recorrido guiado: every tour (General, Chat, Bots).
-class _GuidedTourTile extends StatelessWidget {
-  final SavedConnection connection;
-  final ConnectionManager connManager;
-
-  const _GuidedTourTile({required this.connection, required this.connManager});
-
-  @override
-  Widget build(BuildContext context) {
-    final strings = Strings.of(context);
-    return HermesNavRow(
-      key: const ValueKey('settings-guided-tour'),
-      icon: HIcons.tour_outlined,
-      title: strings.gt1215SettingsTitle,
-      subtitle: strings.gt1215SettingsSubtitle,
-      onTap: () => Navigator.push(
-        context,
-        MaterialPageRoute<void>(
-          builder: (_) => GuidedToursScreen(
-            connection: connection,
-            connManager: connManager,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 /// Ajustes › Dock: the dock's own settings (solid surface, hiding it, its
 /// items). Whether there is a dock at all is the switch above it.
-class _DockTile extends StatelessWidget {
+class SettingsDockTile extends StatelessWidget {
+  const SettingsDockTile({super.key});
+
   @override
   Widget build(BuildContext context) {
     return HermesNavRow(
@@ -1494,7 +1680,9 @@ class _NotificationsTile extends StatelessWidget {
   }
 }
 
-class _HeaderTitleField extends StatelessWidget {
+class SettingsHeaderTitleField extends StatelessWidget {
+  const SettingsHeaderTitleField({super.key});
+
   Future<void> _edit(BuildContext context, String current) async {
     final colors = Theme.of(context).hermes;
     // showDialog + TextField → pantallazo rojo (_dependents.isEmpty).
@@ -3122,6 +3310,7 @@ class _MaintenanceSectionState extends State<_MaintenanceSection> {
   /// Dashboard tenga su propio login.
   Future<Map<String, dynamic>?> _publicServerStatus() async {
     try {
+      if (_connection.sshGateway) return await _client.getServerStatus();
       final base = _connection.effectiveDashboardUrl.replaceAll(
         RegExp(r'/+$'),
         '',
@@ -4246,8 +4435,9 @@ class _HeaderTitleEditScreenState extends State<_HeaderTitleEditScreen> {
     final colors = widget.colors;
     return Scaffold(
       backgroundColor: colors.background,
-      appBar: AppBar(
-        backgroundColor: colors.surface,
+      // L2: the chat's frame, as every screen (it was Material's flat band).
+      appBar: HermesAppBar(
+        floatingLeading: false,
         title: Text(
           Strings.of(context).setHeaderTitle,
           style: TextStyle(color: colors.textPrimary),

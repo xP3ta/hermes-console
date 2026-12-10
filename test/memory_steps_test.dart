@@ -9,13 +9,13 @@ import 'package:hermes_android/core/widgets/chat_event_cards.dart';
 import 'package:hermes_android/core/widgets/chat_turn_activity.dart';
 import 'package:hermes_android/l10n/app_localizations.dart';
 
-// Memory steps (mock approved on 10 nov 2026): the OMH plugin's
+// Memory steps (mock approved on 10 nov 2026): the memory plugin's
 // `omh_remember` counts as memory like Hermes' own `memory`, and the live
 // window shows the four states of a memory write.
 
 final _start = DateTime(2026, 11, 10);
 
-String _omh(String status, {Map<String, Object?> extra = const {}}) =>
+String _rememberResult(String status, {Map<String, Object?> extra = const {}}) =>
     jsonEncode({
       'schema_version': 'omh_memory_capture/v1',
       'plugin_tool': 'omh_remember',
@@ -73,7 +73,7 @@ Widget _turn(List<ChatTraceEvent> events) => MaterialApp(
 
 void main() {
   group('which tools are memory', () {
-    test('memory and omh remember, however the name is written', () {
+    test('memory and the plugin remember tool, however the name is written', () {
       for (final name in [
         'memory',
         'omh_remember',
@@ -88,7 +88,7 @@ void main() {
     test('other tools are not memory', () {
       for (final name in [
         'terminal',
-        'omh_memory',
+        'kit_memory',
         'memory_search',
         'session_search',
         'read_file',
@@ -99,7 +99,7 @@ void main() {
     });
   });
 
-  group('omh remember as a memory write', () {
+  group('plugin remember as a memory write', () {
     test('save adds, save with replaces updates, recall is not a write', () {
       expect(
         MemoryWrite.fromArgs('omh_remember', {'summary': 'x'})?.action,
@@ -123,27 +123,35 @@ void main() {
 
     test('only a stored status lands; queued, refused and error do not', () {
       for (final status in ['remembered', 'corrected', 'already_remembered']) {
-        expect(memoryResultLanded(_omh(status)), isTrue, reason: status);
+        expect(
+          memoryResultLanded(_rememberResult(status)),
+          isTrue,
+          reason: status,
+        );
       }
       for (final status in ['pending_review', 'refused', 'error']) {
-        expect(memoryResultLanded(_omh(status)), isFalse, reason: status);
+        expect(
+          memoryResultLanded(_rememberResult(status)),
+          isFalse,
+          reason: status,
+        );
       }
       expect(memoryResultLanded('not json at all'), isFalse);
-      expect(memoryResultLanded(_omh('remembered').replaceAll('save', 'recall')),
+      expect(memoryResultLanded(_rememberResult('remembered').replaceAll('save', 'recall')),
           isFalse);
     });
 
     test('settle: corrected is an update, refused is rejected, queued is neither',
         () {
       final call = MemoryWrite.fromArgs('omh_remember', {'summary': 'x'});
-      final fixed = MemoryWrite.settle(null, _omh('corrected'))!;
+      final fixed = MemoryWrite.settle(null, _rememberResult('corrected'))!;
       expect(fixed.action, MemoryWriteAction.replace);
       expect(fixed.landed, isTrue);
-      final refused = MemoryWrite.settle(call, _omh('refused'))!;
+      final refused = MemoryWrite.settle(call, _rememberResult('refused'))!;
       expect([refused.landed, refused.rejected], [false, true]);
-      final queued = MemoryWrite.settle(call, _omh('pending_review'))!;
+      final queued = MemoryWrite.settle(call, _rememberResult('pending_review'))!;
       expect([queued.landed, queued.rejected], [false, false]);
-      expect(MemoryWrite.settle(null, _omh('remembered').replaceAll('save', 'recall')),
+      expect(MemoryWrite.settle(null, _rememberResult('remembered').replaceAll('save', 'recall')),
           isNull);
     });
 
@@ -179,7 +187,9 @@ void main() {
     testWidgets('saved: ring with check and «Guardado en memoria»', (
       tester,
     ) async {
-      await tester.pumpWidget(_turn([_event('m1', result: _omh('remembered'))]));
+      await tester.pumpWidget(
+        _turn([_event('m1', result: _rememberResult('remembered'))]),
+      );
       expect(find.textContaining('Guardado en memoria'), findsOneWidget);
       expect(find.byKey(const ValueKey('live-ring-check')), findsOneWidget);
       expect(find.byKey(const ValueKey('live-ring-bang')), findsNothing);
@@ -245,7 +255,13 @@ void main() {
     ) async {
       for (final event in [
         _event('m1', status: 'failed'),
-        _event('m1', result: _omh('refused', extra: {'reason': 'summary_too_long'})),
+        _event(
+          'm1',
+          result: _rememberResult(
+            'refused',
+            extra: {'reason': 'summary_too_long'},
+          ),
+        ),
         _event(
           'm1',
           label: 'memory',
@@ -264,7 +280,7 @@ void main() {
 
     testWidgets('queued for review is not «guardado» either', (tester) async {
       await tester.pumpWidget(
-        _turn([_event('m1', result: _omh('pending_review'))]),
+        _turn([_event('m1', result: _rememberResult('pending_review'))]),
       );
       expect(find.textContaining('Guardado'), findsNothing);
       expect(find.byKey(const ValueKey('live-ring-check')), findsNothing);
@@ -275,8 +291,8 @@ void main() {
     ) async {
       await tester.pumpWidget(
         _turn([
-          _event('m1', result: _omh('remembered')),
-          _event('m2', result: _omh('remembered')),
+          _event('m1', result: _rememberResult('remembered')),
+          _event('m2', result: _rememberResult('remembered')),
           ChatTraceEvent(id: 't1', label: 'terminal', status: 'completed'),
         ]),
       );
@@ -287,12 +303,12 @@ void main() {
   });
 
   group('the final receipt', () {
-    test('counts omh remember writes that landed, not the ones that did not', () {
+    test('counts plugin remember writes that landed, not the ones that did not', () {
       final writes = confirmedTurnMemory([
-        _event('m1', result: _omh('remembered')),
-        _event('m2', result: _omh('corrected', extra: {'replaces': 'r'})),
-        _event('m3', result: _omh('refused')),
-        _event('m4', result: _omh('pending_review')),
+        _event('m1', result: _rememberResult('remembered')),
+        _event('m2', result: _rememberResult('corrected', extra: {'replaces': 'r'})),
+        _event('m3', result: _rememberResult('refused')),
+        _event('m4', result: _rememberResult('pending_review')),
         _event('m5', status: 'failed'),
       ]);
       expect(writes.map((w) => w.id), ['m1', 'm2']);
@@ -326,8 +342,16 @@ void main() {
           home: Scaffold(
             body: TurnMemoryPill(
               events: [
-                _event('m1', args: const {'summary': 'Primera preferencia.'}, result: _omh('remembered')),
-                _event('m2', args: const {'summary': 'Segunda preferencia.'}, result: _omh('remembered')),
+                _event(
+                  'm1',
+                  args: const {'summary': 'Primera preferencia.'},
+                  result: _rememberResult('remembered'),
+                ),
+                _event(
+                  'm2',
+                  args: const {'summary': 'Segunda preferencia.'},
+                  result: _rememberResult('remembered'),
+                ),
               ],
             ),
           ),

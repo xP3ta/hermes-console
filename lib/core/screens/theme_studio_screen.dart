@@ -1282,14 +1282,9 @@ class _ThemePreview extends StatelessWidget {
                     border: Border.all(
                       color: colors.divider.withValues(alpha: 0.72),
                     ),
-                    boxShadow: [
-                      if (elevated)
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.12),
-                          blurRadius: 10,
-                          offset: const Offset(0, 2),
-                        ),
-                    ],
+                    // Fija sobre la lista que pasa por debajo: la sombra del
+                    // chrome (ninguna en sólido, L3b); la recorta su borde.
+                    boxShadow: elevated ? HermesChrome.of(colors).shadow : null,
                   ),
                   child: compact
                       ? _CompactPreview(name: name)

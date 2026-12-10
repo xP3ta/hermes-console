@@ -2,7 +2,8 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hermes_android/core/design/tokens.dart' show HermesType;
+import 'package:hermes_android/core/design/tokens.dart'
+    show HermesChrome, HermesType;
 import 'package:hermes_android/core/theme/app_theme.dart';
 import 'package:hermes_android/core/widgets/hermes_ui.dart';
 
@@ -66,7 +67,14 @@ void main() {
       final shape = snack.shape;
 
       expect(snack.behavior, SnackBarBehavior.floating, reason: preset.id);
-      expect(snack.elevation, greaterThanOrEqualTo(6), reason: preset.id);
+      // Flota sin sombra de elevación (sólido, L3b): la línea del chrome lo
+      // recorta de la página.
+      expect(snack.elevation, 0, reason: preset.id);
+      expect(
+        (snack.shape! as RoundedRectangleBorder).side.color,
+        HermesChrome.of(theme.hermes).line,
+        reason: preset.id,
+      );
       expect(snack.backgroundColor, theme.hermes.surface, reason: preset.id);
       expect(
         snack.insetPadding,
@@ -82,9 +90,8 @@ void main() {
     }
   });
 
-  testWidgets('HermesInfoBanner usa una superficie elevada y sigue accesible', (
-    tester,
-  ) async {
+  testWidgets('HermesInfoBanner usa una superficie sin sombra de elevación '
+      '(sólido, L3b) y sigue accesible', (tester) async {
     tester.view.physicalSize = const Size(320, 640);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -110,7 +117,7 @@ void main() {
     final surface = tester.widget<Material>(
       find.byKey(const ValueKey('hermes-info-banner-surface')),
     );
-    expect(surface.elevation, greaterThanOrEqualTo(3));
+    expect(surface.elevation, 0);
     expect(surface.shape, isA<RoundedRectangleBorder>());
     expect(tester.takeException(), isNull);
   });

@@ -8,6 +8,7 @@ import 'package:hermes_android/core/design/hicons.dart';
 import 'package:flutter/material.dart';
 
 import '../../../l10n/app_localizations.dart';
+import '../../design/tokens.dart' show HermesChrome;
 import '../../theme/soft_tokens.dart';
 import '../../widgets/hermes_premium_ui.dart' show showHermesFloatingSurface;
 import 'home_board_catalog.dart';
@@ -192,13 +193,9 @@ class HomeSizeControl extends StatelessWidget {
       decoration: ShapeDecoration(
         color: p.inset,
         shape: SoftShapes.capsule(side: BorderSide(color: p.hairline)),
-        shadows: const [
-          BoxShadow(
-            color: Color(0x66000000),
-            blurRadius: 20,
-            offset: Offset(0, 8),
-          ),
-        ],
+        // Flota sobre el tablero: la sombra del chrome (ninguna en sólido,
+        // L3b); la recorta su línea.
+        shadows: HermesChrome.ofContext(context).shadow,
       ),
       child: Padding(
         padding: const EdgeInsets.all(3),
@@ -523,7 +520,11 @@ class _GalleryState extends State<_Gallery> {
         ],
       );
     }
-    final kinds = HomeWidgetCatalog.addable(widget.layout);
+    // Hilos is offered only where the server has them.
+    final kinds = [
+      for (final kind in HomeWidgetCatalog.addable(widget.layout))
+        if (kind != HomeWidgetKind.threads || widget.data.threads != null) kind,
+    ];
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [

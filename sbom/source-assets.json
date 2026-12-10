@@ -2,6 +2,14 @@
   "files": [
     {
       "kind": "asset",
+      "license": "NOASSERTION",
+      "licenseEvidence": "none",
+      "path": "assets/agent_marks/antigravity.png",
+      "sha256": "e534b8db14689f79c5c29506536cd5740256d4051ae6dbc5949842ebbdbff248",
+      "size": 12862
+    },
+    {
+      "kind": "asset",
       "license": "GPL-3.0-only",
       "licenseEvidence": "ASSET_PROVENANCE.md",
       "path": "assets/branding/console_banner.png",
@@ -561,5 +569,5 @@
       "size": 10103
     }
   ],
-  "inputFingerprint": "13ad73cf0579c5c4f9e22f738854eb2def936ef0972079e6a2c7c016c9812611"
+  "inputFingerprint": "bb9b8a5aec53c7b073d1b3040b8864657fc16b6234ae6ca456b364c167fc565c"
 }

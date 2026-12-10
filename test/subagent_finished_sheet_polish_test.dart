@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/design/hermes_design.dart'
     show HermesListRow;
 import 'package:hermes_android/core/models/activity_snapshot.dart';
+import 'package:hermes_android/core/models/session_activity.dart';
 import 'package:hermes_android/core/models/subagent_activity.dart';
 import 'package:hermes_android/core/screens/subagent_detail_screen.dart';
 import 'package:hermes_android/core/services/subagent_finished_record.dart';
@@ -80,6 +81,7 @@ Widget _capsule(
   bool unconfirmed = true,
   VoidCallback? stop,
   SubagentFinishedRecordLoader? load,
+  ActivitySnapshot turn = const ActivitySnapshot(),
 }) => Align(
   alignment: Alignment.bottomCenter,
   child: SubagentActivityCard(
@@ -88,7 +90,7 @@ Widget _capsule(
     activities: agents,
     now: _start.add(const Duration(seconds: 40)),
     unconfirmed: unconfirmed,
-    turnSnapshot: const ActivitySnapshot(),
+    turnSnapshot: turn,
     onStop: stop,
     canSteer: (_) => false,
     loadFinishedRecord: load,
@@ -194,6 +196,27 @@ void main() {
       expect(find.text('Parar'), findsNothing);
       expect(find.text('Sin confirmar'), findsNothing);
       expect(stops, 0);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('no «Parar todo» with 0 active: a goal that ended is nothing '
+        'to stop (owner, Fold, APK 14051)', (tester) async {
+      await tester.pumpWidget(
+        _host(
+          _capsule(
+            [_bare('a'), _bare('b')],
+            stop: () {},
+            turn: const ActivitySnapshot(
+              goal: SessionActivityGoal(title: 'vale te dejo', status: 'done'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(_cap);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('subagent-panel')), findsOneWidget);
+      expect(find.byKey(const ValueKey('delegates-stop')), findsNothing);
+      expect(find.text('vale te dejo'), findsNothing);
       await tester.pumpWidget(const SizedBox());
     });
 

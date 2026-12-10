@@ -218,7 +218,10 @@ TuiGatewayClient _client(_ProfileServer server) => TuiGatewayClient(
 );
 
 Future<ConnectionManager> _manager({String profile = ''}) async {
-  SharedPreferences.setMockInitialValues({});
+  // These tests are about one bot's projects: the active-bot scope.
+  SharedPreferences.setMockInitialValues({
+    'proj150.scope.${_connection.id}': 'active',
+  });
   final manager = await ConnectionManager.create(
     await SharedPreferences.getInstance(),
   );

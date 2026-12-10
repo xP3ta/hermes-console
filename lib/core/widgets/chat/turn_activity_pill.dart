@@ -9,16 +9,14 @@ import '../activity_pill.dart' show ActivityTicker;
 import '../chat_turn_activity.dart' show TurnType;
 import 'chat_live_icon.dart';
 import 'live_motion.dart';
-import 'live_turn_window.dart' show LiveSpinnerRing;
 import 'turn_receipt_pill.dart';
-import '../../theme/live_turn_tokens.dart';
+import 'work_shimmer.dart';
 import '../../feedback/haptics.dart';
 
-/// Live, one 48 dp target: it paints the «Trabajando» card of the look
-/// approved on 9 nov (mock `turno3.html`): ring, word, the turn's clock and
-/// the tool count, always visible (the earlier v4 video showed only a count;
-/// the approved mock supersedes it). A settled turn is a quiet receipt row
-/// that opens the tool history. Only the live text repaints with the sheen.
+/// Live, as T3 (v34, captura real-08): «Trabajando 0:25» in one line over
+/// a 1 dp line and what it does now, «⌨ Ejecutando df ⌄»; no card, ring nor
+/// count. A settled turn is a quiet receipt row that opens the tool
+/// history.
 const bool kInlineActivityShowsClock = true;
 
 /// The tests that pin the clock's behaviour (QA 9715: it survives leaving the
@@ -124,6 +122,19 @@ class _TurnInlineActivityState extends State<TurnInlineActivity>
         child: Icon(HIcons.expand_more_rounded, size: size, color: color),
       );
 
+  /// «Trabajó … ›» as T3 says «Worked for 17s ›» (L9): pointing right
+  /// while folded, a quarter turn down once the steps are open.
+  Widget _settledChevron(BuildContext context, Color color) =>
+      AnimatedRotation(
+        turns: widget.open ? .25 : 0,
+        duration: HermesMotion.duration(context, HermesMotion.fast),
+        child: Icon(
+          HIcons.chevron_right_rounded,
+          size: HermesIcon.sm,
+          color: color,
+        ),
+      );
+
   /// The settled turn: the quiet receipt row of the memory receipt and the
   /// self-improvement notice, with the outcome before the line and the
   /// caret that opens the steps after it. No capsule around it.
@@ -155,7 +166,7 @@ class _TurnInlineActivityState extends State<TurnInlineActivity>
             )
           : Icon(HIcons.done_rounded, size: HermesIcon.sm, color: ink),
       text: _settledLine(context),
-      trailing: _caret(context, ink, size: HermesIcon.sm),
+      trailing: _settledChevron(context, ink),
     );
   }
 
@@ -204,117 +215,112 @@ class _TurnInlineActivityState extends State<TurnInlineActivity>
     );
   }
 
+  /// The live turn as T3 says it (v34; captura real-08;
+  /// threadExecution.ts:845-871): «Trabajando 0:25» in one line over a
+  /// 1 dp line, then what it does now, «⌨ Ejecutando df ⌄», when that is
+  /// more than the word. No card, ring, sheen nor tool count.
   Widget _runningCard(BuildContext context) {
     final colors = Theme.of(context).hermes;
-    final s = Strings.of(context);
-    final metaStyle = TextStyle(
-      fontSize: 12,
-      color: colors.success,
+    // The card's word («Trabajando») with its clock; what is done now (the
+    // full words, [TurnInlineActivity.spokenLabel]) goes on the line under
+    // it when it says more than the word.
+    final word = widget.label;
+    final spoken = widget.spokenLabel;
+    final action = spoken != null && spoken != word ? spoken : null;
+    final style = TextStyle(
+      fontSize: TurnType.row,
+      height: 1.3,
+      color: colors.textSecondary,
       fontFeatures: const [FontFeature.tabularFigures()],
     );
+    const textKey = ValueKey('chat-inline-activity-text');
+    final start = widget.startedAt;
     return InkWell(
       onTap: _tap,
-      borderRadius: BorderRadius.circular(HermesRadius.control),
-      child: SizedBox(
-        height: HermesSpace.tap,
-        child: Padding(
-          // The painted card hugs the bottom of the touch target.
-          padding: const EdgeInsets.only(
-            top: HermesSpace.tap - HermesLiveTurn.cardHeight,
-          ),
-          child: DecoratedBox(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
             key: const ValueKey('live-turn-card'),
+            constraints: const BoxConstraints(minHeight: HermesSpace.x8),
+            alignment: AlignmentDirectional.centerStart,
             decoration: BoxDecoration(
-              color: colors.success.withValues(alpha: 0.10),
-              borderRadius: BorderRadius.circular(HermesRadius.tag),
-              border: Border.all(color: colors.success.withValues(alpha: 0.45)),
+              border: Border(bottom: BorderSide(color: colors.divider)),
             ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: HermesSpace.x3),
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final room = constraints.maxWidth;
-                  final scaled =
-                      room / MediaQuery.textScalerOf(context).scale(1);
-                  final showClock =
-                      (kInlineActivityShowsClock ||
-                          widget.open ||
-                          debugInlineClockWhenFolded) &&
-                      widget.startedAt != null &&
-                      scaled >= HermesLiveTurn.metaWithClock;
-                  return Row(
-                    children: [
-                      const LiveSpinnerRing(),
-                      const SizedBox(width: HermesSpace.x2),
-                      Expanded(
-                        child: RepaintBoundary(
-                          child: LiveSheen(
-                            seconds: liveSeconds,
-                            base: colors.textPrimary.withValues(alpha: 0.8),
-                            peak: colors.textPrimary,
-                            child: Text(
-                              widget.label,
-                              key: const ValueKey('chat-inline-activity-text'),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: TurnType.row,
-                                height: 1.3,
-                                fontWeight: FontWeight.w600,
-                                color: colors.textPrimary,
-                              ),
-                            ),
-                          ),
+            child: Row(
+              children: [
+                Flexible(
+                  // T3's sweep over the word while it works (ronda 1;
+                  // thread-work-log.tsx:286-388).
+                  child: WorkShimmer(
+                    base: colors.textSecondary,
+                    peak: colors.textPrimary,
+                    child: Text(
+                      word,
+                      key: textKey,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: style,
+                    ),
+                  ),
+                ),
+                if (start != null) ...[
+                  const SizedBox(width: HermesSpace.x1 + 2),
+                  ActivityTicker(
+                    active: true,
+                    clock: widget.clock,
+                    builder: (context, now) => Text(
+                      formatTurnClock(now.difference(start)),
+                      key: const ValueKey('chat-inline-activity-clock'),
+                      maxLines: 1,
+                      style: style,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          if (action != null)
+            ConstrainedBox(
+              key: const ValueKey('live-turn-running'),
+              constraints: const BoxConstraints(minHeight: HermesSpace.x8),
+              child: Row(
+                children: [
+                  Icon(
+                    // Thinking has the brain (T3 thread-work-log.tsx:1105,
+                    // :1547); a command, the terminal.
+                    widget.glyph == ChatLiveGlyph.reasoning
+                        ? HIcons.psychology_outlined
+                        : HIcons.terminal_rounded,
+                    size: HermesSpace.x4,
+                    color: colors.textSecondary,
+                  ),
+                  const SizedBox(width: HermesSpace.x2),
+                  Expanded(
+                    // The sweep spans the words only (T3's contentWidth,
+                    // thread-work-log.tsx:287-290), not the row.
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      widthFactor: 1,
+                      child: WorkShimmer(
+                        base: colors.textSecondary,
+                        peak: colors.textPrimary,
+                        child: Text(
+                          action,
+                          key: const ValueKey('live-turn-running-text'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: style,
                         ),
                       ),
-                      // Clock and count may take at most 60% of the card.
-                      ConstrainedBox(
-                        constraints: BoxConstraints(maxWidth: room * 0.6),
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: AlignmentDirectional.centerEnd,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (showClock) ...[
-                                const SizedBox(width: HermesSpace.x2),
-                                ActivityTicker(
-                                  active: true,
-                                  clock: widget.clock,
-                                  builder: (context, now) => Text(
-                                    formatTurnClock(
-                                      now.difference(widget.startedAt!),
-                                    ),
-                                    key: const ValueKey(
-                                      'chat-inline-activity-clock',
-                                    ),
-                                    style: metaStyle,
-                                  ),
-                                ),
-                                Text(' · ', style: metaStyle),
-                              ],
-                              Text(
-                                scaled >= HermesLiveTurn.metaWithWords
-                                    ? s.tk140ToolsCount(widget.steps)
-                                    : '${widget.steps}',
-                                key: const ValueKey(
-                                  'chat-inline-activity-count',
-                                ),
-                                style: metaStyle,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: HermesSpace.x2),
-                      _caret(context, colors.success),
-                    ],
-                  );
-                },
+                    ),
+                  ),
+                  _caret(context, colors.textSecondary, size: HermesSpace.x4),
+                ],
               ),
             ),
-          ),
-        ),
+        ],
       ),
     );
   }

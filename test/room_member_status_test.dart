@@ -227,6 +227,24 @@ void main() {
       RoomPresence.needsYou,
     );
   });
+  test('[RED] #238: a cron job\'s post in the thread does not answer a '
+      'Bot\'s question to the owner', () {
+    final question = statusEvent(2, 'message.member', text: '@user choose');
+    expect(
+      derive([
+        question,
+        statusEvent(3, 'message.user', member: 'cron:job-1'),
+      ]).presence,
+      RoomPresence.needsYou,
+    );
+    expect(
+      derive([
+        question,
+        statusEvent(3, 'message.user', member: 'cron-notice:job-1'),
+      ]).presence,
+      RoomPresence.needsYou,
+    );
+  });
   test(
     'existing projector supplies worker liveness, recent session supplies active',
     () {

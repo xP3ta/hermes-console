@@ -8,8 +8,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/screens/about_screen.dart';
 import 'package:hermes_android/core/screens/activity_screen.dart';
 import 'package:hermes_android/core/screens/app_settings_screen.dart';
-import 'package:hermes_android/core/screens/companion/mascotas_screen.dart';
 import 'package:hermes_android/core/screens/gateway_manager_screen.dart';
+import 'package:hermes_android/core/screens/guided_tours_screen.dart';
 import 'package:hermes_android/core/screens/models_screen.dart';
 import 'package:hermes_android/core/screens/notification_settings_screen.dart';
 import 'package:hermes_android/core/screens/nous_account_screen.dart';
@@ -20,11 +20,10 @@ import 'package:hermes_android/core/screens/ssh_screen.dart';
 import 'package:hermes_android/core/screens/look_feel_screen.dart';
 import 'package:hermes_android/core/screens/tools_hub_screen.dart';
 import 'package:hermes_android/core/services/connection_manager.dart';
+import 'package:hermes_android/core/console_agents/ui/agents_settings_screen.dart';
 import 'package:hermes_android/core/services/ssh_profile_presence.dart';
-import 'package:hermes_android/core/services/tui_gateway_client.dart';
 import 'package:hermes_android/core/settings/settings_deep_link.dart';
 import 'package:hermes_android/core/settings/settings_sections.dart';
-import 'package:hermes_android/core/widgets/owned_resource_host.dart';
 import 'package:hermes_android/l10n/app_localizations.dart';
 
 import '../support/nav_harness.dart';
@@ -72,6 +71,7 @@ void main() {
       strings.navGroupConnection,
       strings.navGroupSecurityData,
       strings.navGroupLook,
+      strings.navGroupChatVoice,
       strings.navGroupAlerts,
       strings.navGroupServer,
       strings.navGroupHelp,
@@ -86,6 +86,14 @@ void main() {
     );
   });
 
+  testWidgets('Ajustes no lleva «Extensiones»: Plugins, MCP y Skills son de '
+      'cada perfil y se abren desde Perfil o desde el chat', (tester) async {
+    await _pump(tester, connection: navConnection());
+    final ids = _rows(tester).map((d) => d.id);
+    expect(ids, isNot(contains('extensions')));
+    expect(find.byKey(const ValueKey('tool-extensions')), findsNothing);
+  });
+
   group('the table: every row opens its screen', () {
     // id -> the screen it builds (built, not mounted: they need a server).
     bool section(Widget w, SettingsSection of) =>
@@ -94,21 +102,24 @@ void main() {
       'instances': (w) => w is GatewayManagerScreen,
       'ssh': (w) => w is SshScreen,
       'security': (w) => section(w, SettingsSection.security),
-      // Without the app's cache store the row opens the Data screen.
-      'cache': (w) => section(w, SettingsSection.data),
+      // L7: Caché is a row of Datos (it had its own row that, without the
+      // app's cache store, opened Datos itself).
       'data': (w) => section(w, SettingsSection.data),
+      // L7: one Aspecto (Look & Feel, Mascotas y personajes and «Aspecto,
+      // dock e idioma» were three rows of one look).
       'appearance': (w) => w is LookFeelScreen,
-      'mascotas': (w) => w is MascotasScreen,
+      // L7: chat and voice together, out of Aspecto and Avisos.
       'chat': (w) => section(w, SettingsSection.chat),
-      'appearance-more': (w) => section(w, SettingsSection.appearance),
-      'notifications': (w) => w is NotificationSettingsScreen,
       'voice-app': (w) => w is VoiceSettingsScreen,
+      'notifications': (w) => w is NotificationSettingsScreen,
       'models': (w) => w is ModelsScreen,
       'nous-account': (w) => w is NousAccountScreen,
       'profiles': (w) => w is ProfilesScreen,
-      'extensions': (w) => w is OwnedResourceHost<TuiGatewayClient>,
+      'agents': (w) => w is AgentsSettingsScreen,
       'logs': (w) => w is ActivityScreen,
       'maintenance': (w) => section(w, SettingsSection.system),
+      // L7: the guided tours teach the app: Ayuda, not Aspecto.
+      'tour': (w) => w is GuidedToursScreen,
       'about': (w) => w is AboutScreen,
     };
 
@@ -137,10 +148,9 @@ void main() {
     // own screen, and the list is only the last row.
     for (final id in const [
       'security',
-      'cache',
       'data',
+      'appearance',
       'chat',
-      'appearance-more',
       'maintenance',
     ]) {
       testWidgets('$id does not ask for the whole list', (tester) async {

@@ -13,6 +13,7 @@ import '../theme/component_profile.dart';
 import '../utils/plain_preview.dart';
 import 'agent_name_scope.dart';
 import 'chat/chat_markdown_body.dart' show kChatCodeFontFamily;
+import 'chat/chat_plain_links.dart';
 import 'compact_markdown.dart';
 import 'hermes_premium_ui.dart';
 import 'workspace/chat_workspace_host.dart' show ChatWorkspaceTokens;
@@ -592,7 +593,7 @@ class _InteractivePromptCardState extends State<InteractivePromptCard> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _questionText(question, colors),
+                _questionText(question, colors, choices: choices),
                 if (choices.isNotEmpty) ...[
                   const SizedBox(height: 10),
                   for (final choice in choices) ...[
@@ -652,22 +653,36 @@ class _InteractivePromptCardState extends State<InteractivePromptCard> {
   }
 
   // rt1215: an agent question written in Markdown renders as Markdown.
-  Widget _questionText(String text, HermesThemeColors colors) =>
-      looksLikeMarkdown(text)
-      ? CompactMarkdown(
-          data: text,
-          tone: CompactMarkdownTone.body,
-          fontSize: 14.5,
-        )
-      : Text(
-          text,
-          style: TextStyle(
-            color: colors.textPrimary,
+  // Its links, and those of its [choices], are listed under it: a choice row
+  // answers when tapped, so it cannot be the way to open or copy one.
+  Widget _questionText(
+    String text,
+    HermesThemeColors colors, {
+    List<String> choices = const [],
+  }) {
+    final style = TextStyle(
+      color: colors.textPrimary,
+      fontSize: 14.5,
+      height: 1.3,
+      fontWeight: FontWeight.w600,
+    );
+    final body = looksLikeMarkdown(text)
+        ? CompactMarkdown(
+            data: text,
+            tone: CompactMarkdownTone.body,
             fontSize: 14.5,
-            height: 1.3,
-            fontWeight: FontWeight.w600,
-          ),
-        );
+          )
+        : plainLinks(text).isEmpty
+        ? Text(text, style: style)
+        : ChatLinkedText(text, style: style);
+    final links = plainLinkUrls([text, ...choices]);
+    if (links.isEmpty) return body;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [body, ChatLinkList(urls: links)],
+    );
+  }
 
   /// Height left for a scrolling question body once the header, the answer
   /// field and the actions have their room (at most half the screen).
@@ -726,7 +741,13 @@ class _InteractivePromptCardState extends State<InteractivePromptCard> {
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Expanded(child: _questionText(question.question, colors)),
+            Expanded(
+              child: _questionText(
+                question.question,
+                colors,
+                choices: question.choices,
+              ),
+            ),
             if (locked)
               Padding(
                 padding: const EdgeInsets.only(left: 8, top: 2),

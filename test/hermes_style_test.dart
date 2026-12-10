@@ -188,12 +188,13 @@ void main() {
 
     test('the button gradient and the glow are off in Outline', () {
       final base = AppTheme.fromId('console');
+      // L3 (solid): off without Outline too; the primary button is flat.
       expect(
         hermesAmbientTheme(
           base,
           level: GlassLevel.full,
         ).filledButtonTheme.style?.backgroundBuilder,
-        isNotNull,
+        isNull,
       );
       expect(
         hermesAmbientTheme(

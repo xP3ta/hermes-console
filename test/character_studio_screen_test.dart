@@ -7,6 +7,7 @@ import 'package:hermes_android/core/characters/character_library.dart';
 import 'package:hermes_android/core/characters/character_presets.dart';
 import 'package:hermes_android/core/characters/studio_catalog.dart';
 import 'package:hermes_android/core/characters/studio_painter.dart';
+import 'package:hermes_android/core/design/gel_surface.dart';
 import 'package:hermes_android/core/screens/characters/character_studio_screen.dart';
 import 'package:hermes_android/core/theme/app_theme.dart';
 import 'package:hermes_android/l10n/app_localizations.dart';
@@ -79,13 +80,24 @@ void main() {
     expect(find.byType(StudioCharacterFace), findsWidgets);
   });
 
+  // solido-1459 (the owner, v39 móvil 3): the gel is flat (HermesGel.solid), so
+  // the Customize pill is still an accent gel but casts no glow to cut.
   testWidgets('the Customize pill keeps its whole accent glow', (tester) async {
     await open(tester);
-    expectGlowsUncut(
-      tester,
-      find.byKey(const ValueKey('studio-customize')),
-      expected: 1,
+    final customize = find.byKey(const ValueKey('studio-customize'));
+    expect(
+      find.descendant(
+        of: customize,
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is HermesGelSurface && widget.tone == HermesGelTone.accent,
+        ),
+        matchRoot: true,
+      ),
+      findsOneWidget,
+      reason: 'the Customize pill is an accent gel',
     );
+    expectGlowsUncut(tester, customize, expected: 0);
   });
 
   testWidgets('a preset becomes the profile character', (tester) async {

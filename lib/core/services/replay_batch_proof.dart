@@ -9,7 +9,16 @@ final class ReplayBatchCommit extends ReplayBatchDecision {
   final List<SessionGatewayEvent> held;
   final int newWatermark;
 
-  const ReplayBatchCommit(this.replay, this.held, this.newWatermark);
+  /// The server reported the window as `truncated`: it was skipped, not
+  /// painted, and the chat has to read what it missed from history (M4).
+  final bool skippedWindow;
+
+  const ReplayBatchCommit(
+    this.replay,
+    this.held,
+    this.newWatermark, {
+    this.skippedWindow = false,
+  });
 }
 
 final class ReplayBatchQuarantine extends ReplayBatchDecision {

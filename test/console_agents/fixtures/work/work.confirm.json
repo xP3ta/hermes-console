@@ -1,0 +1,324 @@
+{
+  "method": "work.confirm",
+  "request": {
+    "jsonrpc": "2.0",
+    "id": 6,
+    "method": "work.confirm",
+    "params": {
+      "work": "wrk_Pr0p0salAAAAAAAAAAAAAA",
+      "edits": {
+        "permissions": "ask"
+      }
+    }
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 6,
+    "result": {
+      "work": {
+        "id": "wrk_Pr0p0salAAAAAAAAAAAAAA",
+        "title": "Exportar pedidos a Excel",
+        "brief": "Añade un botón que exporte los pedidos del mes a .xlsx.",
+        "plan": "Botón de exportar y una prueba.",
+        "state": "running",
+        "attention": null,
+        "needs_count": 0,
+        "archived": false,
+        "created_by": {
+          "kind": "bot",
+          "profile": "atlas",
+          "label": "Atlas",
+          "session": "fb4d759a",
+          "client": null
+        },
+        "origin": {
+          "kind": "chat",
+          "session": "fb4d759a",
+          "url": null,
+          "ref": null,
+          "title": null
+        },
+        "host": {
+          "id": "local",
+          "kind": "local",
+          "label": "Mi servidor"
+        },
+        "folder": "/home/me/work/tienda",
+        "worktree": null,
+        "permissions": "ask",
+        "apps": {
+          "mcp": []
+        },
+        "agents": [
+          {
+            "session": null,
+            "agent": "claude",
+            "label": "Claude Code",
+            "mark": "claudecode-color.svg",
+            "role": "code",
+            "parent": null,
+            "subagent_id": null,
+            "depth": null,
+            "permissions": "ask",
+            "task": null,
+            "permission_notes": [],
+            "state": null,
+            "turn": "idle",
+            "steer": "native",
+            "apps": "none",
+            "helpers": {
+              "request": "on",
+              "native": "activity"
+            },
+            "account": null
+          }
+        ],
+        "subagents": [],
+        "helpers": {
+          "running": 0,
+          "waiting": 0,
+          "done": 0,
+          "failed": 0,
+          "total": 0
+        },
+        "stages": [
+          {
+            "kind": "plan",
+            "by": {
+              "kind": "bot",
+              "id": "atlas",
+              "label": "Atlas"
+            },
+            "state": "waiting",
+            "round": 1,
+            "started_at": 1795800200.0,
+            "ended_at": null,
+            "text": "Botón de exportar y una prueba.",
+            "tasks": []
+          },
+          {
+            "kind": "code",
+            "by": {
+              "kind": "agent",
+              "id": null,
+              "label": "Claude Code"
+            },
+            "state": "next",
+            "round": 1,
+            "started_at": null,
+            "ended_at": null,
+            "text": null,
+            "tasks": []
+          },
+          {
+            "kind": "save",
+            "by": {
+              "kind": "owner",
+              "id": null,
+              "label": null
+            },
+            "state": "next",
+            "round": 1,
+            "started_at": null,
+            "ended_at": null,
+            "text": null,
+            "tasks": []
+          }
+        ],
+        "current": {
+          "stage": 0,
+          "session": null,
+          "kind": "waiting_owner",
+          "task": null,
+          "tool": null,
+          "since": 1795800200.0
+        },
+        "review": null,
+        "changes": null,
+        "summary": null,
+        "created_at": 1795800200.0,
+        "updated_at": 1795800200.0,
+        "rev": 44,
+        "tests": null
+      }
+    }
+  },
+  "errors": [
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 7,
+        "method": "work.confirm",
+        "params": {
+          "work": "wrk_Lg1nF1xAAAAAAAAAAAAAAA"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 7,
+        "error": {
+          "code": -32000,
+          "message": "this work is not waiting for confirmation",
+          "data": {
+            "reason": "not_proposed"
+          }
+        }
+      }
+    }
+  ],
+  "examples": [
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 72,
+        "method": "work.confirm",
+        "params": {
+          "work": "wrk_Pr0p0salAAAAAAAAAAAAAA",
+          "edits": {
+            "permissions": "ask",
+            "agents": [
+              {
+                "agent": "claude",
+                "role": "code",
+                "account": "trabajo"
+              }
+            ]
+          }
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 72,
+        "result": {
+          "work": {
+            "id": "wrk_Pr0p0salAAAAAAAAAAAAAA",
+            "title": "Exportar pedidos a Excel",
+            "brief": "Añade un botón que exporte los pedidos del mes a .xlsx.",
+            "plan": "Botón de exportar y una prueba.",
+            "state": "running",
+            "attention": null,
+            "needs_count": 0,
+            "archived": false,
+            "created_by": {
+              "kind": "bot",
+              "profile": "atlas",
+              "label": "Atlas",
+              "session": "fb4d759a",
+              "client": null
+            },
+            "origin": {
+              "kind": "chat",
+              "session": "fb4d759a",
+              "url": null,
+              "ref": null,
+              "title": null
+            },
+            "host": {
+              "id": "local",
+              "kind": "local",
+              "label": "Mi servidor"
+            },
+            "folder": "/home/me/work/tienda",
+            "worktree": null,
+            "permissions": "ask",
+            "apps": {
+              "mcp": []
+            },
+            "agents": [
+              {
+                "session": null,
+                "agent": "claude",
+                "label": "Claude Code",
+                "mark": "claudecode-color.svg",
+                "role": "code",
+                "parent": null,
+                "subagent_id": null,
+                "depth": null,
+                "permissions": "ask",
+                "task": null,
+                "permission_notes": [],
+                "state": null,
+                "turn": "idle",
+                "steer": "native",
+                "apps": "none",
+                "helpers": {
+                  "request": "on",
+                  "native": "activity"
+                },
+                "account": "trabajo"
+              }
+            ],
+            "subagents": [],
+            "helpers": {
+              "running": 0,
+              "waiting": 0,
+              "done": 0,
+              "failed": 0,
+              "total": 0
+            },
+            "stages": [
+              {
+                "kind": "plan",
+                "by": {
+                  "kind": "bot",
+                  "id": "atlas",
+                  "label": "Atlas"
+                },
+                "state": "waiting",
+                "round": 1,
+                "started_at": 1795800200.0,
+                "ended_at": null,
+                "text": "Botón de exportar y una prueba.",
+                "tasks": []
+              },
+              {
+                "kind": "code",
+                "by": {
+                  "kind": "agent",
+                  "id": null,
+                  "label": "Claude Code"
+                },
+                "state": "next",
+                "round": 1,
+                "started_at": null,
+                "ended_at": null,
+                "text": null,
+                "tasks": []
+              },
+              {
+                "kind": "save",
+                "by": {
+                  "kind": "owner",
+                  "id": null,
+                  "label": null
+                },
+                "state": "next",
+                "round": 1,
+                "started_at": null,
+                "ended_at": null,
+                "text": null,
+                "tasks": []
+              }
+            ],
+            "current": {
+              "stage": 0,
+              "session": null,
+              "kind": "waiting_owner",
+              "task": null,
+              "tool": null,
+              "since": 1795800200.0
+            },
+            "review": null,
+            "changes": null,
+            "summary": null,
+            "created_at": 1795800200.0,
+            "updated_at": 1795800200.0,
+            "rev": 44,
+            "tests": null
+          }
+        }
+      },
+      "note": "§10.20: the owner picks the accounts of a proposal's team in `edits.agents[].account`; without `edits.agents` the team keeps the accounts it had"
+    }
+  ]
+}

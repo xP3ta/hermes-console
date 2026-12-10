@@ -17,6 +17,10 @@ import 'support/contract/gateway_contract.dart';
 /// RPC methods Console still calls although the contract does not define
 /// them. Each is a guarded fallback for older or newer gateways.
 const _knownMethodDrift = <String, String>{
+  'session.info':
+      'Desktop\'s Bot Chat pointer probe (canonical-chat.ts '
+      'findExistingCanonicalChat); Hermes registers it as a canonical method '
+      '(tui_gateway/contracts/canonical.py) newer than this contract copy',
   'clarify.respond':
       'legacy (pre-v7) answer RPC; only used after request.answer/clarify.lock '
       'answer -32601',
@@ -30,20 +34,20 @@ const _knownMethodDrift = <String, String>{
   'turn.status':
       'idempotent turn probe of the exclusive-submit extension; Console '
       'treats a missing method as "unknown" and falls back',
-  'bot_delivery.list':
-      'teammate delivery status published by the newer upstream contract '
-      '(tui_gateway/contracts/groups_bot_relay.py); this snapshot predates '
-      'it. Only asked for the sender bot of a canonical Bot Chat: an older '
-      'gateway answers -32601 and the strip stays out',
-  'groups.attachment.download':
-      'room file read published by the newer upstream contract '
-      '(apps/shared/src/gateway-contract.openrpc.json); this snapshot '
-      'predates it. Only called when groups.capabilities lists it',
-  'groups.attachment.upload':
-      'room file upload published by the newer upstream contract '
-      '(apps/shared/src/gateway-contract.openrpc.json); this snapshot '
-      'predates it. Only called when groups.capabilities lists it',
+  // Canonical-only methods: the fixture defines them under
+  // `x-canonical-methods`, not `methods`, and Console sends them only once
+  // the session authority is canonical.
+  'prompt.resolve_unknown':
+      'canonical-only (x-canonical-methods): acknowledges a turn lost in an '
+      'owner restart (M1); sent only on the canonical wire',
+  'session.mutate':
+      'canonical-only (x-canonical-methods): operation=workspace replaces '
+      'session.cwd.set / session.workspace.move on the canonical wire',
 };
+
+/// `session.control` action values whose args Console shapes in a `case`
+/// (TuiGatewayClient._subgoalArgs): the event scanner reads them as events.
+const _sessionControlCaseActions = ['subgoal.add', 'subgoal.remove'];
 
 /// Event types Console branches on that the contract does not publish.
 final _knownEventDrift = <String, String>{
@@ -55,11 +59,6 @@ final _knownEventDrift = <String, String>{
       'canonical session authority frame (capability-negotiated adapter); '
       'drops or dispatches the prompt it settles (session_authority.dart)',
   'clarify.settled': 'canonical session authority frame, as approval.settled',
-  'approval.cancelled':
-      'published by the newer upstream contract '
-      '(tui_gateway/contracts/events.py `event("approval.cancelled", …)`, '
-      'sent by tui_gateway/session_lifecycle.py when an interrupt or a '
-      'teardown drops a pending prompt); this snapshot predates it',
   'sudo.request': 'transport-adapted `sudo` server request',
   'secret.request': 'transport-adapted `secret` server request',
   'terminal.read.request': 'transport-adapted `terminal.read` server request',
@@ -87,7 +86,15 @@ final _knownEventDrift = <String, String>{
   'gateway.ping': 'WebSocket heartbeat frame, filtered before dispatch',
   'gateway.pong': 'WebSocket heartbeat frame, filtered before dispatch',
   'session.closed': 'legacy terminal event of pre-0.19 gateways',
-  'tool.progress': 'legacy progress event of pre-0.19 gateways',
+  // Not events: values of the `action` param of the `session.control`
+  // method (DesktopGatewayCapability.sessionControl). The scanner reads them
+  // in the `case`s of TuiGatewayClient._subgoalArgs, which shapes their
+  // args. Hermes accepts them in tui_gateway/methods_session_control.py
+  // (_MANAGER_ACTIONS); the contract names them in SessionControlArgs.
+  for (final action in _sessionControlCaseActions)
+    action:
+        '`session.control` action value, not an event (args switch in '
+        'TuiGatewayClient._subgoalArgs; contract SessionControlArgs)',
   'subagent.text': 'legacy child text event of pre-0.19 gateways',
 };
 
@@ -102,6 +109,7 @@ const _eventConsumerFiles = <String>[
   'lib/core/screens/mission_control_screen.dart',
   'lib/core/screens/cron_screen.dart',
   'lib/core/screens/cron_detail_page.dart',
+  'lib/core/services/projects_all_profiles.dart',
 ];
 
 const _name = r"'([a-z_]+(?:\.[a-z_]+)+)'";
@@ -167,7 +175,45 @@ void main() {
       .where((file) => file.path.endsWith('.dart'));
 
   test('every RPC method Console calls is defined or a declared fallback', () {
-    final called = _scan(libFiles, [_rpcCall, _methodConst, _methodNamedArg]);
+    // Console Agents is a separate service with its own protocol
+    // (`session.send`, `session.stop`…): its calls never reach the gateway
+    // socket. Its folder takes nothing from the gateway client but a backoff.
+    // The one other import that names the gateway is a text-only page shown in
+    // Gateway SSH mode; the page itself is held to the same rule below.
+    const unavailablePage =
+        'lib/core/widgets/ssh_gateway_unavailable_page.dart';
+    final gatewayDirective = RegExp(
+      r'''(?:import|export|part)\s+['"][^'"]*(?:gateway|tui_)''',
+    );
+    expect(
+      gatewayDirective.hasMatch(File(unavailablePage).readAsStringSync()),
+      isFalse,
+      reason: '$unavailablePage must stay a page without a gateway client',
+    );
+    const agentsDir = 'lib/core/console_agents/';
+    bool agents(File file) =>
+        file.path.replaceAll(r'\', '/').startsWith(agentsDir);
+    for (final file in libFiles.where(agents)) {
+      // Either quote: `prefer_single_quotes` is not enforced.
+      for (final import in RegExp(
+        r'''import\s+['"][^'"]*(?:gateway|tui_)[^'"]*['"][^;]*;''',
+      ).allMatches(file.readAsStringSync())) {
+        expect(
+          import.group(0)!.replaceAll(RegExp(r'\s+'), ' ').replaceAll('"', "'"),
+          anyOf(
+            "import '../services/tui_gateway_client.dart' "
+                'show GatewayReconnectBackoff;',
+            "import '../../widgets/ssh_gateway_unavailable_page.dart';",
+          ),
+          reason: '${file.path} must not reach the gateway',
+        );
+      }
+    }
+    final called = _scan(libFiles.where((file) => !agents(file)), [
+      _rpcCall,
+      _methodConst,
+      _methodNamedArg,
+    ]);
     final drift = {
       for (final name in called.keys)
         if (!contract.methodNames.contains(name)) name,
@@ -221,13 +267,26 @@ void main() {
     );
   });
 
+  test('the session.control actions declared above are the contract\'s', () {
+    // Declared as event drift only because the scanner reads a `case`: the
+    // contract must still name each as a `session.control` action, or the
+    // declaration is stale.
+    final args = contract.schemas['SessionControlArgs'] as Map?;
+    final description = (args?['description'] as String?) ?? '';
+    final params = contract.schemas['SessionControlParams'] as Map?;
+    expect(params, isNotNull, reason: 'session.control params left');
+    for (final action in _sessionControlCaseActions) {
+      expect(description, contains(action), reason: action);
+    }
+  });
+
   test('the vendored contract records its upstream source', () {
     final source = File('test/fixtures/contract/SOURCE').readAsStringSync();
     String field(String key) =>
-        RegExp('^$key: (.+)\$', multiLine: true)
-            .firstMatch(source)
-            ?.group(1)
-            ?.trim() ??
+        RegExp(
+          '^$key: (.+)\$',
+          multiLine: true,
+        ).firstMatch(source)?.group(1)?.trim() ??
         (throw StateError('SOURCE has no $key'));
     final commit = RegExp(r'^[0-9a-f]{40}$');
     expect(field('checkout_commit'), matches(commit));

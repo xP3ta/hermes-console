@@ -79,7 +79,10 @@ class _FakeSystemRuntime implements SystemSttRuntime {
   }
 
   @override
-  Future<bool> initialize({required void Function(String message) onError}) {
+  Future<bool> initialize({
+    required void Function(String message) onError,
+    void Function(String status)? onStatus,
+  }) {
     initializeCalls++;
     return initialization;
   }

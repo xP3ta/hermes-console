@@ -3,7 +3,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 
 import '../theme/glass_look.dart';
-import 'tokens.dart' show HermesGel;
+import 'tokens.dart' show HermesChrome, HermesGel;
 
 /// The finish of a box (a card, a group, a panel, a row of a list, a tab bar,
 /// a field, a notice): the same grammar as the gel of the buttons
@@ -31,17 +31,29 @@ class HermesBoxEdge extends CustomPainter {
 
   /// The edge of [glass]; [line] (a selected row's accent, say) replaces
   /// both tones of the contour.
+  ///
+  /// Solid (L3, the border of the search bar): one hairline, [line] or the
+  /// glass's single-colour [GlassMaterial.line] (both tones keep the
+  /// contour ratio; it is the weaker), and no rims: the relief was glass.
   factory HermesBoxEdge.of(
     GlassMaterial glass,
     BorderRadius radius, {
     Color? line,
-  }) => HermesBoxEdge(
-    radius: radius,
-    top: line ?? glass.lineTop,
-    bottom: line ?? glass.lineBottom,
-    light: glass.rim,
-    shade: glass.rimShade,
-  );
+  }) => HermesChrome.solid
+      ? HermesBoxEdge(
+          radius: radius,
+          top: line ?? glass.line,
+          bottom: line ?? glass.line,
+          light: Colors.transparent,
+          shade: Colors.transparent,
+        )
+      : HermesBoxEdge(
+          radius: radius,
+          top: line ?? glass.lineTop,
+          bottom: line ?? glass.lineBottom,
+          light: glass.rim,
+          shade: glass.rimShade,
+        );
 
   final BorderRadius radius;
 
@@ -71,6 +83,7 @@ class HermesBoxEdge extends CustomPainter {
       ]);
     }
     canvas.drawRRect(outer.deflate(width / 2), contour);
+    if (light.a == 0 && shade.a == 0) return;
     // The rims sit just inside the contour, so they never wash it out.
     final inner = outer.deflate(width);
     canvas.save();

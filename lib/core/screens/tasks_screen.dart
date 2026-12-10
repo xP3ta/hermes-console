@@ -7,6 +7,7 @@
 //
 // Sin dependencias nuevas — drag & drop con LongPressDraggable + DragTarget;
 // tiempo real con dart:io WebSocket dentro de KanbanClient.
+import '../services/screen_read_timing.dart';
 import 'package:hermes_android/core/design/hicons.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -14,6 +15,8 @@ import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+
+import '../widgets/ssh_gateway_unavailable_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../l10n/app_localizations.dart';
@@ -25,9 +28,12 @@ import '../models/kanban.dart';
 import '../models/kanban_orchestration.dart';
 import '../services/kanban_client.dart';
 import '../services/kanban_watch_board.dart';
+import '../services/screen_snapshots.dart';
 import '../services/launcher_widget_tasks.dart';
 import '../services/connection_manager.dart'
     show ConnectionManager, DashboardHttpException;
+import '../home/home_feed_cache.dart';
+import '../models/session.dart' show Session;
 import '../design/content.dart' show HermesLogPage, HermesToggleRow;
 import '../design/edges.dart'
     show HermesBottomFade, HermesOpenTopClip, HermesStickyControls;
@@ -109,6 +115,10 @@ class TasksScreen extends StatefulWidget {
 class _TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
   late final KanbanClient _client;
   KanbanBoard? _board;
+
+  /// [_board] came from the phone ([HomeFeedCache.keptTasks]) and no read
+  /// of this opening has confirmed it yet.
+  bool _boardFromKept = false;
   bool _loading = true;
   String? _error;
   String _searchQuery = '';
@@ -148,15 +158,20 @@ class _TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    // `[lecturas]`: every way in (menu, Home cards, dock, notifications,
+    // a restored tab) starts this screen's load; the menu's mark is reused.
+    ScreenReadTiming.opened('kanban', owner: this);
     _selectedBoard = widget.initialBoard;
     _assigneeFilter = switch (widget.initialAssignee?.trim()) {
       final value? when value.isNotEmpty => value,
       _ => null,
     };
-    WidgetsBinding.instance.addObserver(this);
     _client = widget.clientOverride ?? KanbanClient(widget.connection);
+    if (widget.connection.sshGateway) return;
+    WidgetsBinding.instance.addObserver(this);
     unawaited(_loadSkin());
-    _load().whenComplete(() {
+    final seeded = _seedFromFeedCache();
+    _load(quiet: seeded).whenComplete(() {
       if (mounted) {
         _subscribeEvents();
         _scheduleInitialTaskOpen();
@@ -259,10 +274,119 @@ class _TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
       board == _selectedBoard &&
       includeArchived == _includeArchived;
 
-  Future<void> _load() async {
+  /// The board Home (or this screen) read last of the watched board paints
+  /// at once and the first read refreshes it behind (the owner, 8 dic: a
+  /// spinner on every opening). Desktop paints its react-query cache, kept
+  /// warm by its status-bar pill under the same key
+  /// (apps/desktop/src/plugins/kanban/plugin.tsx:41-51), and shows its
+  /// loader only without board data (plugins/kanban/board.tsx:1394-1397).
+  ///
+  /// Else the board kept on the phone (after a relaunch too): at once when
+  /// this process already holds it, else as soon as the phone gives it
+  /// while this opening still shows its loader.
+  bool _seedFromFeedCache() {
+    final manager = widget.connManager;
+    if (manager == null || _selectedBoard != null) return false;
+    final watched = KanbanWatchBoard.read(manager.prefs, widget.connection.id);
+    final cached = HomeFeedCache.shared.tasks(_feedScope(manager));
+    if (cached != null && cached.boardId == watched) {
+      _seed(watched, cached);
+      return true;
+    }
+    final owner = Session.profileOwner(
+      manager.activeProfileFor(widget.connection.id),
+    );
+    final scope = HomeFeedCache.keptTasksScope(watched);
+    final kept = ScreenSnapshots.peek(
+      HomeFeedCache.keptTasks,
+      widget.connection,
+      owner,
+      scope: scope,
+    );
+    if (kept != null && kept.boardId == watched) {
+      _seed(watched, kept);
+      _boardFromKept = true;
+      return true;
+    }
+    final generation = _readGeneration;
+    unawaited(
+      ScreenSnapshots.load(
+        HomeFeedCache.keptTasks,
+        widget.connection,
+        owner,
+        scope: scope,
+      ).then((kept) {
+        if (kept == null ||
+            kept.boardId != watched ||
+            !mounted ||
+            _disposed ||
+            // The first read (or another one) is past its start: only it
+            // paints now.
+            _readGeneration > generation + 1 ||
+            !_loading ||
+            _board != null ||
+            _error != null ||
+            _selectedBoard != watched ||
+            _includeArchived ||
+            Session.profileOwner(
+                  manager.activeProfileFor(widget.connection.id),
+                ) !=
+                owner) {
+          return;
+        }
+        setState(() {
+          _board = kept;
+          _boardFromKept = true;
+          _loading = false;
+        });
+      }),
+    );
+    return false;
+  }
+
+  void _seed(String? watched, KanbanBoard board) {
+    _selectedBoard = watched;
+    _watchedBoardRestored = true;
+    _board = board;
+    _loading = false;
+  }
+
+  /// The key Home keeps the watched board under in [HomeFeedCache].
+  String _feedScope(ConnectionManager manager) => HomeFeedCache.scopeOf(
+    widget.connection.id,
+    Session.profileOwner(manager.activeProfileFor(widget.connection.id)),
+  );
+
+  /// The next opening (and Home) paint [board] at once: the watched one,
+  /// read as Home reads it (no archived tasks).
+  void _rememberBoard(
+    KanbanBoard board,
+    String? selectedBoard,
+    bool includeArchived,
+  ) {
+    final manager = widget.connManager;
+    if (manager != null &&
+        !includeArchived &&
+        selectedBoard ==
+            KanbanWatchBoard.read(manager.prefs, widget.connection.id)) {
+      HomeFeedCache.shared.putTasks(_feedScope(manager), board);
+      // ...after a relaunch too.
+      ScreenSnapshots.save(
+        HomeFeedCache.keptTasks,
+        widget.connection,
+        manager.activeProfileFor(widget.connection.id),
+        board,
+        scope: HomeFeedCache.keptTasksScope(selectedBoard),
+      );
+    }
+  }
+
+  /// With [quiet] (a board already painted from the cache) no spinner is
+  /// shown while it is read.
+  Future<void> _load({bool quiet = false}) async {
     if (_disposed || !mounted) return;
     final generation = ++_readGeneration;
-    if (!_loading) setState(() => _loading = true);
+    if (!quiet && !_loading) setState(() => _loading = true);
     await _restoreWatchedBoard();
     if (!mounted || _disposed || generation != _readGeneration) return;
     final selectedBoard = _selectedBoard;
@@ -274,8 +398,10 @@ class _TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
       );
       if (!_ownsRead(generation, selectedBoard, includeArchived)) return;
       _offerToLauncherWidget(board);
+      _rememberBoard(board, selectedBoard, includeArchived);
       setState(() {
         _board = board;
+        _boardFromKept = false;
         _error = null;
         _loading = false;
       });
@@ -286,7 +412,13 @@ class _TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
       await _ensureProfiles();
     } catch (e) {
       if (!_ownsRead(generation, selectedBoard, includeArchived)) return;
+      // A board painted from the cache is not proof the server answers: a
+      // failed first read shows its error (and its retry), as before.
       setState(() {
+        // A board kept on the phone carries only what its cards paint: it
+        // does not stay behind the error.
+        if (_boardFromKept) _board = null;
+        _boardFromKept = false;
         _error = _humanError(e);
         _loading = false;
       });
@@ -417,8 +549,10 @@ class _TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
       );
       if (!_ownsRead(generation, selectedBoard, includeArchived)) return;
       _offerToLauncherWidget(board);
+      _rememberBoard(board, selectedBoard, includeArchived);
       setState(() {
         _board = board;
+        _boardFromKept = false;
         _error = null;
         _loading = false;
       });
@@ -431,7 +565,7 @@ class _TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _move(KanbanTask task, String toStatus) async {
-    if (task.status == toStatus) return;
+    if (task.status == toStatus || _boardFromKept) return;
     if (!kKanbanMovableStatuses.contains(toStatus)) {
       _snack(
         Strings.of(context).kanbanManagedByAgent(kanbanColumnLabel(toStatus)),
@@ -482,7 +616,7 @@ class _TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
   /// Limpia la sección "Hechas": archiva (no borra) cada tarea hecha. El
   /// historial sigue en el servidor; solo desaparecen del tablero.
   Future<void> _confirmClearDone(List<KanbanTask> done) async {
-    if (done.isEmpty) return;
+    if (done.isEmpty || _boardFromKept) return;
     final s = Strings.of(context);
     final ok = await showHermesDialog<bool>(
       context: context,
@@ -690,6 +824,9 @@ class _TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).hermes;
     final s = Strings.of(context);
+    if (widget.connection.sshGateway) {
+      return SshGatewayUnavailablePage(title: s.kanbanTitle);
+    }
     return Scaffold(
       backgroundColor: colors.background,
       appBar: HermesAppBar(
@@ -1510,7 +1647,10 @@ class _TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
               colors: colors,
               group: g,
               // Solo "Hechas" ofrece limpiar en bloque (archivar, no borra).
-              onClear: g.key == 'done' && !widget.connection.readOnly
+              onClear:
+                  g.key == 'done' &&
+                      !widget.connection.readOnly &&
+                      !_boardFromKept
                   ? () => _confirmClearDone(g.tasks)
                   : null,
               clearLabel: s.kanbanClearDone,
@@ -1567,7 +1707,8 @@ class _TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
             child: _BoardColumn(
               colors: colors,
               group: group,
-              canDrop: !widget.connection.readOnly,
+              // A kept board is no proof of where a card is now.
+              canDrop: !widget.connection.readOnly && !_boardFromKept,
               trailingFor: (t) => _cardTrailing(s, group, t),
               trailingColor: _cardTrailingColor(colors, group),
               onTapTask: (t) => _openTaskSheet(t),
@@ -1809,7 +1950,10 @@ class _TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
         onSettings: board != null && _error == null ? _openSkinSettings : null,
         onCreate: canCreate ? () => _openTaskForm() : null,
         selecting: _selecting,
-        onToggleSelect: showsBoard && !readOnly ? _toggleSelecting : null,
+        // A kept board is no proof of what each card is now.
+        onToggleSelect: showsBoard && !readOnly && !_boardFromKept
+            ? _toggleSelecting
+            : null,
       ),
       child: Stack(
         fit: StackFit.expand,
@@ -1886,7 +2030,10 @@ class _TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
               title: g.label,
               count: g.tasks.length,
               tone: g.color,
-              trailing: g.key == 'done' && !widget.connection.readOnly
+              trailing:
+                  g.key == 'done' &&
+                      !widget.connection.readOnly &&
+                      !_boardFromKept
                   ? TextButton(
                       key: ValueKey('kanban-clear-${g.key}'),
                       onPressed: () => _confirmClearDone(g.tasks),
@@ -1931,7 +2078,10 @@ class _TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
               title: _colLabel(s, column.name),
               style: style,
               emptyLabel: s.kanbanSkinColumnEmpty,
-              canDrag: !widget.connection.readOnly && !_selecting,
+              canDrag:
+                  !widget.connection.readOnly &&
+                  !_selecting &&
+                  !_boardFromKept,
               cardFor: (task, {bool elevated = false}) => _skinCard(
                 colors,
                 s,
@@ -1956,7 +2106,7 @@ class _TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
     String? assignee,
     bool archive = false,
   }) async {
-    if (tasks.isEmpty) return;
+    if (tasks.isEmpty || _boardFromKept) return;
     try {
       var failed = <String>{};
       try {
@@ -2084,7 +2234,7 @@ class _TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _bulkDelete(List<KanbanTask> tasks) async {
-    if (tasks.isEmpty) return;
+    if (tasks.isEmpty || _boardFromKept) return;
     final s = Strings.of(context);
     final ok = await showHermesDialog<bool>(
       context: context,
@@ -3996,19 +4146,15 @@ class _BoardTaskCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final chrome = HermesChrome.of(colors);
+    // Elevada, la tarjeta flota como una pieza del chrome: su línea y su
+    // sombra (ninguna en sólido, L3b).
     return DecoratedBox(
       decoration: BoxDecoration(
         color: elevated ? colors.surfaceVariant : colors.surface,
         borderRadius: BorderRadius.circular(18),
-        boxShadow: elevated
-            ? [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.45),
-                  blurRadius: 28,
-                  offset: const Offset(0, 14),
-                ),
-              ]
-            : null,
+        border: elevated ? Border.all(color: chrome.line) : null,
+        boxShadow: elevated ? chrome.shadow : null,
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(18),

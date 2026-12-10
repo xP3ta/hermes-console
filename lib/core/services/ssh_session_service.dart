@@ -17,6 +17,7 @@ import 'package:xterm/xterm.dart';
 import '../utils/utf8_chunks.dart';
 import 'herdr_agents.dart' show herdrShellQuote;
 import 'herdr_status.dart';
+import 'ssh_dashboard_tunnel.dart' show HostKeyClock;
 import 'ssh_compose_uploads.dart';
 import 'ssh_manager.dart';
 import 'ssh_session_kind.dart';
@@ -43,10 +44,8 @@ enum SshSessionEnd {
 /// in the pty of [session], with the same authenticated [client], so a reader
 /// can open its own `execute` channel. F1 leaves it unset: the Herdr CLI and
 /// socket API must be checked against a real Herdr before anything reads it.
-typedef SshMultiplexerAttached = void Function(
-  SshTerminalSession session,
-  SSHClient client,
-);
+typedef SshMultiplexerAttached =
+    void Function(SshTerminalSession session, SSHClient client);
 
 /// Control character for [data] when the key row's ctrl is armed:
 /// letters map to ^A..^Z, `@[\]^_` to their C0 codes, space to NUL and `?`
@@ -340,7 +339,12 @@ class SshSessionService {
           ? SshSessionKind.shell
           : await _ssh.loadSessionKind(connectionId);
       if (!identical(_sessions[connectionId], s)) return s;
-      candidate = await _ssh.connect(connectionId, onHostKey: onHostKey);
+      // Reading a new server key does not count against the login's time.
+      final clock = HostKeyClock(const Duration(seconds: 15));
+      candidate = await _ssh.connect(
+        connectionId,
+        onHostKey: clock.wrap(onHostKey),
+      );
       s.client = candidate;
       try {
         unawaited(candidate.done.whenComplete(s.markClosed));
@@ -351,7 +355,7 @@ class SshSessionService {
         candidate.close();
         return s;
       }
-      await candidate.authenticated.timeout(const Duration(seconds: 15));
+      await clock.guard(candidate.authenticated);
       if (!identical(_sessions[connectionId], s)) {
         candidate.close();
         return s;
@@ -642,11 +646,13 @@ class SshSessionService {
   /// Runs a command built by the app (Herdr's CLI) on its own `execute`
   /// channel and collects its output, with the same time ([probeTimeout])
   /// and size ([remoteOutputLimit]) limits for every caller. Never touches
-  /// the user's pty.
+  /// the user's pty. With [stdin], that text is written to the command's
+  /// input, which is then closed (a script for `sh -s`).
   static Future<SshRemoteResult> runRemote(
     SSHClient client,
-    String command,
-  ) async {
+    String command, {
+    String? stdin,
+  }) async {
     final opening = client.execute(command);
     final SSHSession channel;
     try {
@@ -656,6 +662,10 @@ class SshSessionService {
       // every timed-out read leaves one open (review R5A P3-B4-2).
       unawaited(opening.then((opened) => opened.close(), onError: (_) {}));
       rethrow;
+    }
+    if (stdin != null) {
+      channel.stdin.add(Uint8List.fromList(utf8.encode(stdin)));
+      unawaited(channel.stdin.close());
     }
     final out = BytesBuilder(copy: false);
     final err = BytesBuilder(copy: false);

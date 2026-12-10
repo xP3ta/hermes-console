@@ -140,6 +140,33 @@ class LegacyTuiGatewayServer {
             await before(socket);
           }
         }
+        if (method == 'prompt.submit' && dropNextSubmit != null) {
+          // Written by the client, never reached Hermes; the socket dies.
+          final hook = dropNextSubmit!;
+          dropNextSubmit = null;
+          hook();
+          await socket.close();
+          continue;
+        }
+        if (method == 'prompt.submit' && failNextSubmit != null) {
+          // `_reattach_refusal` (session_lifecycle.py:950-955): refused before
+          // the busy queue, the user row and the turn.
+          final refusal = failNextSubmit!;
+          failNextSubmit = null;
+          orderLog.add('${clock.elapsedMilliseconds}ms rpc prompt.submit REFUSED ${refusal.code}');
+          try {
+            socket.add(
+              jsonEncode({
+                'jsonrpc': '2.0',
+                'id': frame['id'],
+                'error': {'code': refusal.code, 'message': refusal.message},
+              }),
+            );
+          } on StateError {
+            // Closed.
+          }
+          continue;
+        }
         final Map<String, dynamic>? result0 = switch (method) {
           'client.capabilities' => {
             'server_requests': ['approval', 'clarify', 'sudo', 'secret'],
@@ -169,6 +196,12 @@ class LegacyTuiGatewayServer {
           },
           'prompt.submit' when params['session_id'] == liveRuntime =>
             _admitSubmit(params),
+          // methods_session_interrupt.py:82-117: `_sess` (4001 on a runtime
+          // id it no longer holds); the running turn ends interrupted.
+          'session.interrupt' when modelInterrupt &&
+              params['session_id'] == liveRuntime =>
+            _interrupt(),
+          'session.interrupt' when modelInterrupt => null,
           // Producer fidelity (tui_gateway/session_registry.py:304-320,
           // methods_prompt.py:841-843): a session-scoped RPC on a runtime id
           // the gateway no longer holds is rejected with 4001 «session not
@@ -192,6 +225,13 @@ class LegacyTuiGatewayServer {
           continue;
         }
         var result = result0;
+        if (method == 'prompt.submit' && loseNextSubmitReply) {
+          // Admitted (the turn runs); the socket dies before the answer.
+          loseNextSubmitReply = false;
+          orderLog.add('${clock.elapsedMilliseconds}ms rpc prompt.submit REPLY LOST');
+          await socket.close();
+          continue;
+        }
         if (method == 'prompt.submit') {
           orderLog.add(
             '${clock.elapsedMilliseconds}ms rpc prompt.submit '
@@ -540,6 +580,40 @@ class LegacyTuiGatewayServer {
 
   /// fid36h: one-shot hook run after the next non-empty events.since answer.
   Future<void> Function(WebSocket socket)? afterNextNonEmptyEventsSinceAnswer;
+
+  /// One shot: the next `prompt.submit` never reaches Hermes (the hook runs,
+  /// then the socket closes).
+  void Function()? dropNextSubmit;
+
+  /// One shot: the next `prompt.submit` is refused with this error before
+  /// anything is admitted.
+  ({int code, String message})? failNextSubmit;
+
+  /// Opt-in (other suites pin the old `ok` answer): `session.interrupt` on
+  /// a stale runtime is 4001 and on the live one ends the running turn.
+  bool modelInterrupt = false;
+
+  /// `session.interrupt` calls the live runtime accepted.
+  int interrupts = 0;
+
+  Map<String, dynamic> _interrupt() {
+    interrupts += 1;
+    if (!running) return {'status': 'interrupted'};
+    final partial = inflightAssistant;
+    Timer.run(() {
+      if (_closed || !running) return;
+      emit('message.complete', {'text': partial, 'status': 'interrupted'});
+      running = false;
+      inflightAssistant = '';
+      turnSegments = null;
+      emitSettledSessionInfo();
+    });
+    return {'status': 'interrupted'};
+  }
+
+  /// One shot: the next `prompt.submit` is admitted and its answer is never
+  /// written; the socket closes instead (the lost-ACK window).
+  bool loseNextSubmitReply = false;
 
   /// fid36f: one-shot delay before answering the next prompt.submit.
   Duration? holdNextSubmitFor;

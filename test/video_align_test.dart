@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/models/activity_snapshot.dart';
 import 'package:hermes_android/core/models/subagent_activity.dart';
+import 'package:hermes_android/core/design/hicons.dart';
 import 'package:hermes_android/core/theme/app_theme.dart';
+import 'package:hermes_android/core/widgets/chat/chat_live_icon.dart';
 import 'package:hermes_android/core/widgets/chat/turn_activity_pill.dart';
 import 'package:hermes_android/core/widgets/chat_event_cards.dart';
 import 'package:hermes_android/core/widgets/chat_turn_activity.dart';
@@ -93,26 +95,34 @@ String _spoken(WidgetTester tester) => tester
     .label!;
 
 void main() {
-  testWidgets('live row: card with the clock, the tool count and a folded chevron', (
+  // Ronda 1 (el propietario; v34, T3 real-08, threadExecution.ts:845-871):
+  // «Trabajando 0:12» in one line over the action in hand, a flat line with
+  // the icon of its kind and the folded chevron; no tool count, no pill.
+  testWidgets('live row: «Trabajando» with its clock, the action under it '
+      'with its kind\'s icon and a folded chevron, no tool count', (
     tester,
   ) async {
     await tester.pumpWidget(
       _host(
         TurnInlineActivity(
-          label: 'Ejecutando date',
+          label: 'Trabajando',
+          spokenLabel: 'Ejecutando date',
           live: true,
           steps: 3,
           open: false,
+          glyph: ChatLiveGlyph.toolCall,
           startedAt: _start,
           clock: () => _start.add(const Duration(seconds: 12)),
           onTap: () {},
         ),
       ),
     );
-    expect(find.text('Ejecutando date'), findsOneWidget);
-    // The live look (9 nov 2026) supersedes the v4 video here: the card
-    // shows «m:ss · N herramientas» always, not only the count.
-    expect(find.text('3 herramientas'), findsOneWidget);
+    expect(
+      tester
+          .widget<Text>(find.byKey(const ValueKey('chat-inline-activity-text')))
+          .data,
+      'Trabajando',
+    );
     expect(
       tester
           .widget<Text>(
@@ -121,21 +131,58 @@ void main() {
           .data,
       '0:12',
     );
+    // The action in hand, on its own flat line under the card.
+    final action = find.byKey(const ValueKey('live-turn-running'));
+    expect(
+      tester
+          .widget<Text>(find.byKey(const ValueKey('live-turn-running-text')))
+          .data,
+      'Ejecutando date',
+    );
+    expect(
+      find.descendant(
+        of: action,
+        matching: find.byIcon(HIcons.terminal_rounded),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: action, matching: find.byType(DecoratedBox)),
+      findsNothing,
+      reason: 'a flat line, no pill around it',
+    );
+    // No tool count anywhere (v34, el propietario).
+    expect(find.text('3 herramientas'), findsNothing);
+    expect(
+      find.byKey(const ValueKey('chat-inline-activity-count')),
+      findsNothing,
+    );
     expect(_turns(tester), 0, reason: 'folded chevron points down');
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('open row flips the chevron up', (tester) async {
+  testWidgets('a thinking turn says it with the brain; open, the chevron '
+      'flips up', (tester) async {
     await tester.pumpWidget(
       _host(
         TurnInlineActivity(
-          label: 'Ejecutando date',
+          label: 'Trabajando',
+          spokenLabel: 'Pensando…',
           live: true,
           steps: 1,
           open: true,
+          glyph: ChatLiveGlyph.reasoning,
           onTap: () {},
         ),
       ),
+    );
+    // Thinking has T3's brain (thread-work-log.tsx:1105, :1547).
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('live-turn-running')),
+        matching: find.byIcon(HIcons.psychology_outlined),
+      ),
+      findsOneWidget,
     );
     expect(_turns(tester), .5);
     await tester.pumpWidget(const SizedBox());

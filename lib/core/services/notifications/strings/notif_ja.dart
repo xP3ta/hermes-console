@@ -218,4 +218,14 @@ const Map<String, String> notifJa = {
   // Name-list templates preserve the localized conjunction.
   "joinNamesPair": "{first}{conjunction}{second}",
   "joinNamesHead": "{first}・{second}",
+  "hilNeedApproval": "許可を求めています",
+  "hilNeedSignedOut": "サインインが必要",
+  "hilNeedProposal": "確認待ち",
+  "hilNeedHostKey": "コンピューターの確認待ち",
+  "hilNeedLimit": "待機中：空きを待っています",
+  "workNeedSignedOut": "{who} はサインインしていません",
+  "workNeedHostKey": "{host} のフィンガープリントを確認してください",
+  "workNeedProposal": "{bot} が「{title}」を提案しています",
+  "workNeedProposalAny": "スレッドが確認を待っています",
+  "workNeedHelper": "{by} が {agent} をヘルパーとして起動してもよいですか？",
 };

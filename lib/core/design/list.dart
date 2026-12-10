@@ -140,6 +140,9 @@ class HermesListRow extends StatelessWidget {
   /// Red title and icon for destructive rows.
   final bool destructive;
   final bool showChevron;
+
+  /// The chevron also follows [trailing] (a badge, not an action).
+  final bool chevronAfterTrailing;
   final String? semanticLabel;
 
   const HermesListRow({
@@ -156,6 +159,7 @@ class HermesListRow extends StatelessWidget {
     this.muted = false,
     this.destructive = false,
     this.showChevron = true,
+    this.chevronAfterTrailing = false,
     this.semanticLabel,
   });
 
@@ -287,7 +291,9 @@ class HermesListRow extends StatelessWidget {
                       ),
               ),
               ?trailing,
-              if (onTap != null && trailing == null && showChevron)
+              if (onTap != null &&
+                  (trailing == null || chevronAfterTrailing) &&
+                  showChevron)
                 Icon(
                   HIcons.chevron_right_rounded,
                   size: 18,

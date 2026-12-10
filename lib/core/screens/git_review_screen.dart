@@ -1114,7 +1114,7 @@ class _GitDiffScreenState extends State<GitDiffScreen> {
                       text: strings.gitNoDiff,
                     );
                   }
-                  return _GitDiffView(
+                  return GitDiffView(
                     diff: diff,
                     path: _file.path,
                     tooLargeNote: diff.tooLarge
@@ -1153,9 +1153,11 @@ List<GitHunkRange> gitDiffHunks(GitReviewDiff diff) {
 /// The mock's diff card: a hunk header line, then numbered lines, added on
 /// a green tint and removed on a red one. Lines do not wrap; the card
 /// scrolls sideways. A tap on a hunk header folds its lines (a long diff
-/// is read hunk by hunk); the header then says how many are hidden.
-class _GitDiffView extends StatefulWidget {
-  const _GitDiffView({
+/// is read hunk by hunk); the header then says how many are hidden. Also
+/// what a thread on another computer shows for its changes.
+class GitDiffView extends StatefulWidget {
+  const GitDiffView({
+    super.key,
     required this.diff,
     required this.path,
     this.tooLargeNote,
@@ -1168,17 +1170,17 @@ class _GitDiffView extends StatefulWidget {
   final String? tooLargeNote;
 
   @override
-  State<_GitDiffView> createState() => _GitDiffViewState();
+  State<GitDiffView> createState() => _GitDiffViewState();
 }
 
-class _GitDiffViewState extends State<_GitDiffView> {
+class _GitDiffViewState extends State<GitDiffView> {
   static const double _fontSize = 13;
 
   /// Row indices of the hunk headers folded now.
   final Set<int> _folded = {};
 
   @override
-  void didUpdateWidget(_GitDiffView oldWidget) {
+  void didUpdateWidget(GitDiffView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.diff, widget.diff)) _folded.clear();
   }

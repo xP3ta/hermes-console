@@ -294,4 +294,30 @@ void main() {
       expect(HomeBoardData.nextAutomation(jobs, _now, jobKey: 'gone'), isNull);
     });
   });
+
+  test('a room turn waiting on Discard is «needs you», apart from the '
+      'failures (integration part 1)', () {
+    final glance = _derive(
+      rooms: const [
+        HomeBoardRoom(key: 'qa', title: 'QA', discardPending: ['radar']),
+        HomeBoardRoom(key: 'ops', title: 'Ops', failed: ['Astra']),
+      ],
+    );
+    final discard = glance.next.firstWhere(
+      (item) => item.kind == HomeGlanceKind.roomDiscard,
+    );
+    expect(discard.kind.tier, HomeGlanceTier.needsYou);
+    expect(discard.title, 'radar');
+    expect(discard.subject, 'QA');
+    expect(
+      glance.next.where((item) => item.kind == HomeGlanceKind.failedRoom),
+      hasLength(1),
+    );
+    expect(
+      glance.next.indexOf(discard),
+      lessThan(
+        glance.next.indexWhere((i) => i.kind == HomeGlanceKind.failedRoom),
+      ),
+    );
+  });
 }

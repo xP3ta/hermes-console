@@ -59,7 +59,7 @@ Future<T?> showStatusPillSheet<T>({
           (media.padding.bottom > media.viewInsets.bottom
               ? media.padding.bottom
               : media.viewInsets.bottom) +
-          10;
+          PillMorphSurface.edgeMargin;
       final free = media.size.height - media.padding.top - bottomInset - 14;
       return FocusScope(
         node: route._focusScopeNode,
@@ -141,8 +141,8 @@ class _StatusSheetBody extends StatelessWidget {
           Center(
             child: ExcludeSemantics(
               child: Container(
-                width: 32,
-                height: 4,
+                width: PillMorphSurface.handleSize.width,
+                height: PillMorphSurface.handleSize.height,
                 margin: const EdgeInsets.only(bottom: 10),
                 decoration: BoxDecoration(
                   color: colors.textSecondary.withValues(alpha: 0.35),

@@ -1,8 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math' show Random;
+import 'dart:math' show Random, max;
 
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path_provider/path_provider.dart';
@@ -66,6 +67,8 @@ final class SecureColdStartStorage implements ColdStartStorage {
        _lists = SealedLocalFiles(
          SealedLocalFiles.lists,
          secureStorage: secureStorage,
+         // Screen snapshots were sealed files from the start.
+         legacyFree: (entry) => entry.startsWith(ColdStartStore._screenPrefix),
        );
 
   /// A file being written carries this suffix until it is complete; then it
@@ -101,8 +104,11 @@ final class SecureColdStartStorage implements ColdStartStorage {
 
   /// A Home recents or Chats list snapshot: a sealed file (an entry an
   /// older version wrote is moved there when first read).
+  /// A screen snapshot ([ColdStartStore.screenKey]) too: its file is in the
+  /// scope of its connection and profile, like the lists.
   static final _listKey = RegExp(
-    r'^cold_start_(?:recents|list)_v1\.([0-9a-f]*)\.([0-9a-f]*)$',
+    r'^cold_start_(?:recents_v1|list_v1|screen_v1)\.([0-9a-f]*)\.([0-9a-f]*)'
+    r'(?:\.[a-z][a-z_]{0,31}(?:\.[0-9a-f]+)?)?$',
   );
 
   static SealedName? _listName(String key) {
@@ -393,6 +399,7 @@ class ColdStartStore {
   static const _tailPrefix = 'cold_start_tail_v1.';
   static const _recentsPrefix = 'cold_start_recents_v1.';
   static const _listPrefix = 'cold_start_list_v1.';
+  static const _screenPrefix = 'cold_start_screen_v1.';
 
   /// Rows kept per Home recents snapshot.
   static const int maxRecentRows = 24;
@@ -409,6 +416,30 @@ class ColdStartStore {
   /// server answers): more rows than Home's, same row and encryption rules.
   static const int maxListRows = 100;
   static const int maxListBytes = 256 * 1024;
+
+  /// Screen snapshots kept at once, every screen, connection and profile
+  /// together: saving one more drops the one saved least recently.
+  static const int maxScreenSnapshots = 48;
+
+  /// Of [maxScreenSnapshots], at most this many of the screens kept once
+  /// per folder or list ([_perItemScreens]): they never push out what
+  /// each profile keeps once (Projects, Home, Extensions…).
+  static const int maxPerItemSnapshots = 24;
+
+  /// Screens kept once per chat folder, list or repository.
+  static const _perItemScreens = {'git_changes', 'forge_head', 'forge_items'};
+
+  static String? _screenOf(String key) {
+    if (!key.startsWith(_screenPrefix)) return null;
+    final parts = key.substring(_screenPrefix.length).split('.');
+    return parts.length < 3 ? null : parts[2];
+  }
+
+  /// Encoded bytes of one screen snapshot unless its screen asks for less;
+  /// a bigger read is not kept (and the older snapshot it replaces goes).
+  static const int maxScreenBytes = 256 * 1024;
+
+  static final _screenName = RegExp(r'^[a-z][a-z_]{0,31}$');
 
   final ColdStartStorage _storage;
   final int Function() _nowMs;
@@ -466,6 +497,19 @@ class ColdStartStore {
   static String listKey(String connectionId, String profile) =>
       '$_listPrefix${_hex(connectionId)}.'
       '${_hex(Session.profileOwner(profile))}';
+
+  /// The last read of screen [screen] for one connection and profile, and
+  /// within them one [scope] when the screen has several (a repo folder).
+  static String screenKey(
+    String screen,
+    String connectionId,
+    String profile, [
+    String scope = '',
+  ]) =>
+      '$_screenPrefix${_hex(connectionId)}.'
+      '${_hex(Session.profileOwner(profile))}.$screen'
+      // The scope (a folder, a repo) is hashed: the key names no path.
+      '${scope.isEmpty ? '' : '.${sha256.convert(utf8.encode(scope))}'}';
 
   Future<T> _serial<T>(Future<T> Function() action) {
     final completer = Completer<T>();
@@ -696,6 +740,214 @@ class ColdStartStore {
     return rows;
   });
 
+  // ── Screen snapshots ────────────────────────────────────────────────────
+
+  /// Persists what screen [screen] last read for one connection and profile
+  /// ([scope] within them), so its next opening, after a relaunch too,
+  /// paints it before the server answers (the owner, 8 dic: «abrir todo al
+  /// toque»). [data] is plain JSON of what the screen shows, never a
+  /// credential; [endpoint] names the server it came from, and a snapshot
+  /// of another endpoint is never returned. Sealed like the lists, bounded
+  /// by [maxBytes] each and [maxScreenSnapshots] together (least recently
+  /// saved out first), [maxAge] old, and off with the Chats list cache.
+  /// Returns whether it is stored.
+  Future<bool> saveScreen(
+    String screen, {
+    required String connectionId,
+    required String profile,
+    String scope = '',
+    required String endpoint,
+    required Object? data,
+    int maxBytes = maxScreenBytes,
+  }) => _serial(() async {
+    if (!_listOn || !_screenName.hasMatch(screen)) return false;
+    final owner = Session.profileOwner(profile);
+    final key = screenKey(screen, connectionId, owner, scope);
+    if (data == null) {
+      // Nothing to keep (signed out, not a repository): the last one goes,
+      // and no place is taken.
+      _screenBodies.remove(key);
+      _written.remove(key);
+      await _storage.delete(key);
+      await _unnameSnapshot(key);
+      return false;
+    }
+    final String body;
+    try {
+      body = jsonEncode(data);
+    } catch (_) {
+      return false;
+    }
+    final previous = _screenBodies[key];
+    final index = await _loadIndex();
+    if (previous != null &&
+        previous.$1 == '$endpoint\n$body' &&
+        _nowMs() - previous.$2 < _routeRenewal.inMilliseconds &&
+        index.snapshots.contains(key)) {
+      // Read again, the same: it stays among the newest (the order is
+      // written with the next change).
+      index.snapshots
+        ..remove(key)
+        ..add(key);
+      return true;
+    }
+    final now = _nowMs();
+    final payload =
+        '{"v":1,"c":${jsonEncode(connectionId)},"p":${jsonEncode(owner)},'
+        '"k":${jsonEncode(screen)},"s":${jsonEncode(scope)},'
+        '"e":${jsonEncode(endpoint)},"t":$now,"d":$body}';
+    if (utf8.encode(payload).length > maxBytes) {
+      // What is kept would no longer be the last read.
+      _screenBodies.remove(key);
+      _written.remove(key);
+      await _storage.delete(key);
+      await _unnameSnapshot(key);
+      return false;
+    }
+    // Least recently saved first: this one moves to the end.
+    index.snapshots
+      ..remove(key)
+      ..add(key);
+    final perItem = index.snapshots
+        .where((k) => _perItemScreens.contains(_screenOf(k)))
+        .toList(growable: false);
+    final evicted = perItem
+        .take(max(0, perItem.length - maxPerItemSnapshots))
+        .toSet();
+    final screens = index.snapshots
+        .where((k) => k.startsWith(_screenPrefix) && !evicted.contains(k))
+        .toList(growable: false);
+    evicted.addAll(screens.take(max(0, screens.length - maxScreenSnapshots)));
+    for (final stale in evicted) {
+      _written.remove(stale);
+      _screenBodies.remove(stale);
+      await _storage.delete(stale);
+      index.snapshots.remove(stale);
+    }
+    // Named before written, as every snapshot.
+    await _saveIndex(index);
+    _written.remove(key);
+    _screenBodies.remove(key);
+    await _storage.write(key, payload);
+    _written[key] = payload;
+    _screenBodies[key] = ('$endpoint\n$body', now);
+    return true;
+  });
+
+  /// The snapshot of [screenKey] this process already read or wrote,
+  /// decoded from memory (no storage access), or null.
+  Object? peekScreen(
+    String screen, {
+    required String connectionId,
+    required String profile,
+    String scope = '',
+    required String endpoint,
+  }) {
+    if (!_listOn) return null;
+    final owner = Session.profileOwner(profile);
+    final raw = _written[screenKey(screen, connectionId, owner, scope)];
+    if (raw == null) return null;
+    return _decodeScreen(raw, screen, connectionId, owner, scope, endpoint);
+  }
+
+  /// [peekScreen] reading the storage when this process has not yet.
+  Future<Object?> loadScreen(
+    String screen, {
+    required String connectionId,
+    required String profile,
+    String scope = '',
+    required String endpoint,
+  }) => _serial(() async {
+    if (!_listOn) return null;
+    final owner = Session.profileOwner(profile);
+    final key = screenKey(screen, connectionId, owner, scope);
+    final raw = _written[key] ?? await _storage.read(key);
+    if (raw == null) return null;
+    final data = _decodeScreen(raw, screen, connectionId, owner, scope, null);
+    if (data == null) {
+      _written.remove(key);
+      _screenBodies.remove(key);
+      await _storage.delete(key);
+      await _unnameSnapshot(key);
+      return null;
+    }
+    _written[key] = raw;
+    return _decodeScreen(raw, screen, connectionId, owner, scope, endpoint);
+  });
+
+  /// Reads into memory every screen snapshot of one connection and profile,
+  /// so those screens paint them on their first frame ([peekScreen]).
+  /// Nothing while App Lock is closed.
+  Future<void> warmScreens({
+    required String connectionId,
+    required String profile,
+  }) async {
+    if (!_listOn) return;
+    final ticket = AppLockSensitiveReadFence.current;
+    if (!ticket.isCurrent) return;
+    final owner = Session.profileOwner(profile);
+    final prefix = '$_screenPrefix${_hex(connectionId)}.${_hex(owner)}.';
+    final keys = await _serial(
+      () async => [
+        for (final key in (await _loadIndex()).snapshots)
+          if (key.startsWith(prefix)) key,
+      ],
+    );
+    // One file per turn of the queue: a chat's last messages asked
+    // meanwhile wait for one read at most, never for every screen.
+    for (final key in keys) {
+      if (!ticket.isCurrent) return;
+      await _serial(() async {
+        if (!_listOn || !ticket.isCurrent || _written.containsKey(key)) {
+          return;
+        }
+        final raw = await _storage.read(key);
+        if (raw == null) {
+          _screenBodies.remove(key);
+          await _unnameSnapshot(key);
+        } else {
+          _written[key] = raw;
+        }
+      });
+    }
+  }
+
+  /// Last body and save time of each screen snapshot this process wrote:
+  /// an unchanged read is not rewritten (within [_routeRenewal]).
+  final Map<String, (String, int)> _screenBodies = {};
+
+  Object? _decodeScreen(
+    String raw,
+    String screen,
+    String connectionId,
+    String owner,
+    String scope,
+    String? endpoint,
+  ) {
+    if (_oversizedScreen(raw)) return null;
+    try {
+      final data = jsonDecode(raw);
+      if (data is! Map || data['v'] != 1) return null;
+      if (data['c'] != connectionId ||
+          data['p'] != owner ||
+          data['k'] != screen ||
+          data['s'] != scope) {
+        return null;
+      }
+      final savedAt = data['t'];
+      if (savedAt is! int || _nowMs() - savedAt > maxAge.inMilliseconds) {
+        return null;
+      }
+      if (endpoint != null && data['e'] != endpoint) return null;
+      return data['d'];
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static bool _oversizedScreen(String raw) =>
+      raw.length > maxScreenBytes || utf8.encode(raw).length > maxScreenBytes;
+
   /// The encoded rows of [sessions] a snapshot keeps: at most
   /// [maxRecentRows], each within [maxRecentRowBytes], all together within
   /// [maxRecentsBytes] (newest first; the first row past it ends the list).
@@ -791,6 +1043,8 @@ class ColdStartStore {
   }) async {
     for (final key in keys) {
       if (!_inRecentsScope(key, connectionId, owner)) continue;
+      // A screen snapshot is not a list of sessions.
+      if (key.startsWith(_screenPrefix)) continue;
       final raw = await _storage.read(key);
       if (raw == null) continue;
       final kind = key.startsWith(_listPrefix) ? _listKind : _recentsKind;
@@ -832,16 +1086,24 @@ class ColdStartStore {
   /// A recents key of [connectionId] (every connection when null), of one
   /// profile when [owner] is set.
   /// The Chats list snapshots ([listKey]) follow the same scopes.
+  /// The screen snapshots ([screenKey]) too.
   static bool _inRecentsScope(String key, String? connectionId, String? owner) {
     if (connectionId == null) {
-      return key.startsWith(_recentsPrefix) || key.startsWith(_listPrefix);
+      return key.startsWith(_recentsPrefix) ||
+          key.startsWith(_listPrefix) ||
+          key.startsWith(_screenPrefix);
     }
     if (owner != null) {
       return key == recentsKey(connectionId, owner) ||
-          key == listKey(connectionId, owner);
+          key == listKey(connectionId, owner) ||
+          key.startsWith(
+            '$_screenPrefix${_hex(connectionId)}.'
+            '${_hex(Session.profileOwner(owner))}.',
+          );
     }
     return key.startsWith('$_recentsPrefix${_hex(connectionId)}.') ||
-        key.startsWith('$_listPrefix${_hex(connectionId)}.');
+        key.startsWith('$_listPrefix${_hex(connectionId)}.') ||
+        key.startsWith('$_screenPrefix${_hex(connectionId)}.');
   }
 
   // ── Transcript tails ────────────────────────────────────────────────────
@@ -1175,6 +1437,7 @@ class ColdStartStore {
     for (final key in keys) {
       if (!_inRecentsScope(key, connectionId, owner)) continue;
       _written.remove(key);
+      _screenBodies.remove(key);
       await _storage.delete(key);
       await _unnameSnapshot(key);
     }
@@ -1218,7 +1481,25 @@ class ColdStartStore {
       owner: owner,
       ids: ids,
     );
+    // A screen that names chats (Projects) is read again rather than show
+    // the deleted one from the phone.
+    for (final key in listed) {
+      final screen = _screenOf(key);
+      if (screen == null || !_sessionScreens.contains(screen)) continue;
+      // Artefactos lists the chats of every profile under the active one.
+      final everyProfile = screen == 'artifacts';
+      if (!_inRecentsScope(key, connectionId, everyProfile ? null : owner)) {
+        continue;
+      }
+      _written.remove(key);
+      _screenBodies.remove(key);
+      await _storage.delete(key);
+      await _unnameSnapshot(key);
+    }
   });
+
+  /// Screen snapshots that list chats by title.
+  static const _sessionScreens = {'projects', 'artifacts'};
 
   /// Connection deleted, a profile's local history cleared, or credentials
   /// wiped: nothing of that scope may survive on disk.
@@ -1261,7 +1542,8 @@ class ColdStartStore {
     await _storage.delete(fileKeyKey);
   }
 
-  /// Settings → Cache: deletes every kept Chats list and Home recents.
+  /// Settings → Cache: deletes every kept Chats list, Home recents and
+  /// screen snapshot.
   Future<void> clearLists() => _serial(() async {
     await _deleteRecents(await _storage.keys());
   });
@@ -1290,6 +1572,7 @@ class ColdStartStore {
     index.snapshots.clear();
     await _deleteRecents(await _sweepUnindexed(index));
     _written.clear();
+    _screenBodies.clear();
     await _forgetFileKey();
     await _storage.delete(indexKey);
   });

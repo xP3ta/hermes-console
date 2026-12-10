@@ -1073,12 +1073,16 @@ class _SessionModelSheetBodyState extends State<SessionModelSheetBody>
         );
       }
     }
+    final large = MediaQuery.textScalerOf(context).scale(10) > 13;
+    final rowExtent = large ? null : _kModelPillHeight + _kPillGap;
     Widget row(int index) {
       final (provider, modelId) = entries[index];
       final starred = widget.favorites.contains(provider.slug, modelId);
       return Padding(
         padding: EdgeInsets.only(
-          bottom: index == entries.length - 1 ? 0 : _kPillGap,
+          bottom: rowExtent != null
+              ? _kPillGap
+              : (index == entries.length - 1 ? 0 : _kPillGap),
         ),
         child: _ModelPill(
           key: ValueKey('model-card-${provider.slug}-$modelId'),
@@ -1106,11 +1110,20 @@ class _SessionModelSheetBodyState extends State<SessionModelSheetBody>
         constraints.maxHeight >= _kPinnedMinHeight;
     if (!pinned) {
       // Unbounded or very short: one column, scrolled by whoever hosts it
-      // (or by this body when the room is bounded but small).
+      // (or by this body when the room is bounded but small). Give the list a
+      // bounded height instead of shrinkWrap so large catalogs stay lazy
+      // (PERF-04).
       final listMax = (MediaQuery.sizeOf(context).height * 0.4).clamp(
         200.0,
         420.0,
       );
+      final listHeight = large
+          ? listMax
+          : math.min(
+              listMax,
+              entries.length * (_kModelPillHeight + _kPillGap) +
+                  _kListPadding.vertical,
+            );
       final column = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
@@ -1118,13 +1131,13 @@ class _SessionModelSheetBodyState extends State<SessionModelSheetBody>
           ...top,
           ...lead,
           if (entries.isNotEmpty)
-            ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: listMax),
+            SizedBox(
+              height: listHeight,
               child: ListView.builder(
                 key: const ValueKey('model-picker-list'),
                 primary: false,
-                shrinkWrap: true,
                 padding: _kListPadding,
+                itemExtent: rowExtent,
                 itemCount: entries.length,
                 itemBuilder: (context, index) => row(index),
               ),
@@ -1141,33 +1154,26 @@ class _SessionModelSheetBodyState extends State<SessionModelSheetBody>
     }
 
     // Pinned: the back bar, the providers and the title of the list stay on
-    // top, and only the list of models scrolls.
+    // top, and only the list of models scrolls (virtualized via Expanded +
+    // itemExtent, never shrinkWrap — PERF-04).
     final chosen = entries.indexWhere(
       (e) => widget.isSelected(e.$1.slug, e.$2),
     );
     _placeModelList('$searching:${open?.slug}', chosen);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
       children: [
         ...top,
-        Flexible(
+        ...lead,
+        Expanded(
           child: ListView.builder(
             key: const ValueKey('model-picker-list'),
             controller: _modelList,
             primary: false,
-            shrinkWrap: true,
             padding: _kListPadding,
-            itemCount: entries.length + (lead.isEmpty ? 0 : 1),
-            itemBuilder: (context, index) {
-              if (lead.isNotEmpty && index == 0) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: lead,
-                );
-              }
-              return row(index - (lead.isEmpty ? 0 : 1));
-            },
+            itemExtent: rowExtent,
+            itemCount: entries.length,
+            itemBuilder: (context, index) => row(index),
           ),
         ),
       ],

@@ -146,6 +146,21 @@ void main() {
     expect(_panel, findsOneWidget);
   }
 
+  test('a thread of the bot that waits on the owner marks its face', () {
+    const quiet = ChatSwitcherAgent(owner: 'ops', name: 'Ops', chats: []);
+    expect(quiet.mark, ChatSwitcherMark.none);
+    // Hilos are not rows of the rail, but one that waits for an approval
+    // or an answer still marks the face (v30, 30 nov).
+    const asks = ChatSwitcherAgent(
+      owner: 'ops',
+      name: 'Ops',
+      chats: [],
+      threadsWaiting: true,
+    );
+    expect(asks.waiting, isTrue);
+    expect(asks.mark, ChatSwitcherMark.waiting);
+  });
+
   testWidgets('one face per agent, a count from one chat on and the ring on '
       'the open chat\'s agent', (tester) async {
     await pumpRail(tester);

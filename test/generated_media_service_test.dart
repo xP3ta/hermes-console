@@ -11,6 +11,82 @@ import 'package:hermes_android/core/services/generated_media_service.dart';
 import 'package:hermes_android/l10n/app_localizations.dart';
 
 void main() {
+  group('un fichero, una vista previa (MEDIA: y ::preview)', () {
+    // Respuesta literal medida en el Pixel (state.db msg 587336, APK 14075).
+    const html = '/home/user/.hermes/cache/scratch/contador.html';
+    const pixelReply =
+        'Aqui tienes el HTML con un contador y un boton «+1». No lo he abierto '
+        'en un navegador para probarlo.\n'
+        '\n'
+        'MEDIA:$html\n'
+        '\n'
+        '::preview{file="$html"}\n'
+        '\n'
+        'Por tu parte no tienes que hacer nada.';
+
+    List<GeneratedMediaReference> files(String content) =>
+        GeneratedMediaService.parseSegments(content)
+            .whereType<GeneratedMediaFileSegment>()
+            .map((segment) => segment.reference)
+            .toList();
+
+    test(
+      'MEDIA: y ::preview del mismo HTML dan una sola vista previa viva',
+      () {
+        final refs = files(pixelReply);
+        expect(refs, hasLength(1));
+        expect(refs.single.source, html);
+        expect(refs.single.htmlPreview, isTrue);
+        final text = GeneratedMediaService.parseSegments(pixelReply)
+            .whereType<GeneratedMediaTextSegment>()
+            .map((segment) => segment.text)
+            .join();
+        expect(text, contains('Aqui tienes el HTML'));
+        expect(text, contains('Por tu parte no tienes que hacer nada.'));
+        expect(text, isNot(contains(html)));
+      },
+    );
+
+    test('::preview antes que MEDIA: tambien da una sola vista previa', () {
+      final refs = files(
+        'Listo.\n\n::preview{file="$html" height="320"}\n\nMEDIA:$html\n\nFin.',
+      );
+      expect(refs, hasLength(1));
+      expect(refs.single.source, html);
+      expect(refs.single.htmlPreview, isTrue);
+      expect(refs.single.previewHeight, '320');
+    });
+
+    test('la identidad es la ruta normalizada, no el texto de la linea', () {
+      final refs = files(
+        'MEDIA: "/home/user/mi%20contador.html"\n'
+        '::preview{file="/home/user/mi contador.html"}',
+      );
+      expect(refs, hasLength(1));
+      expect(refs.single.htmlPreview, isTrue);
+    });
+
+    test('dos ficheros distintos siguen siendo dos vistas previas', () {
+      const other = '/home/user/.hermes/cache/scratch/reloj.html';
+      final refs = files(
+        'MEDIA:$html\n\n::preview{file="$other"}\n\n'
+        'MEDIA:$other\n\n::preview{file="$html"}',
+      );
+      expect(refs.map((ref) => ref.source), [html, other]);
+      expect(refs.every((ref) => ref.htmlPreview), isTrue);
+    });
+
+    test('MEDIA: de una imagen junto a ::preview de un HTML salen ambos', () {
+      const png = '/home/user/.hermes/cache/scratch/captura.png';
+      final refs = files('MEDIA:$png\n\n::preview{file="$html"}');
+      expect(refs, hasLength(2));
+      expect(refs[0].source, png);
+      expect(refs[0].kind, GeneratedMediaKind.image);
+      expect(refs[1].source, html);
+      expect(refs[1].htmlPreview, isTrue);
+    });
+  });
+
   group('GeneratedMediaService.parseSegments', () {
     test('extracts successful producer tool results only', () {
       final local = GeneratedMediaService.referencesFromToolResult(
@@ -130,7 +206,7 @@ void main() {
       );
     });
 
-    test('::preview of an html file becomes a downloadable html preview', () {
+    test('::preview of an html file becomes a live html preview', () {
       final segments = GeneratedMediaService.parseSegments(
         '::preview{file="/home/hermes/out/widget.html" height="320"}',
       );
@@ -140,6 +216,15 @@ void main() {
       expect(media.reference.mimeType, 'text/html');
       expect(media.reference.displayName, 'widget.html');
       expect(media.reference.htmlPreview, isTrue);
+      // Desktop: `height` is the starting height only.
+      expect(media.reference.previewHeight, '320');
+    });
+
+    test('::preview of an html file without height has none', () {
+      final media = GeneratedMediaService.parseSegments(
+        '::preview{file="/home/hermes/out/widget.html"}',
+      ).whereType<GeneratedMediaFileSegment>().single;
+      expect(media.reference.previewHeight, isNull);
     });
 
     test('::preview with an unsafe path is withheld like malformed MEDIA', () {
@@ -241,11 +326,11 @@ void main() {
       },
     );
 
-    test('preserves repeated references as separate legitimate media', () {
+    test('un mismo fichero repetido por MEDIA: es una sola pieza', () {
       final segments = GeneratedMediaService.parseSegments(
         'MEDIA:/home/hermes/a.png\nMEDIA:/home/hermes/a.png',
       );
-      expect(segments.whereType<GeneratedMediaFileSegment>(), hasLength(2));
+      expect(segments.whereType<GeneratedMediaFileSegment>(), hasLength(1));
     });
 
     test('preserves document, audio, and unknown safe files', () {

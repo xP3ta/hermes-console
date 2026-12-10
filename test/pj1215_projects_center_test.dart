@@ -98,9 +98,17 @@ void main() {
       await _pump(tester, Pj1215FakeProjectsGateway.sample());
 
       expect(find.text('Hermes Console'), findsOneWidget);
-      expect(find.text('7 chats · hace 20 min'), findsOneWidget);
-      // Folders carry no status dot; no footer claims creation is
-      // Desktop-only (this gateway simply has no "+").
+      // v57: the latest chat and when in grey, the count on the right.
+      expect(find.text('Rediseñar Proyectos · hace 20 min'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('pj1215-card-p_console')),
+          matching: find.text('7'),
+        ),
+        findsOneWidget,
+      );
+      // No footer claims creation is Desktop-only (this gateway simply has
+      // no "+").
       expect(find.byKey(const ValueKey('pc1215-add')), findsNothing);
       expect(
         find.byKey(const ValueKey('pj1215-create-desktop-only')),
@@ -129,7 +137,7 @@ void main() {
         Pj1215FakeProjectsGateway.sample(),
         locale: const Locale('en'),
       );
-      expect(find.text('7 chats · 20 min ago'), findsOneWidget);
+      expect(find.text('Rediseñar Proyectos · 20 min ago'), findsOneWidget);
       expect(find.text('Other chats'), findsOneWidget);
     });
   });

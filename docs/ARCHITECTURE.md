@@ -16,6 +16,18 @@ depends on.
 [Hermes Agent - your computer or server]
    '- Dashboard  :9119  admin API and the /api/ws JSON-RPC channel,
                         behind a sign-in when it listens on the network
+   |    '- plugin console-agents  optional: /api/plugins/console-agents on
+   |                              the Dashboard's own origin, TLS and sign-in.
+   |                              Runs the agents as the Dashboard's account
+   |                              (personal mode) or bridges to the service
+   '- Console Agents    optional, separately installed service for a shared
+                        server; reached through that plugin (detected on its
+                        own), or at an address the person types (native
+                        sign-in or loopback token only). The sign-in only
+                        over https, Tailscale with the VPN on, or localhost;
+                        no request and no WebSocket upgrade follows a
+                        redirect, so neither it nor the agents ticket reaches
+                        another origin
 ```
 
 There is no Console backend. The phone talks only to the Hermes servers the
@@ -37,6 +49,11 @@ lib/
     screens/           Full screens: chat, models, cron, tasks, settings, ...
     home/              The Home board and its widgets
     bots/              Bot Mode: profiles, rooms, state and UI
+    console_agents/    Client and screens for server agents (ACP), run by the
+                       Dashboard plugin `console-agents` or its separate
+                       service; read-only connections send reads only.
+                       The Dashboard plugin contract it relies on is isolated
+                       in console_agents_bridge_contract.dart
     companion/         Pets: Petdex catalogue, rendering, the app pet
     capabilities/      The Capabilities hub: skills, plugins, MCP, connectors
     shell/             Dock, floating pet and route watching
@@ -67,6 +84,9 @@ package). A flavor is a distribution lane, not a feature switch.
   [`SECURITY_POLICY.md`](SECURITY_POLICY.md).
 - Drafts and a cache of recent chats are kept on the device; the authoritative history is
   the server's.
+- Git runs on the server through the Dashboard's `/api/git/*` routes; nothing
+  is executed on the phone. The «Last turn» base is the HEAD read when a turn
+  begins, kept in memory only.
 
 ## Principles
 

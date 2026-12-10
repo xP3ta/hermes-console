@@ -249,16 +249,20 @@ void main() {
       expect(lead.text, 'Trabajó 12 s · ');
       expect(lead.style!.fontWeight, FontWeight.w600);
       expect(
-        find.descendant(of: summary, matching: find.byIcon(HIcons.done_rounded)),
+        find.descendant(
+          of: summary,
+          matching: find.byIcon(HIcons.done_rounded),
+        ),
         findsOneWidget,
       );
     });
 
-    testWidgets('an opened turn shows its thought whole; its line folds it', (
-      tester,
-    ) async {
-      // gint48: a thought folded again inside a turn the reader opened was
-      // out of the tree (TalkBack, a reader who had asked to see it).
+    // Ronda 1 tramo 2 (the owner: «copia T3 tal cual»): the thought of an opened
+    // turn is closed until its line is tapped (thread-work-log.tsx
+    // :1041-1316); opened, TalkBack reads it. Whole at once (gint48) only
+    // with the setting that shows the thinking (next test).
+    testWidgets('an opened turn keeps its thought closed; its line opens '
+        'and folds it', (tester) async {
       await tester.pumpWidget(
         _turn(
           [
@@ -295,6 +299,20 @@ void main() {
       await tapAndSettleFold(
         find.byKey(const ValueKey('thinking-trace-summary')),
       );
+      // Opened turn: the thought's line is there, its words are not.
+      final line = find.descendant(
+        of: find.byKey(const ValueKey('thinking-trace-step-r')),
+        matching: find.byKey(const ValueKey('turn-thought-toggle')),
+      );
+      expect(line, findsOneWidget);
+      expect(reasoning, findsNothing, reason: 'closed as in T3');
+      expect(
+        find.textContaining('PENSAMIENTO_DEL_TURNO_ABIERTO'),
+        findsNothing,
+      );
+      expect(spoken, findsNothing);
+      // A tap on its line opens it whole, and TalkBack reads it.
+      await tapAndSettleFold(line);
       expect(reasoning, findsOneWidget);
       expect(
         find.textContaining('PENSAMIENTO_DEL_TURNO_ABIERTO'),
@@ -302,10 +320,6 @@ void main() {
       );
       expect(spoken, findsOneWidget, reason: 'opened, TalkBack reads it');
       // Its line folds it, and opens it again.
-      final line = find.descendant(
-        of: find.byKey(const ValueKey('thinking-trace-step-r')),
-        matching: find.byKey(const ValueKey('turn-thought-toggle')),
-      );
       await tapAndSettleFold(line);
       expect(reasoning, findsNothing);
       // Folded is out of the tree, so TalkBack cannot read it either.
@@ -390,10 +404,8 @@ void main() {
         find.descendant(of: line, matching: find.text('Pensando…')),
         findsOneWidget,
       );
-      expect(
-        find.byKey(const ValueKey('turn-thought-snippet')),
-        findsOneWidget,
-      );
+      // vivo-1458: closed, no sentence of the thought on the line.
+      expect(find.byKey(const ValueKey('turn-thought-snippet')), findsNothing);
     });
 
     testWidgets('a pill that comes in slides and fades, then is plain', (

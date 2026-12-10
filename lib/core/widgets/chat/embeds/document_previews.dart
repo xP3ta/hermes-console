@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -66,16 +67,10 @@ class MermaidFencePreview extends StatelessWidget {
   }
 }
 
-/// The live preview of a document file the app already holds: an HTML page,
-/// an SVG, a Mermaid source or a 3D model.
-class DocumentFilePreview extends StatelessWidget {
-  const DocumentFilePreview.html({
-    super.key,
-    required this.file,
-    required this.onOpen,
-    this.name,
-  }) : _kind = _Kind.html;
-
+/// The live preview of a document file the app already holds: an SVG, a
+/// Mermaid source or a 3D model. Not an HTML page: its JavaScript runs only
+/// after the user asks (`HtmlPreviewFrame`, «Run preview»).
+class DocumentFilePreview extends StatefulWidget {
   const DocumentFilePreview.svg({
     super.key,
     required this.file,
@@ -105,7 +100,92 @@ class DocumentFilePreview extends StatelessWidget {
   final _Kind _kind;
 
   @override
+  State<DocumentFilePreview> createState() => _DocumentFilePreviewState();
+}
+
+class _DocumentFilePreviewState extends State<DocumentFilePreview> {
+  bool? _modelAutoLoad;
+  int _sizeGeneration = 0;
+
+  /// Stamp (path, size, mtime) of the bytes on disk, read off the UI thread.
+  /// Until it arrives the path memo is trusted; once it differs from the
+  /// memo, the memo is stale (the file was rewritten in place).
+  String? _observedStamp;
+  int _stampGeneration = 0;
+  int _rewrites = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _resolveModelSizeIfNeeded();
+    _observeStamp();
+  }
+
+  void _observeStamp() {
+    final file = widget.file;
+    final gen = ++_stampGeneration;
+    unawaited(() async {
+      final info = await _FileDigests.statAsync(file);
+      if (!mounted || gen != _stampGeneration || info == null) return;
+      final stale = _FileDigests.isStale(file.path, info.stamp);
+      final sizeChanged = _FileDigests.knownSize(file.path) != info.size;
+      _FileDigests.rememberSize(file.path, info.size);
+      if (!stale && !sizeChanged && _observedStamp == info.stamp) return;
+      setState(() {
+        _observedStamp = info.stamp;
+        if (stale) _rewrites++;
+        if (widget._kind == _Kind.model) {
+          _modelAutoLoad = info.size <= kModelInlineMaxBytes;
+        }
+      });
+    }());
+  }
+
+  @override
+  void didUpdateWidget(DocumentFilePreview oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.file.path != widget.file.path ||
+        oldWidget._kind != widget._kind) {
+      _observedStamp = null;
+      _resolveModelSizeIfNeeded();
+      _observeStamp();
+    }
+  }
+
+  void _resolveModelSizeIfNeeded() {
+    // Every path through here supersedes a length() still in flight.
+    final gen = ++_sizeGeneration;
+    if (widget._kind != _Kind.model) {
+      _modelAutoLoad = null;
+      return;
+    }
+    final path = widget.file.path;
+    final cachedSize = _FileDigests.knownSize(path);
+    if (cachedSize != null) {
+      _modelAutoLoad = cachedSize <= kModelInlineMaxBytes;
+      return;
+    }
+    _modelAutoLoad = null;
+    unawaited(() async {
+      var auto = true;
+      try {
+        final length = await widget.file.length();
+        _FileDigests.rememberSize(path, length);
+        auto = length <= kModelInlineMaxBytes;
+      } catch (_) {
+        // Unreadable: the preview reports it when it loads.
+      }
+      if (!mounted || gen != _sizeGeneration) return;
+      setState(() => _modelAutoLoad = auto);
+    }());
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final file = widget.file;
+    final name = widget.name;
+    final onOpen = widget.onOpen;
+    final kindEnum = widget._kind;
     final colors = Theme.of(context).hermes;
     final strings = Strings.of(context);
     final dark = Theme.of(context).brightness == Brightness.dark;
@@ -116,23 +196,18 @@ class DocumentFilePreview extends StatelessWidget {
     var fit = false;
     String? ready;
     String? capture;
-    var auto = true;
+    final auto = kindEnum == _Kind.model ? (_modelAutoLoad ?? false) : true;
     var deadline = kWebPageDeadline;
-    if (_kind == _Kind.model) {
-      try {
-        auto = file.lengthSync() <= kModelInlineMaxBytes;
-      } catch (_) {
-        // Unreadable: the preview reports it when it loads.
-      }
-    }
     // The picture belongs to these very bytes, wherever the copy is stored.
     final path = file.path;
-    final kind = _kind.name;
+    final kind = kindEnum.name;
     Future<String?> pictureKey() async {
       try {
-        final stamp = _FileDigests.stamp(file);
+        final info = await _FileDigests.statAsync(file);
         final digest = await compute(_fileDigest, path);
-        if (stamp != null) _FileDigests.remember(stamp, digest);
+        if (info != null) {
+          _FileDigests.remember(path, info.stamp, digest, size: info.size);
+        }
         return 'file:$kind:$dark:$digest';
       } catch (_) {
         return null;
@@ -140,19 +215,14 @@ class DocumentFilePreview extends StatelessWidget {
     }
 
     String? knownPictureKey() {
-      final digest = _FileDigests.recall(file);
+      final digest = _FileDigests.recallByPath(path, _observedStamp);
       return digest == null ? null : 'file:$kind:$dark:$digest';
     }
     // Read as the full viewer reads it: a stray byte that is not UTF-8 does
     // not keep the page from being drawn.
     Future<String> text() async =>
         utf8.decode(await file.readAsBytes(), allowMalformed: true);
-    switch (_kind) {
-      case _Kind.html:
-        document = () async =>
-            buildGuardedArtifactHtml(await text(), scriptsEnabled: true);
-        label = 'HTML';
-        icon = HIcons.language_rounded;
+    switch (kindEnum) {
       case _Kind.svg:
         document = () async => buildGuardedSvgHtml(await text());
         label = strings.embedSvgLabel;
@@ -183,8 +253,15 @@ class DocumentFilePreview extends StatelessWidget {
         capture = kModelCaptureScript;
         deadline = kModelPageDeadline;
     }
+    if (kindEnum == _Kind.model && _modelAutoLoad == null) {
+      return AspectRatio(
+        aspectRatio: aspect,
+        child: const SizedBox.shrink(),
+      );
+    }
     return InlineWebPreview(
-      key: ValueKey('document-preview-${file.path}-$dark'),
+      // A rewrite in place makes a new preview: it resolves the new bytes.
+      key: ValueKey('document-preview-${file.path}-$dark-$_rewrites'),
       document: document,
       label: label,
       icon: icon,
@@ -196,44 +273,81 @@ class DocumentFilePreview extends StatelessWidget {
       readyScript: ready,
       captureScript: capture,
       deadline: deadline,
-      model: _kind == _Kind.model,
+      model: kindEnum == _Kind.model,
       onOpen: onOpen,
     );
   }
 }
 
-enum _Kind { html, svg, mermaid, model }
+enum _Kind { svg, mermaid, model }
 
 /// Digests of files already read in this run, by path, size and time of
 /// change: reading a file to name its picture takes another isolate, so a
 /// preview built again (the chat opened a second time) would otherwise show
-/// a placeholder first although its picture is in memory.
+/// a placeholder first although its picture is in memory. Lookups during
+/// `build()` stay strictly in-memory with zero synchronous disk I/O (PERF-06).
 final class _FileDigests {
   static const int _max = 64;
   static final Map<String, String> _byStamp = {};
+  static final Map<String, ({String stamp, String digest})> _byPath = {};
+  static final Map<String, int> _sizeByPath = {};
 
-  static String? stamp(File file) {
+  static Future<({String stamp, int size})?> statAsync(File file) async {
     try {
-      final stat = file.statSync();
+      final stat = await file.stat();
       if (stat.type != FileSystemEntityType.file) return null;
-      return '${file.path}\u0000${stat.size}\u0000'
-          '${stat.modified.microsecondsSinceEpoch}';
+      return (
+        stamp:
+            '${file.path}\u0000${stat.size}\u0000'
+            '${stat.modified.microsecondsSinceEpoch}',
+        size: stat.size,
+      );
     } catch (_) {
       return null;
     }
   }
 
-  static void remember(String stamp, String digest) {
+  static void remember(
+    String path,
+    String stamp,
+    String digest, {
+    int? size,
+  }) {
     _byStamp.remove(stamp);
     _byStamp[stamp] = digest;
     while (_byStamp.length > _max) {
       _byStamp.remove(_byStamp.keys.first);
     }
+    _byPath.remove(path);
+    _byPath[path] = (stamp: stamp, digest: digest);
+    while (_byPath.length > _max) {
+      _byPath.remove(_byPath.keys.first);
+    }
+    if (size != null) rememberSize(path, size);
   }
 
-  static String? recall(File file) {
-    final key = stamp(file);
-    return key == null ? null : _byStamp[key];
+  static void rememberSize(String path, int size) {
+    _sizeByPath.remove(path);
+    _sizeByPath[path] = size;
+    while (_sizeByPath.length > _max) {
+      _sizeByPath.remove(_sizeByPath.keys.first);
+    }
+  }
+
+  static int? knownSize(String path) => _sizeByPath[path];
+
+  /// The digest remembered for [path], unless [observedStamp] (when known)
+  /// shows the file changed since: then those bytes are gone.
+  static String? recallByPath(String path, [String? observedStamp]) {
+    final entry = _byPath[path];
+    if (entry == null) return null;
+    if (observedStamp != null && observedStamp != entry.stamp) return null;
+    return entry.digest;
+  }
+
+  static bool isStale(String path, String stamp) {
+    final entry = _byPath[path];
+    return entry != null && entry.stamp != stamp;
   }
 }
 

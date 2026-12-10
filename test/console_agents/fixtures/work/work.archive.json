@@ -1,0 +1,193 @@
+{
+  "method": "work.archive",
+  "request": {
+    "jsonrpc": "2.0",
+    "id": 15,
+    "method": "work.archive",
+    "params": {
+      "work": "wrk_Lg1nF1xAAAAAAAAAAAAAAA",
+      "archived": true
+    }
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 15,
+    "result": {
+      "work": {
+        "id": "wrk_Lg1nF1xAAAAAAAAAAAAAAA",
+        "title": "Arreglar el inicio de sesión",
+        "plan": "Corregir la caducidad, máximo 7 días, y probarlo.",
+        "state": "running",
+        "attention": null,
+        "needs_count": 0,
+        "archived": true,
+        "created_by": {
+          "kind": "bot",
+          "profile": "atlas",
+          "label": "Atlas",
+          "session": "fb4d759a",
+          "client": null
+        },
+        "origin": {
+          "kind": "chat",
+          "session": "fb4d759a",
+          "url": null,
+          "ref": null,
+          "title": null
+        },
+        "host": {
+          "id": "local",
+          "kind": "local",
+          "label": "Mi servidor"
+        },
+        "folder": "/home/me/work/tienda",
+        "worktree": {
+          "path": "/home/me/work/tienda/.worktrees/arreglar-el-inicio-de-sesion",
+          "branch": "hermes/arreglar-el-inicio-de-sesion",
+          "base": "main",
+          "repo_root": "/home/me/work/tienda",
+          "created": true
+        },
+        "permissions": "ask",
+        "apps": {
+          "mcp": []
+        },
+        "agents": [
+          {
+            "session": "cas_C0deAAAAAAAAAAAAAAAAAA",
+            "agent": "claude",
+            "label": "Claude Code",
+            "mark": "claudecode-color.svg",
+            "role": "code",
+            "parent": null,
+            "subagent_id": null,
+            "depth": null,
+            "permissions": "ask",
+            "task": null,
+            "permission_notes": [],
+            "state": "running",
+            "turn": "running",
+            "steer": "native",
+            "apps": "none",
+            "helpers": {
+              "request": "on",
+              "native": "activity"
+            },
+            "account": "trabajo"
+          },
+          {
+            "session": "cas_Rev1ewAAAAAAAAAAAAAAAA",
+            "agent": "codex",
+            "label": "Codex",
+            "mark": "codex-color.svg",
+            "role": "review",
+            "parent": null,
+            "subagent_id": null,
+            "depth": null,
+            "permissions": "ask",
+            "task": null,
+            "permission_notes": [],
+            "state": "stopped",
+            "turn": "idle",
+            "steer": "native",
+            "apps": "none",
+            "helpers": {
+              "request": "unavailable",
+              "native": "activity"
+            },
+            "account": null
+          }
+        ],
+        "subagents": [],
+        "helpers": {
+          "running": 0,
+          "waiting": 0,
+          "done": 0,
+          "failed": 0,
+          "total": 0
+        },
+        "stages": [
+          {
+            "kind": "plan",
+            "by": {
+              "kind": "bot",
+              "id": "atlas",
+              "label": "Atlas"
+            },
+            "state": "done",
+            "round": 1,
+            "started_at": 1795800000.0,
+            "ended_at": 1795800020.0,
+            "text": "Corregir la caducidad, máximo 7 días, y probarlo."
+          },
+          {
+            "kind": "code",
+            "by": {
+              "kind": "agent",
+              "id": "cas_C0deAAAAAAAAAAAAAAAAAA",
+              "label": "Claude Code"
+            },
+            "state": "now",
+            "round": 1,
+            "started_at": 1795800021.0,
+            "ended_at": null,
+            "text": null
+          },
+          {
+            "kind": "review",
+            "by": {
+              "kind": "agent",
+              "id": "cas_Rev1ewAAAAAAAAAAAAAAAA",
+              "label": "Codex"
+            },
+            "state": "next",
+            "round": 1,
+            "started_at": null,
+            "ended_at": null,
+            "text": null
+          },
+          {
+            "kind": "save",
+            "by": {
+              "kind": "owner",
+              "id": null,
+              "label": null
+            },
+            "state": "next",
+            "round": 1,
+            "started_at": null,
+            "ended_at": null,
+            "text": null
+          }
+        ],
+        "current": {
+          "stage": 1,
+          "session": "cas_C0deAAAAAAAAAAAAAAAAAA",
+          "kind": "task",
+          "task": "Pasar las pruebas",
+          "tool": null,
+          "since": 1795800109.0
+        },
+        "review": {
+          "round": 1,
+          "max_rounds": 2,
+          "verdict": null
+        },
+        "changes": {
+          "files": 2,
+          "additions": 31,
+          "deletions": 6,
+          "dirty": 2,
+          "ahead": 0,
+          "upstream": true,
+          "checked_at": 1795800109.0
+        },
+        "summary": null,
+        "created_at": 1795800000.0,
+        "updated_at": 1795800123.0,
+        "rev": 47,
+        "tests": null
+      }
+    }
+  }
+}

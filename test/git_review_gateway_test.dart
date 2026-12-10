@@ -91,9 +91,8 @@ final class _RecordingDashboard extends DashboardClient {
   return (client: client, dashboard: dashboard);
 }
 
-Matcher _failure(DesktopControlFailureKind kind) => throwsA(
-  isA<DesktopControlFailure>().having((f) => f.kind, 'kind', kind),
-);
+Matcher _failure(DesktopControlFailureKind kind) =>
+    throwsA(isA<DesktopControlFailure>().having((f) => f.kind, 'kind', kind));
 
 const _repo = '/srv/hermes console';
 
@@ -140,9 +139,7 @@ void main() {
 
   test('diff names the file, the scope and its staged side', () async {
     final h = _client();
-    h.dashboard.respond = (_) => {
-      'diff': '@@ -1 +1 @@\n-a\n+b\n',
-    };
+    h.dashboard.respond = (_) => {'diff': '@@ -1 +1 @@\n-a\n+b\n'};
     final diff = await h.client.gitReviewDiff(
       _repo,
       const GitReviewFile(path: 'lib/a b.dart', staged: true),
@@ -176,16 +173,26 @@ void main() {
     await h.client.gitStage(_repo, 'a.dart');
     await h.client.gitUnstage(_repo, 'a.dart');
     // Lists, not records: a record compares its Map field by identity.
-    final calls = [for (final c in h.dashboard.calls) [c.$2, c.$3]];
+    final calls = [
+      for (final c in h.dashboard.calls) [c.$2, c.$3],
+    ];
     expect(calls, [
-      ['git/review/stage', {'path': _repo, 'file': 'a.dart'}],
-      ['git/review/unstage', {'path': _repo, 'file': 'a.dart'}],
+      [
+        'git/review/stage',
+        {'path': _repo, 'file': 'a.dart'},
+      ],
+      [
+        'git/review/unstage',
+        {'path': _repo, 'file': 'a.dart'},
+      ],
     ]);
   });
 
   test('commit posts the message as data', () async {
     final h = _client();
-    const message = r"fix: it's $(touch x) `id`; rm -rf ~" '\nbody';
+    const message =
+        r"fix: it's $(touch x) `id`; rm -rf ~"
+        '\nbody';
     await h.client.gitCommit(_repo, message);
     final call = h.dashboard.calls.single;
     expect(call.$2, 'git/review/commit');
@@ -216,6 +223,27 @@ void main() {
       h.client.gitCommit(_repo, 'msg'),
       _failure(DesktopControlFailureKind.rejected),
     );
+  });
+
+  test('a 404 of rev-parse keeps the Git panel (review 3 F2-1)', () async {
+    final h = _client();
+    h.dashboard.failStatus = 404;
+    await expectLater(
+      h.client.gitRevParse(_repo),
+      _failure(DesktopControlFailureKind.unsupported),
+    );
+    expect(h.client.gitReviewKnownUnsupported, isFalse);
+    expect(h.client.gitLastTurnKnownUnsupported, isTrue);
+    h.dashboard.failStatus = null;
+    await h.client.gitRepoStatus(_repo);
+    expect(h.dashboard.calls.last.$2, contains('git/status'));
+    // The last-turn read alone is known unsupported: not asked again.
+    final asked = h.dashboard.calls.length;
+    await expectLater(
+      h.client.gitRevParse(_repo),
+      _failure(DesktopControlFailureKind.unsupported),
+    );
+    expect(h.dashboard.calls.length, asked);
   });
 
   test('404 turns the capability off without asking again', () async {
@@ -260,7 +288,8 @@ void main() {
     final h = _client();
     h.dashboard.failStatus = 400;
     h.dashboard.failBody = jsonEncode({
-      'detail': 'error: Committing is not possible because you have '
+      'detail':
+          'error: Committing is not possible because you have '
           'unmerged files.',
     });
     await expectLater(
@@ -275,5 +304,163 @@ void main() {
     );
     // A refused action does not turn the routes off.
     expect(h.client.gitReviewKnownUnsupported, isFalse);
+  });
+
+  group('last turn (Desktop store/review.ts)', () {
+    const sha = '0123456789abcdef0123456789abcdef01234567';
+
+    test('rev-parse reads HEAD of the folder', () async {
+      final h = _client();
+      h.dashboard.respond = (_) => {'sha': '$sha\n'};
+      expect(await h.client.gitRevParse(_repo), sha);
+      expect(
+        h.dashboard.calls.single.$2,
+        'git/review/rev-parse?path=%2Fsrv%2Fhermes+console',
+      );
+      expect(h.dashboard.getTimeouts.single, TuiGatewayClient.gitRouteTimeout);
+    });
+
+    test('rev-parse names a ref when asked, and null is no base', () async {
+      final h = _client();
+      h.dashboard.respond = (_) => {'sha': null};
+      expect(await h.client.gitRevParse(_repo, ref: 'origin/main'), isNull);
+      expect(
+        h.dashboard.calls.single.$2,
+        'git/review/rev-parse?path=%2Fsrv%2Fhermes+console&ref=origin%2Fmain',
+      );
+      h.dashboard.respond = (_) => {'sha': 'not a sha'};
+      expect(await h.client.gitRevParse(_repo), isNull);
+    });
+
+    test('list and diff send scope=lastTurn with the base', () async {
+      final h = _client();
+      h.dashboard.respond = (endpoint) => endpoint.startsWith('git/review/list')
+          ? {
+              'files': [
+                {'path': 'a.dart', 'added': 2, 'removed': 1, 'status': 'M'},
+                {'path': 'new.txt', 'added': 0, 'removed': 0, 'status': '?'},
+              ],
+              'base': sha,
+            }
+          : {'diff': '@@ -1 +1 @@\n-a\n+b\n'};
+      final list = await h.client.gitReviewListSince(_repo, sha);
+      expect(list.files.map((f) => f.path), ['a.dart', 'new.txt']);
+      expect(list.base, sha);
+      await h.client.gitReviewDiffSince(
+        _repo,
+        const GitReviewFile(path: 'a.dart'),
+        sha,
+      );
+      expect(h.dashboard.calls.map((c) => c.$2), [
+        'git/review/list?path=%2Fsrv%2Fhermes+console&scope=lastTurn&base=$sha',
+        'git/review/diff?path=%2Fsrv%2Fhermes+console&file=a.dart'
+            '&scope=lastTurn&base=$sha&staged=false',
+      ]);
+    });
+
+    test('a base that is not a sha is refused before any call', () async {
+      final h = _client();
+      for (final base in ['', 'HEAD', 'main', '--all', 'ABCDEF1', 'abc']) {
+        expect(
+          () => h.client.gitReviewListSince(_repo, base),
+          _failure(DesktopControlFailureKind.rejected),
+          reason: base,
+        );
+      }
+      expect(h.dashboard.calls, isEmpty);
+    });
+
+    test('the scope enum keeps Desktop\'s wire name', () {
+      expect(GitReviewScope.lastTurn.wire, 'lastTurn');
+      expect(isGitCommitSha(sha), isTrue);
+      expect(isGitCommitSha('abc12'), isFalse);
+    });
+  });
+
+  group('the picker badge (`projectFolderBranch`)', () {
+    test('a repository root: its branch, HEAD when detached', () async {
+      final h = _client();
+      String? branch = 'main';
+      h.dashboard.respond = (endpoint) => endpoint.startsWith('fs/git-root')
+          ? {'root': _repo}
+          : {'branch': branch, 'detached': branch == null, 'changed': 0};
+      expect(await h.client.projectFolderBranch(_repo), 'main');
+      expect(h.dashboard.calls.map((c) => c.$2.split('?').first), [
+        'fs/git-root',
+        'git/status',
+      ]);
+      branch = null;
+      expect(await h.client.projectFolderBranch(_repo), 'HEAD');
+    });
+
+    test('a folder inside a repository is not one', () async {
+      final h = _client();
+      h.dashboard.respond = (_) => {'root': '/srv'};
+      expect(await h.client.projectFolderBranch(_repo), isNull);
+      expect(h.dashboard.calls.single.$2, startsWith('fs/git-root'));
+    });
+
+    test('a plain folder (no root) is not one', () async {
+      final h = _client();
+      h.dashboard.respond = (_) => {'root': null};
+      expect(await h.client.projectFolderBranch(_repo), isNull);
+      expect(h.dashboard.calls, hasLength(1));
+    });
+
+    test('a status route missing stops the listing, never Git', () async {
+      final h = _client();
+      h.dashboard.respond = (endpoint) {
+        if (endpoint.startsWith('fs/git-root')) return {'root': _repo};
+        throw const DashboardHttpException(
+          404,
+          body: '{"detail":"No such API endpoint: /api/git/status"}',
+        );
+      };
+      await expectLater(
+        h.client.projectFolderBranch(_repo),
+        _failure(DesktopControlFailureKind.unsupported),
+      );
+      expect(h.client.gitReviewKnownUnsupported, isFalse);
+    });
+
+    test('Hermes\' own 404 for a missing git-root is the route', () async {
+      final h = _client();
+      h.dashboard
+        ..failStatus = 404
+        ..failBody = '{"detail":"No such API endpoint: /api/fs/git-root"}';
+      await expectLater(
+        h.client.projectFolderBranch(_repo),
+        _failure(DesktopControlFailureKind.unsupported),
+      );
+    });
+
+    test('«Reintentar» forgets the last-turn route too', () async {
+      final h = _client();
+      h.dashboard.failStatus = 404;
+      await expectLater(
+        h.client.gitRevParse(_repo),
+        _failure(DesktopControlFailureKind.unsupported),
+      );
+      expect(h.client.gitLastTurnKnownUnsupported, isTrue);
+      h.client.retryGitRoutes();
+      expect(h.client.gitLastTurnKnownUnsupported, isFalse);
+      expect(h.client.gitReviewKnownUnsupported, isFalse);
+    });
+
+    test('a folder gone (its own 404) is only that folder', () async {
+      final h = _client();
+      h.dashboard
+        ..failStatus = 404
+        ..failBody = '{"detail":"File not found"}';
+      expect(await h.client.projectFolderBranch(_repo), isNull);
+    });
+
+    test('no git-root route says so, so the picker stops', () async {
+      final h = _client()..dashboard.failStatus = 404;
+      await expectLater(
+        h.client.projectFolderBranch(_repo),
+        _failure(DesktopControlFailureKind.unsupported),
+      );
+    });
   });
 }

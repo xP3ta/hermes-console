@@ -5,9 +5,9 @@
 // - only reads that fail to reach the server twice in a row make it say
 //   «Sin conexión · reintentando…», and a read that reaches it again brings
 //   the real state back;
-// - a turn the check finds over is told at once as «xPeta · terminó», over
-//   the chat's title only when content may be shown, at the address of the
-//   chat's own reply notice; App Lock: no check at all.
+// - a turn the check finds over is told at once as «xPeta · terminó», with
+//   the reply under the chat's title only when content may be shown (#233),
+//   at the address of the chat's own reply notice; App Lock: no check at all.
 import 'dart:convert';
 import 'dart:io';
 
@@ -297,7 +297,9 @@ void main() {
       expect(sink.cancelled, contains(tag));
       final card = sink.conversations.single;
       expect(card['title'], 'Hermes · terminó');
-      expect(card['text'], 'Informe de ventas');
+      // #233: the reply itself, the chat named above it.
+      expect(card['text'], 'Listo');
+      expect(card['subText'], 'Informe de ventas');
     });
 
     test('a row the chat\'s own socket already ended is not told again',
@@ -529,8 +531,9 @@ void main() {
         expect(fromCheck['title'], 'Hermes · terminó');
         expect(
           fromCheck['text'],
-          hide ? 'Nueva actividad en Hermes' : 'Informe de ventas',
+          hide ? 'Nueva actividad en Hermes' : 'Listo',
         );
+        expect(fromCheck['subText'], hide ? isNull : 'Informe de ventas');
         if (hide) {
           expect(jsonEncode(fromCheck), isNot(contains('Informe de ventas')));
         }

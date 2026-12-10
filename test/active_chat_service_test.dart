@@ -2383,6 +2383,22 @@ void main() {
             nativeAttachments: delivery.current.activeAttachments,
             delivery: delivery,
           );
+          if (received) {
+            // M2 (official49-reconnect.md): the reply was lost but Hermes
+            // stored the prompt (with an attachment, the submitted text with
+            // its reference). The stored row after the send's boundary
+            // proves it, as the composer settle and Retry prove it. The turn recovery proves it from the durable
+            // transcript: the send counts as delivered and nothing is resent.
+            expect(await send(), isTrue);
+            expect(delivery.current.state, isNot(PreparedTurnState.ambiguous));
+            expect(submits, 1);
+            expect(durable.where((row) => row['role'] == 'user').length, 2);
+            expect(
+              chat.messages.where((row) => row['role'] == 'user').length,
+              2,
+            );
+            return;
+          }
           expect(await send(), isFalse);
           expect(delivery.current.state, PreparedTurnState.ambiguous);
           await gateway.connectForeground();
@@ -2398,6 +2414,10 @@ void main() {
           expect(durable.where((row) => row['role'] == 'user').length, 2);
           expect(chat.messages.where((row) => row['role'] == 'user').length, 2);
         },
+        // M2: an unproven lost reply waits for the turn recovery (up to
+        // ActiveChat.submitReplyLostProofWindow) before it reports the send
+        // as unconfirmed.
+        timeout: const Timeout(Duration(seconds: 90)),
       );
     }
   }

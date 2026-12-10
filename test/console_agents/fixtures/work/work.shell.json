@@ -1,0 +1,73 @@
+{
+  "method": "work.shell",
+  "request": {
+    "jsonrpc": "2.0",
+    "id": 53,
+    "method": "work.shell",
+    "params": {
+      "work": "wrk_SshW0rkAAAAAAAAAAAAAAA"
+    }
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 53,
+    "result": {
+      "cwd": "/home/me/tienda/.worktrees/arreglar-sesion-4f2a",
+      "direct": {
+        "host": "casa.lan",
+        "port": 22,
+        "user": "me",
+        "fingerprint": "SHA256:Zm9vYmFyYmF6cXV4Zm9vYmFyYmF6cXV4Zm9vYmFy",
+        "known_hosts": "casa.lan ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExAMPLEKEYEXAMPLEKEYEXAMPLE"
+      },
+      "via_server": {
+        "argv": [
+          "/usr/bin/ssh",
+          "-o",
+          "BatchMode=yes",
+          "-o",
+          "StrictHostKeyChecking=yes",
+          "-o",
+          "UserKnownHostsFile=/home/me/.hermes/plugin-data/console-agents/known_hosts.d/ssh_CasaAAAAAAAAAAAAAAAAAA",
+          "-o",
+          "GlobalKnownHostsFile=/dev/null",
+          "-o",
+          "ConnectTimeout=10",
+          "-o",
+          "LogLevel=ERROR",
+          "-p",
+          "22",
+          "-t",
+          "--",
+          "me@casa.lan",
+          "cd /home/me/tienda/.worktrees/arreglar-sesion-4f2a && exec \"${SHELL:-/bin/sh}\" -l"
+        ],
+        "command": "/usr/bin/ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/home/me/.hermes/plugin-data/console-agents/known_hosts.d/ssh_CasaAAAAAAAAAAAAAAAAAA -o GlobalKnownHostsFile=/dev/null -o ConnectTimeout=10 -o LogLevel=ERROR -p 22 -t -- me@casa.lan 'cd /home/me/tienda/.worktrees/arreglar-sesion-4f2a && exec \"${SHELL:-/bin/sh}\" -l'"
+      }
+    }
+  },
+  "errors": [
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 54,
+        "method": "work.shell",
+        "params": {
+          "work": "wrk_Lg1nF1xAAAAAAAAAAAAAAA"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 54,
+        "error": {
+          "code": -32000,
+          "message": "a thread on this server uses Hermes' own /api/fs routes and the app's terminal",
+          "data": {
+            "reason": "unsupported_on_host"
+          }
+        }
+      }
+    }
+  ],
+  "notes": "§10.9. Nothing runs on the server: the app opens the terminal with what it already has. `direct`: its own SSH to that host, pinning `known_hosts` (StrictHostKeyChecking; never accept a different key) and with its own key; `user: null` = the dashboard account's default. `via_server`: run `command` in a shell the app already has on this server as the dashboard's account (Android's SSH terminal to the server; the desktop terminal when the dashboard runs on that computer); it uses the plugin's confirmed key and the dashboard account's SSH key. Without either (a dashboard reached only by URL): no terminal for that host (the app says so)."
+}

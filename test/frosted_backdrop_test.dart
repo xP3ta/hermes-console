@@ -64,15 +64,13 @@ Widget _pill() => RoomSummaryPill(summary: _summary, localGatewayId: 'gateway');
 int _backdropLayers(WidgetTester tester) =>
     tester.layers.whereType<BackdropFilterLayer>().length;
 
+/// The dock's surface: the first box it paints, its fill.
+Finder _dockSurface() => find
+    .descendant(of: find.byType(DockBar), matching: find.byType(DecoratedBox))
+    .first;
+
 Color _dockFill(WidgetTester tester) {
-  final box = tester.widget<DecoratedBox>(
-    find
-        .descendant(
-          of: find.byType(DockBar),
-          matching: find.byType(DecoratedBox),
-        )
-        .first,
-  );
+  final box = tester.widget<DecoratedBox>(_dockSurface());
   return (box.decoration as BoxDecoration).color!;
 }
 
@@ -80,31 +78,38 @@ Color _pillFill(WidgetTester tester) => tester
     .widget<Material>(find.byKey(const ValueKey('room-summary-pill')))
     .color!;
 
-/// A repaint boundary owned by [owner] that wraps its backdrop filter.
-Finder _isolatedBackdrop(Finder owner) => find.descendant(
-  of: owner,
-  matching: find.byKey(const ValueKey('frosted-backdrop-boundary')),
+/// A repaint boundary owned by the dock that wraps its surface. Carril M
+/// (c638dda5) took the dock off FrostedBackdrop (and its
+/// 'frosted-backdrop-boundary'): the bar keeps its own RepaintBoundary.
+Finder _isolatedDockSurface() => find.ancestor(
+  of: _dockSurface(),
+  matching: find.descendant(
+    of: find.byType(DockBar),
+    matching: find.byType(RepaintBoundary),
+  ),
 );
 
 void main() {
   tearDown(() => FrostedBackdropPolicy.reducedPerformance.value = false);
 
   group('dock', () {
-    testWidgets('a glass dock blurs at rest in its own repaint boundary', (
-      tester,
-    ) async {
+    testWidgets('a glass dock is solid at rest (solido-1459), in its own '
+        'repaint boundary', (tester) async {
       await tester.pumpWidget(_host(_dock(0.6)));
       final visual = resolveDockVisual(
         _colors,
         const DockStyle(transparency: .6),
       );
-      expect(_backdropLayers(tester), 1);
+      // No blur on any phone: the translucent tint laid on the page.
+      expect(visual.background.a, lessThan(1));
+      expect(_backdropLayers(tester), 0);
+      expect(find.byType(BackdropFilter), findsNothing);
       final fill = _dockFill(tester);
-      expect(fill.withValues(alpha: 1), visual.background.withValues(alpha: 1));
-      expect(fill.a, greaterThanOrEqualTo(visual.background.a));
-      // The blurred surface is isolated, so sibling repaints (a scrolling
-      // list) never re-record the bar's picture.
-      expect(_isolatedBackdrop(find.byType(DockBar)), findsOneWidget);
+      expect(fill, Color.alphaBlend(visual.background, _colors.background));
+      expect(fill.a, 1);
+      // The surface is isolated, so sibling repaints (a scrolling list)
+      // never re-record the bar's picture.
+      expect(_isolatedDockSurface(), findsOneWidget);
     });
 
     testWidgets('an opaque dock has no backdrop filter at all', (tester) async {
@@ -113,9 +118,13 @@ void main() {
       expect(_backdropLayers(tester), 0);
     });
 
+    // r150-contraste (the owner): the system's high contrast no longer changes the
+    // look (HermesContrast.isHigh is always false). The no-blur result of the
+    // high contrast case below still holds because every surface is solid
+    // anyway (solido-1459), not because of high contrast.
     for (final (name, reduced, contrast, lowEnd) in [
       ('reduced motion', true, false, false),
-      ('high contrast', false, true, false),
+      ('high contrast (ignored: solid anyway)', false, true, false),
       ('a low-end device', false, false, true),
     ]) {
       testWidgets('$name drops the blur and settles on the at-rest tint', (
@@ -156,9 +165,8 @@ void main() {
       );
     });
 
-    testWidgets('reduced motion, high contrast and low-end drop the blur', (
-      tester,
-    ) async {
+    testWidgets('reduced motion and low-end drop the blur; high contrast '
+        'changes nothing', (tester) async {
       final atRest = Color.alphaBlend(
         _colors.surfaceVariant.withValues(alpha: .65),
         _colors.background,
@@ -167,6 +175,10 @@ void main() {
       expect(_backdropLayers(tester), 0);
       expect(_pillFill(tester), atRest);
 
+      // r150-contraste (the owner): the system's high contrast no longer changes the
+      // look (HermesContrast.isHigh is always false). The at-rest tint below
+      // still holds because every surface is solid anyway (solido-1459), not
+      // because of high contrast.
       await tester.pumpWidget(_host(_pill(), highContrast: true));
       expect(_backdropLayers(tester), 0);
       expect(_pillFill(tester), atRest);
@@ -221,13 +233,20 @@ void main() {
       expect(find.byType(ClipRRect), findsOneWidget);
     });
 
-    testWidgets('zero sigma paints the child untouched', (tester) async {
+    testWidgets('zero sigma paints the child untouched, opaque', (
+      tester,
+    ) async {
       await tester.pumpWidget(
         _host(frosted(const Color(0x80223344), sigma: 0)),
       );
       expect(find.byType(BackdropFilter), findsNothing);
       expect(find.byType(ClipRRect), findsNothing);
-      expect(fill(tester), const Color(0x80223344));
+      // solido-1464: the tint laid on the page, never see-through.
+      final page = Theme.of(tester.element(find.byType(FrostedBackdrop)))
+          .hermes
+          .background;
+      expect(fill(tester), Color.alphaBlend(const Color(0x80223344), page));
+      expect(fill(tester).a, 1);
     });
   });
 

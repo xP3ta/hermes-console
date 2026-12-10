@@ -367,11 +367,16 @@ void main() {
         expect(screen.profile, navSecondary, reason: id);
         // One screen, three tabs: each row opens its own.
         expect(screen.initialTab, tab, reason: id);
+        expect(screen.connectors, isFalse, reason: id);
       }
 
-      hub('connections', ExtensionsTab.mcp);
       hub('plugins', ExtensionsTab.plugins);
       hub('mcp', ExtensionsTab.mcp);
+      // «Conectores» is its own page, apart from MCP (official app).
+      final connectors =
+          _built(tester, entries, 'connections') as CapabilitiesHub;
+      expect(connectors.profile, navSecondary);
+      expect(connectors.connectors, isTrue);
 
       final cron = _built(tester, entries, 'routines') as CronScreen;
       expect(cron.profileOverride, navSecondary);
@@ -466,6 +471,36 @@ void main() {
       expect(rig.manager.activeProfileFor(rig.connection.id), isEmpty);
       expect(rig.gateway.catalogReads, everyElement(navSecondary));
       await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('Plugins, MCP y Skills abren el hub con el perfil activo '
+        'cuando el Perfil es el activo', (tester) async {
+      final manager = await navManager();
+      await manager.setActiveProfile(navConnection().id, navSecondary);
+      final rig = await _pump(tester, manager: manager, onOpenBotCard: () {});
+      expect(rig.manager.activeProfileFor(rig.connection.id), navSecondary);
+      final entries = _entries(tester);
+      for (final (id, tab) in const [
+        ('plugins', ExtensionsTab.plugins),
+        ('mcp', ExtensionsTab.mcp),
+      ]) {
+        final screen = _built(tester, entries, id) as CapabilitiesHub;
+        expect(screen.profile, navSecondary, reason: id);
+        expect(screen.initialTab, tab, reason: id);
+        expect(screen.connectors, isFalse, reason: id);
+      }
+      // Skills is the row on top, outside the sections: opened for real.
+      await tester.ensureVisible(_row('skills'));
+      await tester.tap(_row('skills'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      final skills = tester.widget<CapabilitiesHub>(
+        find.byType(CapabilitiesHub),
+      );
+      expect(skills.profile, navSecondary);
+      expect(skills.initialTab, ExtensionsTab.skills);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 20));
     });
 
     testWidgets('Projects has no profile of its own: opening it makes this '

@@ -120,12 +120,17 @@ class _Platform implements TurnKeepAlivePlatform {
 }
 
 class _World {
-  _World(FakeAsync time, {Duration cap = TurnKeepAliveController.defaultCap}) {
+  _World(
+    FakeAsync time, {
+    Duration cap = TurnKeepAliveController.defaultCap,
+    bool hideStopAction = false,
+  }) {
     final origin = DateTime.utc(2027, 1, 1);
     log = _Log(() => time.elapsed);
     live = LiveTurnNotifications(
       sink: _Sink(log),
       strings: () => es,
+      hideStopAction: () => hideStopAction,
       now: () => origin.add(time.elapsed),
     );
     platform = _Platform(log);
@@ -198,6 +203,26 @@ void main() {
         // Silent card with Stop: what the service card shows.
         expect(args['stopLabel'], isNotNull);
       }
+      w.controller.dispose();
+    });
+  });
+
+  test('with Stop hidden the service card keeps the contract, without the '
+      'action', () {
+    fakeAsync((time) {
+      final w = _World(time, hideStopAction: true);
+      unawaited(w.leave(turn()));
+      time.elapse(const Duration(seconds: 3));
+      expect(w.log.posted, hasLength(1));
+      final args = w.log.posted.single;
+      // Neither half of the action: the native side draws no button.
+      expect(args.containsKey('stopLabel'), isFalse);
+      expect(args.containsKey('actionPayload'), isFalse);
+      // Still the adoptable, owner-bound chat row the service carries.
+      expect(args['id'], 2);
+      expect(args['tag'], w.tag);
+      expect(args['sessionId'], 'sess-1');
+      expect(args['ownerBound'], isTrue);
       w.controller.dispose();
     });
   });

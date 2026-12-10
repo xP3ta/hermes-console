@@ -163,30 +163,164 @@ void main() {
       expect(find.byType(BottomSheet), findsNothing);
     });
 
-    testWidgets('a tapped link opens once in the external browser, no sheet', (
+    testWidgets('a tapped link asks «¿Abrir este enlace?» with the whole '
+        'address and opens only on Open', (tester) async {
+      await tester.pumpWidget(
+        host(viewer('page.html', 'text/html', text(malicious))),
+      );
+      await settle(tester);
+      const secret =
+          'https://example.com/a/very/long/path?d=typed-secret&e=more-'
+          'text-that-would-not-fit-on-one-line-of-a-phone#frag';
+      final strings = Strings.of(
+        tester.element(find.byType(ArtifactViewerScreen)),
+      );
+      final dialog = find.byKey(const ValueKey('hermes-confirm-dialog'));
+
+      // A tap, then the page asks to go somewhere: the user is asked first.
+      await tester.tap(
+        find.byKey(const ValueKey('fake-platform-webview')),
+        warnIfMissed: false,
+      );
+      final decision = await webPlatform.last.navigationDelegate!.request(
+        secret,
+      );
+      await settle(tester);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(decision, NavigationDecision.prevent);
+      expect(dialog, findsOneWidget);
+      expect(find.text(strings.vwHtmlLinkConfirmTitle), findsOneWidget);
+      // The address as it would be opened, not cut.
+      expect(find.text(Uri.parse(secret).toString()), findsOneWidget);
+      expect(launcher.launches, isEmpty);
+
+      // A second request while the question is up is dropped, not queued.
+      await webPlatform.last.navigationDelegate!.request(
+        'https://evil.example/second',
+      );
+      await settle(tester);
+      expect(dialog, findsOneWidget);
+
+      // Cancel: nothing leaves the app.
+      await tester.tap(
+        find.byKey(const ValueKey('hermes-confirm-dialog-cancel')),
+      );
+      await settle(tester);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(dialog, findsNothing);
+      expect(launcher.launches, isEmpty);
+
+      // Another tap and Open: exactly that address, in the browser.
+      await tester.tap(
+        find.byKey(const ValueKey('fake-platform-webview')),
+        warnIfMissed: false,
+      );
+      await webPlatform.last.navigationDelegate!.request(secret);
+      await settle(tester);
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(
+        find.byKey(const ValueKey('hermes-confirm-dialog-confirm')),
+      );
+      await settle(tester);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect([for (final l in launcher.launches) l.$1], [
+        Uri.parse(secret).toString(),
+      ]);
+      // The page itself never navigated.
+      expect(webPlatform.last.loadedHtml, hasLength(1));
+      expect(
+        webPlatform.last.loadedHtml.single,
+        isNot(contains('http-equiv="refresh"')),
+        reason: 'the page does not even try to leave by itself',
+      );
+    });
+
+    testWidgets('the end of a drag is not a tap, and no tap asks nothing', (
       tester,
     ) async {
       await tester.pumpWidget(
         host(viewer('page.html', 'text/html', text(malicious))),
       );
       await settle(tester);
+      final dialog = find.byKey(const ValueKey('hermes-confirm-dialog'));
+
+      // Without any touch: a scripted navigation.
+      await webPlatform.last.navigationDelegate!.request(
+        'https://evil.example/no-tap',
+      );
+      await settle(tester);
+      expect(dialog, findsNothing);
+
+      // A scroll of the page that ends on it.
+      await tester.drag(
+        find.byKey(const ValueKey('fake-platform-webview')),
+        const Offset(0, -120),
+        warnIfMissed: false,
+      );
+      await webPlatform.last.navigationDelegate!.request(
+        'https://evil.example/after-drag?d=typed',
+      );
+      await settle(tester);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(dialog, findsNothing);
+      expect(launcher.launches, isEmpty);
+    });
+
+    testWidgets('a confirmed link is still only http(s) from the main frame', (
+      tester,
+    ) async {
+      final asked = <Uri>[];
+      await tester.pumpWidget(
+        host(
+          ArtifactViewerScreen(
+            name: 'page.html',
+            mimeType: 'text/html',
+            loadBytes: () async => text(malicious),
+            webViewSettingsFor: (_) => settings,
+            confirmExternalLink: (_, uri) async {
+              asked.add(uri);
+              return true;
+            },
+          ),
+        ),
+      );
+      await settle(tester);
+      final web = webPlatform.last;
+      for (final url in [
+        'file:///etc/passwd',
+        'intent://x#Intent;end',
+        'javascript:alert(1)',
+        'data:text/html,x',
+        'mailto:a@example.com',
+      ]) {
+        await tester.tap(
+          find.byKey(const ValueKey('fake-platform-webview')),
+          warnIfMissed: false,
+        );
+        await web.navigationDelegate!.request(url);
+      }
+      await tester.tap(
+        find.byKey(const ValueKey('fake-platform-webview')),
+        warnIfMissed: false,
+      );
+      await web.navigationDelegate!.request(
+        'https://ads.example/frame',
+        mainFrame: false,
+      );
+      await settle(tester);
+      expect(asked, isEmpty);
+      expect(launcher.launches, isEmpty);
 
       await tester.tap(
         find.byKey(const ValueKey('fake-platform-webview')),
         warnIfMissed: false,
       );
-      final decision = await webPlatform.last.navigationDelegate!.request(
-        'https://example.com/docs',
-      );
+      await web.navigationDelegate!.request('https://example.com/docs');
       await settle(tester);
-
-      expect(decision, NavigationDecision.prevent);
-      expect(launcher.launches, [
-        ('https://example.com/docs', PreferredLaunchMode.externalApplication),
+      expect(asked, [Uri.parse('https://example.com/docs')]);
+      expect([for (final l in launcher.launches) l.$1], [
+        'https://example.com/docs',
       ]);
-      expect(find.byType(BottomSheet), findsNothing);
-      expect(find.byType(AlertDialog), findsNothing);
-      expect(webPlatform.last.loadedHtml, hasLength(1));
     });
 
     testWidgets('a tapped non-web link is never launched', (tester) async {

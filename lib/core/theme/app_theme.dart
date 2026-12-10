@@ -2423,6 +2423,13 @@ class AppTheme {
         foregroundColor: onSec,
         // FAB ("+") siempre circular.
         shape: const CircleBorder(),
+        // Sin sombra de elevación en ningún estado (L3b): Material 3 lo
+        // subía a 6–8 con la sombra negra del tema. Lo recorta su acento.
+        elevation: 0,
+        focusElevation: 0,
+        hoverElevation: 0,
+        highlightElevation: 0,
+        disabledElevation: 0,
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
@@ -2437,9 +2444,13 @@ class AppTheme {
         ),
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
+        // Sin sombra de elevación (L3b): Material 3 le da 1 (más al pulsar)
+        // con la sombra negra del tema.
         style: ElevatedButton.styleFrom(
           backgroundColor: colors.surfaceVariant,
           foregroundColor: colors.textPrimary,
+          elevation: 0,
+          shadowColor: Colors.transparent,
           shape: actionButtonShape(radius),
         ),
       ),
@@ -2490,10 +2501,13 @@ class AppTheme {
         minVerticalPadding: 10,
         contentPadding: const EdgeInsets.symmetric(horizontal: 16),
       ),
+      // Menus, the dropdown and the SnackBar: no elevation's shadow (L3b),
+      // also where no glass layer clears it (hermesAmbientTheme); the
+      // chrome's line cuts them out.
       popupMenuTheme: PopupMenuThemeData(
         color: chrome.opaque,
         surfaceTintColor: Colors.transparent,
-        elevation: 6,
+        elevation: 0,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
           side: BorderSide(color: chrome.line),
@@ -2512,9 +2526,12 @@ class AppTheme {
         disabledColor: c.textDisabled,
         menuStyle: MenuStyle(
           backgroundColor: WidgetStatePropertyAll(chrome.opaque),
-          elevation: const WidgetStatePropertyAll(6.0),
+          elevation: const WidgetStatePropertyAll(0),
           shape: WidgetStatePropertyAll(
-            RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: BorderSide(color: chrome.line),
+            ),
           ),
         ),
       ),
@@ -2545,12 +2562,12 @@ class AppTheme {
         ),
         actionTextColor: sec,
         disabledActionTextColor: colors.textDisabled,
-        elevation: 8,
+        elevation: 0,
         behavior: SnackBarBehavior.floating,
         insetPadding: const EdgeInsets.fromLTRB(16, 0, 16, 18),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: colors.divider.withValues(alpha: 0.78)),
+          side: BorderSide(color: chrome.line),
         ),
         closeIconColor: colors.textSecondary,
       ),

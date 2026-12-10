@@ -33,6 +33,27 @@ void main() {
     expect(redactLogLine(plain), plain);
   });
 
+  test(
+    'query credentials go even without a scheme (Console Agents ticket)',
+    () {
+      const ticket = 'tk_9f8e7d6c5b4a39281706f5e4d3c2b1a0';
+      const token = 'abcDEF123456ghiJKL789012mno';
+      final out = redactLogLine(
+        'upgrade /v1/ws?ticket=$ticket failed; '
+        'legacy /api/ws?a=1&token=$token&b=2 and '
+        'ws://100.93.1.2:9131/v1/ws?ticket=$ticket#',
+      );
+      expect(out, isNot(contains(ticket)));
+      expect(out, isNot(contains(token)));
+      expect(out, contains('/v1/ws?ticket=<secret>'));
+      expect(out, contains('&token=<secret>&b=2'));
+      expect(
+        redactLogLine('GET /x?Access_Token=a1'),
+        'GET /x?Access_Token=<secret>',
+      );
+    },
+  );
+
   test('very long lines are cut', () {
     expect(redactLogLine('x ' * 1000).length, lessThanOrEqualTo(320));
   });

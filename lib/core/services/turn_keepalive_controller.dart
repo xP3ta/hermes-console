@@ -499,4 +499,4 @@ List<ActiveChat> _workingChats(ActiveChatService service) {
 bool chatHoldsBackgroundWork(ActiveChat chat) =>
     // REVISION-4 BAJO 3 / B: subagents the roster shows running (or a count a
     // cut retained while the session is being re-attached), not a stale one.
-    chat.holdsBackgroundWork;
+    !chat.connection.sshGateway && chat.holdsBackgroundWork;

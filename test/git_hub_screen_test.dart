@@ -12,6 +12,7 @@ import 'package:hermes_android/core/models/git_review.dart';
 import 'package:hermes_android/core/screens/git_hub_screen.dart';
 import 'package:hermes_android/core/services/desktop_control_gateway.dart';
 import 'package:hermes_android/core/services/git_review_controller.dart';
+import 'package:hermes_android/core/services/git_turn_baselines.dart';
 import 'package:hermes_android/core/services/session_pull_requests.dart';
 import 'package:hermes_android/core/theme/app_theme.dart';
 import 'package:hermes_android/core/widgets/workspace/chat_workspace.dart';
@@ -230,14 +231,50 @@ void main() {
       expect(find.text('session.dart'), findsOneWidget);
     });
 
+    testWidgets('last turn: with a base it lists the turn, read-only', (
+      tester,
+    ) async {
+      GitTurnBaselines.instance.clear();
+      addTearDown(GitTurnBaselines.instance.clear);
+      GitTurnBaselines.instance.record('c1', '/home/ana/studio', 'abcdef12345');
+      final gateway = _gateway()
+        ..lastTurnFiles = const [
+          GitReviewFile(path: 'docs/turn.md', added: 3, status: 'M'),
+        ];
+      await _pump(tester, gateway);
+      await tester.tap(find.byKey(const ValueKey('ght-scope-last-turn')));
+      await _settle(tester);
+      expect(gateway.calls, contains('list:lastTurn:abcdef12345'));
+      expect(find.text('turn.md'), findsOneWidget);
+      expect(find.text(_s.gitLastTurnSince('abcdef1')), findsOneWidget);
+      expect(find.byKey(const ValueKey('git-commit-bar')), findsNothing);
+    });
+
+    testWidgets('last turn: no base says why, and asks nothing', (
+      tester,
+    ) async {
+      GitTurnBaselines.instance.clear();
+      final gateway = _gateway();
+      await _pump(tester, gateway);
+      await tester.tap(find.byKey(const ValueKey('ght-scope-last-turn')));
+      await _settle(tester);
+      expect(
+        find.byKey(const ValueKey('ght-last-turn-no-base')),
+        findsOneWidget,
+      );
+      expect(find.text(_s.gitLastTurnNoBase), findsOneWidget);
+      expect(gateway.calls.where((c) => c.contains('lastTurn')), isEmpty);
+    });
+
     testWidgets('a clean tree says so; the branch scope has its own words', (
       tester,
     ) async {
       final gateway = _gateway(files: const []);
       await _pump(tester, gateway);
       expect(find.byKey(const ValueKey('ght-clean')), findsOneWidget);
-      expect(find.text(_s.ghtCleanTitle), findsOneWidget);
-      expect(find.text(_s.ghtCleanBody), findsOneWidget);
+      // v31-c6 (owner 1 Dec, G4): «Todo al día» and the branch.
+      expect(find.text(_s.cmbUpToDate), findsOneWidget);
+      expect(find.text(_s.cmbUpToDateOn('release/1.3.1')), findsOneWidget);
       expect(find.text(_s.ghtFileCount(0)), findsOneWidget);
       expect(find.byKey(const ValueKey('git-commit-bar')), findsNothing);
       await tester.tap(find.byKey(const ValueKey('ght-scope-branch')));
@@ -683,7 +720,8 @@ void main() {
       ) async {
         await _pump(tester, _gateway(files: const []), locale: locale);
         final strings = lookupStrings(locale);
-        expect(find.text(strings.ghtCleanTitle), findsOneWidget);
+        // v31-c6 (owner 1 Dec, G4): «Todo al día».
+        expect(find.text(strings.cmbUpToDate), findsOneWidget);
         expect(find.text(strings.ghtScopeUncommitted), findsOneWidget);
         expect(find.text(strings.ghtScopeBranch), findsOneWidget);
         expect(find.text(strings.ghtFileCount(0)), findsOneWidget);

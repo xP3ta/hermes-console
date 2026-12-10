@@ -18,7 +18,6 @@ import 'package:hermes_android/core/services/approval_policy.dart';
 import 'package:hermes_android/core/services/connection_manager.dart';
 import 'package:hermes_android/core/services/font_size_service.dart';
 import 'package:hermes_android/core/services/notifications/notification_service.dart';
-import 'package:hermes_android/core/services/pinned_prompt_prefs.dart';
 import 'package:hermes_android/core/services/secure_storage.dart';
 import 'package:hermes_android/core/services/sftp_transfer_service.dart';
 import 'package:hermes_android/core/services/ssh_manager.dart';
@@ -229,8 +228,6 @@ void main() {
     addTearDown(tester.platformDispatcher.clearLocalesTestValue);
     SharedPreferences.setMockInitialValues({'onboarding_done': true});
     final prefs = await SharedPreferences.getInstance();
-    await PinnedPromptPrefs.load(prefs);
-    addTearDown(() => PinnedPromptPrefs.debugUse(null));
     final connectionManager = await ConnectionManager.create(prefs);
     final secureStorage = SecureStorage();
     final activeChats = ActiveChatService();
@@ -403,9 +400,9 @@ void main() {
     for (var i = 0; i < 60; i++) {
       await tester.pump(const Duration(milliseconds: 16));
       // Filter layers are counted per frame and the most kept: the cost of
-      // a frame: the header's one blur. The foot is the grey chrome (no
-      // glass piece, so no blur): its real boundary must own no filter and
-      // the header's its one, on every frame.
+      // a frame. solido-1459: the header is solid too, so no blur at all:
+      // neither the header's boundary nor the foot's owns a filter, on
+      // every frame.
       var frameFilters = 0;
       final frameFilterLayers = <Layer>[];
       void walk(Layer? l) {
@@ -437,12 +434,13 @@ void main() {
       expect(footLayer!.attached, isTrue);
       final headerFilters = filtersUnder(headerLayer);
       final footFilters = filtersUnder(footLayer);
-      expect(headerFilters, hasLength(1), reason: 'header frame $i');
+      expect(headerFilters, isEmpty, reason: 'header frame $i');
       expect(footFilters, isEmpty, reason: 'foot frame $i');
-      expect(headerFilters.single, isA<BackdropFilterLayer>());
-      expect(frameFilterLayers, [
-        headerFilters.single,
-      ], reason: 'only the header, no other filter on frame $i');
+      expect(
+        frameFilterLayers,
+        isEmpty,
+        reason: 'no filter anywhere on frame $i',
+      );
       if (frameFilters > out['filterLayers']!) {
         out['filterLayers'] = frameFilters;
       }
@@ -491,12 +489,12 @@ void main() {
     expect(fling['rows'], 0, reason: 'existing rows rebuilt while scrolling');
     expect(fling['header'], 0, reason: 'header rebuilt while scrolling');
     expect(fling['headerPaints'], 0, reason: 'header repainted');
-    // The header's pieces and pinned prompt still share exactly one blur.
-    // The foot owns none (grey chrome); every frame above rejects any other
+    // solido-1459: the header's pieces and pinned prompt are solid, no
+    // blur; the foot owns none (grey chrome); every frame above rejects any
     // filter, mask or image filter anywhere in the scene.
-    expect(fling['headerFilterLayers'], 1, reason: 'the header strip, only');
+    expect(fling['headerFilterLayers'], 0, reason: 'the header is solid');
     expect(fling['footFilterLayers'], 0, reason: 'the foot is grey chrome');
-    expect(fling['filterLayers'], 1, reason: 'the header\'s, no others');
+    expect(fling['filterLayers'], 0, reason: 'no filter in the scene');
     // The pinned prompt changes as turns pass under the header: it swaps
     // in place while the list moves, never cross-fades (a fade is an
     // offscreen layer and a rebuild on every frame of the fling).

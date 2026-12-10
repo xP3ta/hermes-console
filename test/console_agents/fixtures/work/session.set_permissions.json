@@ -1,0 +1,60 @@
+{
+  "method": "session.set_permissions",
+  "request": {
+    "jsonrpc": "2.0",
+    "id": 21,
+    "method": "session.set_permissions",
+    "params": {
+      "session": "cas_C0deAAAAAAAAAAAAAAAAAA",
+      "permissions": "edits"
+    }
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 21,
+    "result": {
+      "session": {
+        "id": "cas_C0deAAAAAAAAAAAAAAAAAA",
+        "agent": "claude",
+        "cwd": "/home/me/work/tienda/.worktrees/arreglar-el-inicio-de-sesion",
+        "title": "Arreglar el inicio de sesión",
+        "agent_session": "3f2b0c9e-0000-4000-8000-000000000001",
+        "model": "Opus",
+        "state": "idle",
+        "created_at": 1795800021.0,
+        "updated_at": 1795800123.0,
+        "last_seq": 58,
+        "work": "wrk_Lg1nF1xAAAAAAAAAAAAAAA",
+        "role": "code",
+        "permissions": "edits",
+        "host": "local",
+        "account": "trabajo"
+      }
+    }
+  },
+  "errors": [
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 66,
+        "method": "session.set_permissions",
+        "params": {
+          "session": "cas_He1perAAAAAAAAAAAAAAAA",
+          "permissions": "edits"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 66,
+        "error": {
+          "code": -32000,
+          "message": "a helper cannot have more access than the agent that asked for it",
+          "data": {
+            "reason": "above_parent",
+            "parent": "cas_C0deAAAAAAAAAAAAAAAAAA"
+          }
+        }
+      }
+    }
+  ]
+}

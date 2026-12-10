@@ -7,7 +7,8 @@ import 'package:hermes_android/core/services/git_review_gateway.dart';
 /// Deterministic in-memory [HermesGitReviewGateway]: no socket, no timer.
 /// Each read answers from the fields; a [Completer] in [statusGate] holds
 /// the next status read until the test completes it.
-class FakeGitReviewGateway implements HermesGitReviewGateway {
+class FakeGitReviewGateway
+    implements HermesGitReviewGateway, HermesGitLastTurnGateway {
   FakeGitReviewGateway({
     this.status = const GitRepoStatus(branch: 'main'),
     List<GitReviewFile> files = const [],
@@ -67,6 +68,8 @@ class FakeGitReviewGateway implements HermesGitReviewGateway {
       await gate.future;
     }
     _read();
+    final failure = statusFailure;
+    if (failure != null) throw failure;
     return status;
   }
 
@@ -76,12 +79,23 @@ class FakeGitReviewGateway implements HermesGitReviewGateway {
     GitReviewScope scope = GitReviewScope.uncommitted,
   }) async {
     calls.add(scope == GitReviewScope.uncommitted ? 'list' : 'list:branch');
+    final listFailed = listFailure;
+    if (listFailed != null && scope == GitReviewScope.uncommitted) {
+      throw listFailed;
+    }
+    // The branch scope answers what it held when asked, after [branchGate].
+    final answerFiles = scope == GitReviewScope.uncommitted
+        ? files
+        : branchFiles;
+    final gate = scope == GitReviewScope.branch ? branchGate : null;
+    if (gate != null) {
+      branchGate = null;
+      await gate.future;
+    }
     _read();
     return GitReviewList(
-      files: List.unmodifiable(
-        scope == GitReviewScope.uncommitted ? files : branchFiles,
-      ),
-      base: scope == GitReviewScope.uncommitted ? null : 'abc123',
+      files: List.unmodifiable(answerFiles),
+      base: scope == GitReviewScope.uncommitted ? null : branchBase,
     );
   }
 
@@ -91,7 +105,56 @@ class FakeGitReviewGateway implements HermesGitReviewGateway {
     GitReviewFile file, {
     GitReviewScope scope = GitReviewScope.uncommitted,
   }) async {
-    calls.add('diff:${file.path}:${file.staged}');
+    // The branch scope apart: a saved file's diff is not the working
+    // tree's.
+    calls.add(
+      scope == GitReviewScope.branch
+          ? 'diff:branch:${file.path}'
+          : 'diff:${file.path}:${file.staged}',
+    );
+    _read();
+    return diffs[file.path] ?? const GitReviewDiff();
+  }
+
+  /// Holds the next branch-scope list open until completed.
+  Completer<void>? branchGate;
+
+  /// Thrown by the uncommitted list alone (the status still answers).
+  Object? listFailure;
+
+  /// Thrown by [gitRepoStatus] alone (the list still answers).
+  Object? statusFailure;
+
+  /// The base the branch scope answers with; null as a server without one.
+  String? branchBase = 'abc123';
+
+  /// Answers [gitRevParse] per folder; a missing folder is not a repository.
+  final Map<String, String> heads = {};
+
+  /// Answers the last-turn scope (everything since the captured base).
+  List<GitReviewFile> lastTurnFiles = const [];
+
+  @override
+  Future<String?> gitRevParse(String repoPath, {String? ref}) async {
+    calls.add('rev-parse:$repoPath');
+    _read();
+    return heads[repoPath];
+  }
+
+  @override
+  Future<GitReviewList> gitReviewListSince(String repoPath, String base) async {
+    calls.add('list:lastTurn:$base');
+    _read();
+    return GitReviewList(files: List.unmodifiable(lastTurnFiles), base: base);
+  }
+
+  @override
+  Future<GitReviewDiff> gitReviewDiffSince(
+    String repoPath,
+    GitReviewFile file,
+    String base,
+  ) async {
+    calls.add('diff:lastTurn:${file.path}:$base');
     _read();
     return diffs[file.path] ?? const GitReviewDiff();
   }

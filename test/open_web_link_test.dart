@@ -9,7 +9,10 @@ import 'package:hermes_android/core/browser/open_web_link.dart';
 import 'package:hermes_android/core/theme/app_theme.dart';
 import 'package:hermes_android/core/widgets/chat/chat_markdown_body.dart'
     show openChatMarkdownLink;
+import 'package:hermes_android/core/services/link_opening_prefs.dart';
 import 'package:hermes_android/l10n/app_localizations.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher_platform_interface/url_launcher_platform_interface.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import 'support/fake_webview_platform.dart';
@@ -17,10 +20,15 @@ import 'support/fake_webview_platform.dart';
 void main() {
   late FakeWebViewPlatform web;
 
-  setUp(() {
+  setUp(() async {
     web = FakeWebViewPlatform();
     WebViewPlatform.instance = web;
+    // The default: the link stays with the chat, in the app's browser.
+    SharedPreferences.setMockInitialValues({});
+    await LinkOpeningPrefs.load();
   });
+
+  tearDown(() => LinkOpeningPrefs.debugUse(null));
 
   Widget app(void Function(BuildContext context) onTap) => MaterialApp(
     theme: AppTheme.hermesRedDark,
@@ -63,6 +71,28 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
     expect(find.byType(InAppBrowserScreen), findsNothing);
     expect(find.byKey(const ValueKey('link')), findsOneWidget);
+  });
+
+  testWidgets('with «open links outside» on, the phone browser takes it', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({LinkOpeningPrefs.key: true});
+    await LinkOpeningPrefs.load();
+    const url = 'https://example.com/docs/guia';
+    final previous = UrlLauncherPlatform.instance;
+    final launcher = FakeUrlLauncher();
+    UrlLauncherPlatform.instance = launcher;
+    addTearDown(() => UrlLauncherPlatform.instance = previous);
+    await tester.pumpWidget(
+      app((context) => openChatMarkdownLink(context, url)),
+    );
+    await tester.tap(find.byKey(const ValueKey('link')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+
+    expect(launcher.launches, [(url, PreferredLaunchMode.externalApplication)]);
+    expect(find.byType(InAppBrowserScreen), findsNothing);
+    expect(web.controllers, isEmpty);
   });
 
   testWidgets('mailto, tel and intents never open the browser', (tester) async {

@@ -252,9 +252,29 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
       expect(headers, findsOneWidget);
-      await tester.tap(find.byIcon(HIcons.expand_more).first);
+      // L9 (d17059bb, «Trabajó … ›» as T3): the settled turn's footer opens
+      // its steps with a «›» (it was ⌄, expand_more).
+      final footer = find.byKey(const ValueKey('chat-inline-activity'));
+      final chevron = find.descendant(
+        of: footer,
+        matching: find.byIcon(HIcons.chevron_right_rounded),
+      );
+      expect(chevron, findsOneWidget);
+      await tester.tap(chevron);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
+      expect(
+        tester
+            .widget<AnimatedRotation>(
+              find.ancestor(
+                of: chevron,
+                matching: find.byType(AnimatedRotation),
+              ),
+            )
+            .turns,
+        .25,
+        reason: 'the tap opened the steps',
+      );
       await _save(tester, 'rg1215_turn_after_expanded_es_dark');
     }
 

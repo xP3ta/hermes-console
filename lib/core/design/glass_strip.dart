@@ -17,7 +17,8 @@
 // whole measured band, not only the pieces (see HermesAppBar).
 //
 // Without blur (FrostedBackdropPolicy: a mid or low range device, battery
-// saver, the system's blur switch; reduced motion; high contrast) the
+// saver, the system's blur switch; reduced motion; never the system's high
+// contrast: HermesContrast, r150-contraste) the
 // pieces and the fade are the ones of before, so sharp text never passes
 // under a veil that does not frost it. When another strip of
 // FrostedZone.top blurs (the owner's rule 2: one blur per zone: two headers on
@@ -153,8 +154,8 @@ class HermesGlassStrip extends StatefulWidget {
   /// The composer's blur (the owner: the reference is the composer).
   static const double sigma = FrostedBackdrop.glassSigma;
 
-  /// The fade runs this far below the header.
-  static const double fadeTail = 20;
+  /// The fade runs this far below the header (solido-1459: the token).
+  static const double fadeTail = HermesChrome.headerFade;
 
   /// The fade's page colour at the top edge, at the foot of the status bar
   /// and at the header's foot; it is gone [fadeTail] below it. Over the
@@ -304,67 +305,6 @@ class _LiquidMotionScope extends InheritedWidget {
       moving != oldWidget.moving;
 }
 
-/// A single free-standing piece using the same band, policy and shader.
-/// The builder must use [Color] for its fill. Explicitly opaque fills and
-/// zero sigma preserve the caller's choice and never register a blur.
-class HermesLiquidSurface extends StatelessWidget {
-  const HermesLiquidSurface({
-    required this.builder,
-    this.shape = const StadiumBorder(),
-    this.liquid = HermesLiquid.overlay,
-    this.tint,
-    this.fallbackFill,
-    this.sigma = HermesGlassStrip.sigma,
-    this.enabled = true,
-    this.zone = FrostedZone.overlay,
-    this.priority = 0,
-    this.maxFilterArea,
-    this.shaderEnabled = true,
-    super.key,
-  });
-
-  final Widget Function(BuildContext context, Color fill) builder;
-  final OutlinedBorder shape;
-  final HermesLiquid liquid;
-  final Color? tint;
-  final Color? fallbackFill;
-  final double sigma;
-  final bool enabled;
-  final FrostedZone zone;
-  final int priority;
-  final double? maxFilterArea;
-  final bool shaderEnabled;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).hermes;
-    final veil = tint ?? FrostedBackdrop.glassVeil(colors);
-    final frosts = enabled && sigma > 0 && veil.a < 1;
-    return HermesGlassStrip(
-      enabled: frosts,
-      zone: zone,
-      priority: priority,
-      blurSigma: sigma,
-      veil: veil,
-      liquid: liquid,
-      maxFilterArea: maxFilterArea,
-      shaderEnabled: shaderEnabled,
-      child: Builder(
-        builder: (context) => HermesGlassPiece(
-          shape: shape,
-          child: builder(
-            context,
-            HermesGlassStrip.of(context)?.veil ??
-                (frosts
-                    ? fallbackFill ?? Color.alphaBlend(veil, colors.background)
-                    : fallbackFill ?? veil),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 /// A free-standing panel that carries a lot of text (the side drawer) over
 /// real glass: the zone's one blur, the smoked tone of
 /// [HermesSmokedGlass.panelOf] under a heavy veil, certified against the
@@ -373,8 +313,9 @@ class HermesLiquidSurface extends StatelessWidget {
 ///
 /// [builder] paints its fill with the colour it is handed: the veil while
 /// the glass frosts; [fallbackFill] (the opaque material of before) when the
-/// device policy, reduced motion, high contrast or a palette that does not
-/// read keep it from frosting. Never a shadow under the veil.
+/// device policy, reduced motion or a palette that does not read keep it
+/// from frosting (the system's high contrast does not: HermesContrast).
+/// Never a shadow under the veil.
 class HermesGlassPanel extends StatelessWidget {
   const HermesGlassPanel({
     required this.shape,
@@ -567,7 +508,11 @@ class _HermesGlassStripState extends State<HermesGlassStrip>
       context,
       shaderSupported: HermesLiquidShader.supported,
     );
-    final glass = widget.enabled && tier != HermesGlassTier.chrome;
+    // Solid (solido-1464): no strip frosts, whatever the policy: its pieces
+    // keep the chrome's opaque fill, its tone (the smoked glass) and its
+    // liquid touch are never painted, and no filter layer is pushed.
+    final glass =
+        !HermesChrome.solid && widget.enabled && tier != HermesGlassTier.chrome;
     // Only the zone's owner blurs; the others keep the glass's look (C2).
     final ownsBlur = glass && widget.blurSigma > 0 && FrostedZones.owns(this);
     final colors = Theme.of(context).hermes;

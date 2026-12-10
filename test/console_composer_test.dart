@@ -3,11 +3,14 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hermes_android/core/design/hicons.dart';
 import 'package:hermes_android/core/models/attachment_draft.dart';
 import 'package:hermes_android/core/services/voice/sherpa_stt_worker.dart';
 import 'package:hermes_android/core/theme/app_theme.dart';
 import 'package:hermes_android/core/widgets/attachment_source_sheet.dart';
 import 'package:hermes_android/core/widgets/chat/console_composer.dart';
+import 'package:hermes_android/core/widgets/hermes_premium_ui.dart'
+    show HermesTactileAction;
 import 'package:hermes_android/core/widgets/voice_meter.dart';
 import 'package:hermes_android/core/widgets/voice_strip.dart';
 import 'package:hermes_android/l10n/app_localizations.dart';
@@ -221,6 +224,182 @@ void main() {
     expect(find.byKey(const ValueKey('dictation-send')), findsOneWidget);
     expect(find.byKey(const ValueKey('composer-add')), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  // L2 (the owner, 04-dic): «el de enviar algo más grande»: the face is
+  // [ConsoleSendFace.size] (34 dp, was 28) inside its 48 dp target.
+  // v30 (owner, T3): the send button is a flat 28 dp face inside a tap zone
+  // of at least 44 dp — no glow, no shadow, no gradient. Light with text,
+  // dim when empty, the same circle with a square to stop.
+  group('flat send button', () {
+    Future<HermesThemeColors> pumpButton(
+      WidgetTester tester, {
+      bool enabled = true,
+      bool stop = false,
+    }) async {
+      final controller = TextEditingController(text: enabled ? 'hola' : '');
+      final focusNode = FocusNode();
+      addTearDown(controller.dispose);
+      addTearDown(focusNode.dispose);
+      await tester.pumpWidget(
+        _host(
+          ConsoleComposer(
+            controller: controller,
+            focusNode: focusNode,
+            onSend: (_, _) {},
+            sendEnabled: enabled,
+            showStop: stop,
+            onStop: () {},
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      return Theme.of(tester.element(find.byType(ConsoleComposer))).hermes;
+    }
+
+    BoxDecoration face(WidgetTester tester) =>
+        tester
+                .widget<Container>(
+                  find.byKey(const ValueKey('composer-send-face')),
+                )
+                .decoration!
+            as BoxDecoration;
+
+    testWidgets('with text: an accent circle, flat, in a 48 dp zone '
+        '(v34, T3 bg-primary ComposerToolbar.tsx:314-320)', (tester) async {
+      final colors = await pumpButton(tester);
+      final faceFinder = find.byKey(const ValueKey('composer-send-face'));
+      expect(
+        tester.getSize(faceFinder),
+        const Size.square(ConsoleSendFace.size),
+      );
+      final zone = tester.getSize(find.byType(ConsoleSendButton));
+      expect(zone.width, greaterThanOrEqualTo(44));
+      expect(zone.height, greaterThanOrEqualTo(44));
+      final d = face(tester);
+      expect(d.shape, BoxShape.circle);
+      expect(d.boxShadow, isNull);
+      expect(d.gradient, isNull);
+      expect(d.color, colors.accent);
+      expect(
+        tester
+            .widget<Icon>(
+              find.descendant(
+                of: find.byKey(const ValueKey('composer-send-face')),
+                matching: find.byType(Icon),
+              ),
+            )
+            .color,
+        colors.onAccent,
+      );
+      // Not the gel of before (its glow and shadow).
+      expect(
+        find.descendant(
+          of: find.byType(ConsoleSendButton),
+          matching: find.byType(HermesTactileAction),
+        ),
+        findsNothing,
+      );
+    });
+
+    testWidgets('empty: the same circle, dim', (tester) async {
+      final colors = await pumpButton(tester, enabled: false);
+      expect(
+        tester.getSize(find.byKey(const ValueKey('composer-send-face'))),
+        const Size.square(ConsoleSendFace.size),
+      );
+      expect(face(tester).color, colors.surfaceVariant);
+    });
+
+    testWidgets('working with an empty box: a red Stop inside the box, '
+        'the same circle, flat (v34, T3 real-08, '
+        'ThreadComposer.tsx:1077-1084)', (tester) async {
+      final colors = await pumpButton(tester, enabled: false, stop: true);
+      expect(
+        tester.getSize(find.byKey(const ValueKey('composer-send-face'))),
+        const Size.square(ConsoleSendFace.size),
+      );
+      final d = face(tester);
+      expect(d.color, colors.error.withValues(alpha: 0.18));
+      expect(d.boxShadow, isNull);
+      expect(d.gradient, isNull);
+      final square = tester.widget<Icon>(find.byIcon(HIcons.stop_rounded));
+      expect(square.color, colors.error);
+    });
+  });
+
+  // 1462 (the owner, «sería calcarlo»): the only duty of the old «Steer» /
+  // «Cola» capsule was to say what send does while the agent works. That
+  // word stays in the send button's tooltip and semantics.
+  for (final (action, word) in [
+    (ConsoleSendAction.steer, 'Steer'),
+    (ConsoleSendAction.queue, 'Cola'),
+  ]) {
+    testWidgets('working with text: send still names «$word» to a reader', (
+      tester,
+    ) async {
+      controller.text = 'siguiente';
+      await tester.pumpWidget(
+        _host(
+          ConsoleComposer(
+            controller: controller,
+            focusNode: focusNode,
+            onSend: (_, _) {},
+            sendAction: action,
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byTooltip(word), findsOneWidget);
+      expect(find.bySemanticsLabel(word), findsOneWidget);
+    });
+  }
+
+  // 1462 (T3 SendActionButton, maqueta v44): no «Cola» / «Steer» capsule in
+  // the box. Send while the agent works is the same flat 28 dp circle; the
+  // queue is chosen in Settings.
+  testWidgets('«Queue» in German at 2× on a 360 dp phone is the plain '
+      'circle, never a capsule, with no overflow', (tester) async {
+    tester.view.physicalSize = const Size(360, 704);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final controller = TextEditingController(text: 'nächste Aufgabe');
+    final focusNode = FocusNode();
+    addTearDown(controller.dispose);
+    addTearDown(focusNode.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: Strings.localizationsDelegates,
+        supportedLocales: Strings.supportedLocales,
+        locale: const Locale('de'),
+        theme: AppTheme.hermesRedDark,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: const TextScaler.linear(2)),
+          child: child!,
+        ),
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.bottomCenter,
+            child: ConsoleComposer(
+              controller: controller,
+              focusNode: focusNode,
+              onAttach: (_) {},
+              onSend: (_, _) {},
+              sendAction: ConsoleSendAction.queue,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const ValueKey('composer-send-action')), findsNothing);
+    expect(
+      tester.getSize(find.byKey(const ValueKey('composer-send-face'))),
+      const Size.square(ConsoleSendFace.size),
+    );
   });
 
   group('dictation visualizer', () {
@@ -552,7 +731,6 @@ void main() {
       final idle = <double>[];
       final composing = <double>[];
       String? sent;
-      var queued = 0;
       Widget build({required bool composingNow}) => _host(
         ConsoleComposer(
           controller: controller,
@@ -560,7 +738,6 @@ void main() {
           onAttach: (_) {},
           dictation: dictation(),
           onSend: (text, _) => sent = text,
-          onQueue: () => queued++,
           sendEnabled: composingNow,
           voiceControls: controls(
             takesPrimarySlot: !composingNow,
@@ -587,8 +764,10 @@ void main() {
 
       await tester.tap(find.byType(ConsoleSendButton));
       expect(sent, 'un mensaje');
+      // v30 (owner): no long press on send; it neither sends nor queues.
+      sent = null;
       await tester.longPress(find.byType(ConsoleSendButton));
-      expect(queued, 1);
+      expect(sent, isNull);
     });
 
     testWidgets('on a phone they move above the field while writing', (
@@ -644,7 +823,9 @@ void main() {
       // Attach, the field and send share the input row, as without voice.
       expect(
         tester.getSize(find.byType(TextField)).width,
-        tester.getSize(row).width - 48 - 2 - 48,
+        // L2 (the owner, 04-dic): send right beside the field's last button, no
+        // 2 dp gap.
+        tester.getSize(row).width - 48 - 48,
       );
       expect(find.byKey(const ValueKey('send')), findsOneWidget);
       expect(controller.text, 'un mensaje largo');
@@ -775,7 +956,7 @@ void main() {
       expect(find.byKey(const ValueKey('mic')), findsOneWidget);
       expect(find.byKey(const ValueKey('send')), findsOneWidget);
       final field = tester.widget<TextField>(find.byType(TextField));
-      expect(field.decoration!.hintMaxLines, isNull);
+      expect(field.decoration!.hintMaxLines, 1);
     });
 
     for (final composing in [false, true]) {
@@ -906,17 +1087,18 @@ void main() {
       addTearDown(tester.view.reset);
       // A pane wide enough for the hint: nothing changes there.
       final wide = await rowHeight(tester, window: 1280, pane: 700);
-      expect(hintLines(tester), isNull);
+      expect(hintLines(tester), 1);
       final narrow = await rowHeight(tester, window: 933, pane: 330);
       expect(hintLines(tester), 1);
       expect(narrow, wide);
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('a phone keeps its composer as it was', (tester) async {
+    testWidgets('a phone keeps the hint on one thin line', (tester) async {
       addTearDown(tester.view.reset);
-      await rowHeight(tester, window: 330, pane: 330);
-      expect(hintLines(tester), isNull);
+      final phone = await rowHeight(tester, window: 330, pane: 330);
+      expect(hintLines(tester), 1);
+      expect(phone, lessThanOrEqualTo(48));
     });
 
     // Text size sweep (run r2sweep_chat): with Android at 200 % and Hermes at
@@ -952,10 +1134,13 @@ void main() {
     }
 
     testWidgets('[CONTROL] the same phone at an ordinary size keeps the '
-        'whole hint', (tester) async {
+        'whole hint text on the thin line', (tester) async {
       addTearDown(tester.view.reset);
-      await rowHeight(tester, window: 360, pane: 360);
-      expect(hintLines(tester), isNull);
+      final row = await rowHeight(tester, window: 360, pane: 360);
+      expect(hintLines(tester), 1);
+      expect(row, lessThanOrEqualTo(48));
+      final field = tester.widget<TextField>(find.byType(TextField));
+      expect(field.decoration!.hintText, 'Pregunta a Hermes…');
     });
 
     // Ola 3 (AUDITORIA-PULIDO §2.3): beside the workspace the hint is the

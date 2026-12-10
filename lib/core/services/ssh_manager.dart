@@ -348,20 +348,36 @@ class SshManager {
     return connectWith(
       cfg,
       credentials,
-      hostKeyScopes: [connectionId],
+      hostKeyScopes: hostKeyScopesOf(connectionId, cfg),
       onHostKey: onHostKey,
     );
   }
+
+  /// Where the key of [cfg]'s server is looked up and saved for the
+  /// connection [connectionId] (its terminal, files…): its own scope and the
+  /// server's ([serverScope], the one a Dashboard tunnel uses). A key
+  /// trusted by the tunnel then counts here, and one trusted here counts
+  /// there, only for that host, port and fingerprint (Android integration
+  /// H19: the terminal asked again for the key the tunnel had trusted).
+  static List<String> hostKeyScopesOf(String connectionId, SshConfig cfg) => [
+    connectionId,
+    serverScope(cfg.host, cfg.port),
+  ];
 
   /// Same as [connect] with the config and the secrets in hand (nothing is
   /// read from the Keystore), for callers that may not keep them. The server
   /// key is looked up in every scope of [hostKeyScopes] and saved to all of
   /// them; a tunnel passes [serverScope] so the key belongs to the server.
+  /// A key the person accepts also replaces any other key on record for
+  /// this server in [replaceScopes] and in [serverScope] (never looked up
+  /// here): a tunnel passes its connection's own scope, so a replaced key
+  /// stops passing for that connection's terminal and files too.
   Future<SSHClient> connectWith(
     SshConfig cfg,
     SshCredentials credentials, {
     required List<String> hostKeyScopes,
     required Future<bool> Function(SshHostKeyPrompt) onHostKey,
+    List<String> replaceScopes = const [],
   }) async {
     List<SSHKeyPair>? identities;
     SSHPasswordRequestHandler? onPassword;
@@ -391,8 +407,13 @@ class SshManager {
       // medio abierto; lo sustituye el vigilante con plazo.
       keepAliveInterval: null,
       onPasswordRequest: onPassword,
-      onVerifyHostKey: (type, fingerprint) =>
-          verifyHostKey(hostKeyScopes, type, fingerprint, onHostKey),
+      onVerifyHostKey: (type, fingerprint) => verifyHostKey(
+        hostKeyScopes,
+        type,
+        fingerprint,
+        onHostKey,
+        replaceScopes: [serverScope(cfg.host, cfg.port), ...replaceScopes],
+      ),
     );
     watchSshKeepAlive(client);
     return client;
@@ -401,19 +422,40 @@ class SshManager {
   /// TOFU: a key equal to the saved one passes unasked; a new or changed one
   /// goes to [onHostKey] and is saved to every scope only when trusted. A
   /// refused key never overwrites the one on record.
+  ///
+  /// [replaceScopes] are other records of the same server that are not
+  /// looked up here (security review finding 10): once the person accepts a
+  /// key, each of them holding another key gets the accepted one, so an old
+  /// key (maybe replaced because it leaked) stops passing silently through
+  /// a record that still had it. A record with nothing saved stays empty.
+  ///
+  /// A server record ([serverScope]) in [scopes] that holds another key is
+  /// asked about even when the connection's own record matches (security
+  /// review r2): another saved connection to the same server may still hold
+  /// the old key, which the person replaced through this server's record.
   Future<bool> verifyHostKey(
     List<String> scopes,
     String type,
     Uint8List fingerprint,
-    Future<bool> Function(SshHostKeyPrompt) onHostKey,
-  ) async {
+    Future<bool> Function(SshHostKeyPrompt) onHostKey, {
+    List<String> replaceScopes = const [],
+  }) async {
     final fp = decodeFingerprint(fingerprint);
+    // The key passes when any scope trusted exactly it and no server record
+    // holds another; otherwise the first one on record says it «changed».
     String? known;
+    var matched = false;
+    var serverDiffers = false;
     for (final scope in scopes) {
-      known = await knownFingerprint(scope);
-      if (known != null) break;
+      final saved = await knownFingerprint(scope);
+      if (saved == fp) {
+        matched = true;
+      } else if (saved != null) {
+        known ??= saved;
+        if (scope.startsWith(_serverPrefix)) serverDiffers = true;
+      }
     }
-    if (known != null && known == fp) return true;
+    if (matched && !serverDiffers) return true;
     final accepted = await onHostKey(
       SshHostKeyPrompt(
         type: type,
@@ -426,13 +468,19 @@ class SshManager {
       for (final scope in scopes) {
         await saveFingerprint(scope, fp);
       }
+      for (final scope in {...replaceScopes}.difference({...scopes})) {
+        final saved = await knownFingerprint(scope);
+        if (saved != null && saved != fp) await saveFingerprint(scope, fp);
+      }
     }
     return accepted;
   }
 
   /// Where a server's key is kept apart from any connection.
   static String serverScope(String host, int port) =>
-      'srv:${host.trim().toLowerCase()}:$port';
+      '$_serverPrefix${host.trim().toLowerCase()}:$port';
+
+  static const String _serverPrefix = 'srv:';
 
   /// true when [text] is a public key (or a certificate) rather than the
   /// private key an SSH login needs.

@@ -7,11 +7,9 @@ import 'dart:ui' show Tristate;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hermes_android/core/services/reasoning_disclosure_prefs.dart';
 import 'package:hermes_android/core/theme/app_theme.dart';
 import 'package:hermes_android/core/widgets/chat_turn_activity.dart';
 import 'package:hermes_android/l10n/app_localizations.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 final _start = DateTime(2026, 10, 28, 12);
 
@@ -25,15 +23,12 @@ Widget _app(Widget child, {bool reduceMotion = false}) => MaterialApp(
     child: home!,
   ),
   home: Scaffold(
-    body: SingleChildScrollView(
-      child: SizedBox(width: 360, child: child),
-    ),
+    body: SingleChildScrollView(child: SizedBox(width: 360, child: child)),
   ),
 );
 
-String _long(int n) => [
-  for (var i = 0; i < n; i++) 'Frase $i del pensamiento.',
-].join('\n\n');
+String _long(int n) =>
+    [for (var i = 0; i < n; i++) 'Frase $i del pensamiento.'].join('\n\n');
 
 final _line = find.byKey(const ValueKey('turn-thought-toggle'));
 final _body = find.byKey(const ValueKey('turn-reasoning'));
@@ -45,12 +40,6 @@ Future<void> _tap(WidgetTester tester) async {
 }
 
 void main() {
-  setUp(() async {
-    SharedPreferences.setMockInitialValues({});
-    await ReasoningDisclosurePrefs.load();
-  });
-  tearDown(() => ReasoningDisclosurePrefs.debugUse(null));
-
   testWidgets('live: one line whose height never changes while it thinks', (
     tester,
   ) async {
@@ -68,12 +57,13 @@ void main() {
       find.descendant(of: _line, matching: find.text('12 s')),
       findsOneWidget,
     );
-    expect(tester.widget<Text>(_snippet).data, 'Miro el log.');
+    // vivo-1458: no sentence on the closed line, only «Pensando…».
+    expect(_snippet, findsNothing);
     expect(_body, findsNothing);
     final height = tester.getSize(find.byType(ThinkingLine)).height;
     // More words: the line says the newest sentence, the height stays.
     await tester.pumpWidget(live('Miro el log. Ahora busco el error.'));
-    expect(tester.widget<Text>(_snippet).data, 'Ahora busco el error.');
+    expect(_snippet, findsNothing);
     await tester.pumpWidget(live(_long(80)));
     expect(tester.getSize(find.byType(ThinkingLine)).height, height);
     // The time counts on its own, once a second.
@@ -110,7 +100,7 @@ void main() {
     expect(tester.getSize(_body).height, greaterThan(six * 3));
     await _tap(tester);
     expect(_body, findsNothing);
-    expect(_snippet, findsOneWidget);
+    expect(_snippet, findsNothing);
   });
 
   testWidgets('finished: «Pensamiento · 12 s», a tap opens it whole', (

@@ -1,17 +1,23 @@
+import '../services/screen_read_timing.dart';
 import 'package:hermes_android/core/design/hicons.dart';
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show ValueListenable, setEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../../main.dart' show HermesAppState;
 import '../models/desktop_control_center.dart';
 import '../navigation/chat_route.dart';
 import '../design/modal.dart' show HermesAction, showHermesMenu;
 import '../services/active_profile_scope.dart';
 import '../services/connection_manager.dart';
 import '../services/desktop_control_gateway.dart';
+import '../services/global_activity_aggregate.dart';
+import '../services/tui_gateway_client.dart' show HermesDesktopGateway;
+import '../services/screen_snapshots.dart';
 import '../services/new_session_factory.dart';
 import '../theme/app_theme.dart';
 import '../utils/byte_bounded_lru_cache.dart';
@@ -25,12 +31,18 @@ import '../widgets/hermes_app_bar.dart';
 import '../widgets/hermes_notice.dart';
 import '../widgets/hermes_premium_ui.dart'
     show HermesSearchField, showHermesFloatingSurface;
+import '../widgets/hermes_ui.dart' show HermesSoftLight;
 import '../widgets/projects/project_actions.dart';
 import '../widgets/projects/project_create_sheet.dart';
 import '../widgets/projects/project_files_browser.dart';
 import '../widgets/projects/project_folder_widgets.dart';
+import '../widgets/projects/project_new_thread_sheet.dart';
+import '../widgets/projects/projects_all_bots.dart';
+import '../widgets/session_status_tone.dart';
 import 'chat_screen.dart';
 import '../widgets/console_loader.dart';
+import '../design/tokens.dart'
+    show HermesChrome, HermesRadius, HermesSpace, HermesType;
 
 /// What a project surface asks to open: an existing conversation, or a new
 /// chat anchored to a server folder (null workspace = no folder, the Home
@@ -44,12 +56,20 @@ final class ProjectChatRequest {
   /// profile changed. Null until the screen stamps it.
   final String? profile;
 
+  /// Offer the bot choice before starting (a worktree just created: "start a
+  /// thread here with the bot"), even outside the all-bots scope.
+  final bool pickBot;
+
   const ProjectChatRequest.existing(ProjectSessionPreview session, {this.profile})
     : existing = session,
-      workspace = null;
+      workspace = null,
+      pickBot = false;
 
-  const ProjectChatRequest.newChat(this.workspace, {this.profile})
-    : existing = null;
+  const ProjectChatRequest.newChat(
+    this.workspace, {
+    this.profile,
+    this.pickBot = false,
+  }) : existing = null;
 
   bool get isNewChat => existing == null;
 
@@ -57,9 +77,15 @@ final class ProjectChatRequest {
   ProjectChatRequest inProfile(String owner) {
     if (profile != null) return this;
     final session = existing;
-    return session != null
-        ? ProjectChatRequest.existing(session, profile: owner)
-        : ProjectChatRequest.newChat(workspace, profile: owner);
+    if (session != null) {
+      // A thread names its own bot (all-bots scope); the server stamps it.
+      final own = session.profile.trim();
+      return ProjectChatRequest.existing(
+        session,
+        profile: own.isEmpty ? owner : own,
+      );
+    }
+    return ProjectChatRequest.newChat(workspace, profile: owner);
   }
 }
 
@@ -95,6 +121,27 @@ class ProjectsCenterScreen extends StatefulWidget {
   @visibleForTesting
   final ServerFolderPickerLauncher? folderPicker;
 
+  /// The bots of this Hermes, offered when a new worktree starts a thread
+  /// («Empezar hilo aquí con…»). The list itself is the active profile's
+  /// only (v57): nothing else is read from this source. Null builds the live
+  /// source when the gateway has a socket (the real client); a gateway
+  /// without one (tests, legacy fakes) simply offers no bot choice.
+  final ProjectsAllBotsSource? allBotsSource;
+
+  /// No longer painted: v57 took the «Agentes del servidor» row out of
+  /// Projects. Kept so the caller that still passes it
+  /// (`projects_center_with_agents.dart`, another lane) keeps compiling.
+  final Widget? serverAgentsSection;
+
+  /// Slot of lane A: ACP threads of one project, after its own threads.
+  final List<Widget> Function(BuildContext context, ProjectNode project)?
+  projectAgentThreads;
+
+  /// Replaces the app's activity aggregate (the green «working» dot) in
+  /// widget tests.
+  @visibleForTesting
+  final GlobalActivityAggregate? activityOverride;
+
   const ProjectsCenterScreen({
     required this.connection,
     required this.connectionManager,
@@ -103,6 +150,10 @@ class ProjectsCenterScreen extends StatefulWidget {
     this.chatLauncher,
     this.projectUploadPicker,
     this.folderPicker,
+    this.allBotsSource,
+    this.serverAgentsSection,
+    this.projectAgentThreads,
+    this.activityOverride,
     super.key,
   });
 
@@ -303,6 +354,10 @@ class _ProjectsCenterScreenState extends State<ProjectsCenterScreen> {
   }
 
   ProjectTreeSnapshot? _snapshot;
+
+  /// [_snapshot] came from the phone ([ScreenSnapshots]) and no read of
+  /// this opening has confirmed it yet.
+  bool _snapshotFromKept = false;
   Object? _failure;
   bool _loading = true;
   bool _showHidden = false;
@@ -313,20 +368,149 @@ class _ProjectsCenterScreenState extends State<ProjectsCenterScreen> {
   /// keeps one projects.db per profile (`projects.*` are `profile_scoped`).
   late ActiveProfileScope _profileScope;
 
-  /// Bumped by every load; only the newest one may paint.
+  /// Bumped by every load; only the newest one may paint. Also the
+  /// generation of `projects.changed` re-reads (Desktop's
+  /// `projectTreeRefreshGeneration`): a slow older answer never overwrites a
+  /// newer one.
   int _loadEpoch = 0;
 
-  /// Cache key: projects of one profile of one connection.
+  // ── Bots (carril P) ────────────────────────────────────────────────────
+  // v57: the list is the active profile's only, as 1.4.4 was; the roster is
+  // read just to offer the bot when a new worktree starts a thread.
+  ProjectsAllBotsSource? _allSource;
+  List<ProjectBot> _bots = const [];
+  bool _botsLoaded = false;
+  bool _botsLoading = false;
+
+  /// Projects of the active profile of one connection.
   String get _cacheKey => '${widget.connection.id}|${_profileScope.owner}';
+
+  ProjectsAllBotsSource? _makeAllSource() =>
+      widget.allBotsSource ??
+      (widget.gateway is HermesDesktopGateway
+          ? ProjectsAllBotsSource.live(widget.connection, widget.gateway)
+          : null);
+
+  void _bindBots() {
+    _allSource = _makeAllSource();
+    _botsLoaded = false;
+    _bots = const [];
+  }
+
+  Future<void> _loadBots() async {
+    final source = _allSource;
+    if (source == null || _botsLoading) return;
+    _botsLoading = true;
+    try {
+      final bots = await source.bots();
+      if (!mounted || source != _allSource) return;
+      setState(() {
+        _bots = List.unmodifiable(bots);
+        _botsLoaded = true;
+      });
+    } catch (_) {
+      // No roster: a new worktree just starts with the active bot. Tried
+      // again on the next read.
+    } finally {
+      _botsLoading = false;
+    }
+  }
+
+  // ── Working chats (the green dot) ──────────────────────────────────────
+  /// The same aggregate Conversations reads its live rows from.
+  GlobalActivityAggregate? _activity;
+
+  /// The chats of this connection working now ([_workingKey]). The aggregate
+  /// notifies on every event of a turn in progress; the list and an open
+  /// folder repaint only when this set changes.
+  final ValueNotifier<Set<String>> _workingIds = ValueNotifier(const {});
+
+  Set<String> _readWorkingIds() {
+    final activity = _activity;
+    if (activity == null) return const {};
+    return {
+      for (final entry in activity.activities)
+        if (entry.scope.connectionId == widget.connection.id &&
+            activity.isActive(
+              entry.scope.connectionId,
+              entry.scope.profile,
+              entry.scope.durableSessionId,
+            ))
+          _workingKey(entry.scope.profile, entry.scope.durableSessionId),
+    };
+  }
+
+  void _onActivity() {
+    final ids = _readWorkingIds();
+    if (!mounted || setEquals(ids, _workingIds.value)) return;
+    _workingIds.value = ids;
+    setState(() {});
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final activity =
+        widget.activityOverride ??
+        context.findAncestorStateOfType<HermesAppState>()?.activeChats
+            .globalActivity;
+    if (identical(activity, _activity)) return;
+    _activity?.removeListener(_onActivity);
+    _activity = activity?..addListener(_onActivity);
+    _workingIds.value = _readWorkingIds();
+  }
+
+  _WorkingChats _working(_ProjectWriteContext writes) =>
+      _WorkingChats(_workingIds, writes.profileOwner);
 
   @override
   void initState() {
     super.initState();
+    // `[lecturas]`: every way in (menu, Home cards, dock, notifications,
+    // a restored tab) starts this screen's load; the menu's mark is reused.
+    ScreenReadTiming.opened('projects', owner: this);
     _bindProfile();
+    _bindBots();
     _writes = _newWriteContext();
-    _snapshot = _memoryCache[_cacheKey];
+    _showLastTree();
     _hidden = _readHidden();
     unawaited(_load());
+  }
+
+  /// What this profile showed last: this process's tree, or else the one
+  /// kept on the phone (after a relaunch too), at once when this process
+  /// already holds it, else as soon as the phone gives it while nothing
+  /// else is shown. The read refreshes it behind (the owner, 8 dic: «abrir todo
+  /// al toque»).
+  void _showLastTree() {
+    _snapshot = _memoryCache[_cacheKey];
+    _snapshotFromKept = false;
+    if (_snapshot != null) return;
+    final owner = _profileScope.owner;
+    final kept = ScreenSnapshots.peek(_keptTree, widget.connection, owner);
+    if (kept != null) {
+      _snapshot = kept;
+      _snapshotFromKept = true;
+      return;
+    }
+    final epoch = _loadEpoch;
+    final ticket = _profileScope.capture();
+    unawaited(
+      ScreenSnapshots.load(_keptTree, widget.connection, owner).then((kept) {
+        if (kept == null ||
+            !mounted ||
+            !ticket.isCurrent ||
+            _snapshot != null ||
+            !_loading ||
+            _loadEpoch > epoch + 1) {
+          return;
+        }
+        setState(() {
+          _snapshot = kept;
+          _snapshotFromKept = true;
+        });
+      }),
+    );
   }
 
   void _bindProfile() {
@@ -343,7 +527,7 @@ class _ProjectsCenterScreenState extends State<ProjectsCenterScreen> {
     _writes = _newWriteContext(from: _writes);
     setState(() {
       // Never another profile's projects, not even while the read runs.
-      _snapshot = _memoryCache[_cacheKey];
+      _showLastTree();
       _failure = null;
       _hidden = _readHidden();
     });
@@ -359,9 +543,11 @@ class _ProjectsCenterScreenState extends State<ProjectsCenterScreen> {
       _bindProfile();
     }
     if (oldWidget.gateway != widget.gateway ||
-        oldWidget.connection.id != widget.connection.id) {
+        oldWidget.connection.id != widget.connection.id ||
+        oldWidget.allBotsSource != widget.allBotsSource) {
+      _bindBots();
       _writes = _newWriteContext();
-      _snapshot = _memoryCache[_cacheKey];
+      _showLastTree();
       _failure = null;
       _hidden = _readHidden();
       unawaited(_load());
@@ -371,6 +557,8 @@ class _ProjectsCenterScreenState extends State<ProjectsCenterScreen> {
   @override
   void dispose() {
     _profileScope.removeListener(_onProfileChanged);
+    _activity?.removeListener(_onActivity);
+    _workingIds.dispose();
     _search.dispose();
     final close = widget.disposeGateway;
     if (close != null) unawaited(close());
@@ -569,7 +757,6 @@ class _ProjectsCenterScreenState extends State<ProjectsCenterScreen> {
   Future<void> _load() async {
     final epoch = ++_loadEpoch;
     final ticket = _profileScope.capture();
-    final key = _cacheKey;
     final writes = _writes;
     // A read for a profile that is no longer active (or overtaken by a newer
     // read) never paints: its rows belong to another projects.db.
@@ -581,34 +768,93 @@ class _ProjectsCenterScreenState extends State<ProjectsCenterScreen> {
       });
     }
     try {
+      if (_allSource != null && !_botsLoaded) unawaited(_loadBots());
       final snapshot = await writes.tree();
       if (!current()) return;
+      final key = _cacheKey;
       _memoryCache.remove(key);
       _memoryCache[key] = snapshot;
       while (_memoryCache.length > _cacheLimit) {
         _memoryCache.remove(_memoryCache.keys.first);
       }
-      setState(() => _snapshot = snapshot);
+      // The next opening, after a relaunch too, paints it at once.
+      ScreenSnapshots.save(
+        _keptTree,
+        widget.connection,
+        writes.profileOwner,
+        snapshot,
+      );
+      setState(() {
+        _snapshot = snapshot;
+        _snapshotFromKept = false;
+      });
     } catch (error) {
       if (!current()) return;
-      setState(() => _failure = error);
+      setState(() {
+        // A tree kept on the phone is no proof the server answers: a
+        // failed first read shows its failure as before. A tree this
+        // process read stays, with its stale-view line.
+        if (_snapshotFromKept) {
+          _snapshot = null;
+          _snapshotFromKept = false;
+        }
+        _failure = error;
+      });
     } finally {
       if (current()) setState(() => _loading = false);
     }
   }
 
-  void _launch(BuildContext context, ProjectChatRequest request) {
+  /// [writes] is the context the surface was opened with (review B2); a new
+  /// chat is started with the bot the user picks when a worktree was just
+  /// made, else with that context's bot.
+  void _launch(
+    BuildContext context,
+    ProjectChatRequest request, [
+    _ProjectWriteContext? writes,
+  ]) {
     // From the screen's own context: on a tablet the project may sit in the
     // detail pane, but a chat still opens on the app navigator exactly as it
     // does on a phone.
     final host = mounted ? this.context : context;
-    request = request.inProfile(_writes.profileOwner);
+    final owner = (writes ?? _writes).profileOwner;
+    if (request.isNewChat &&
+        request.profile == null &&
+        request.pickBot &&
+        _bots.length > 1) {
+      unawaited(_launchPickingBot(host, request, owner, writes));
+      return;
+    }
+    request = request.inProfile(owner);
     final launcher = widget.chatLauncher;
     if (launcher != null) {
       launcher(host, request);
     } else {
       _defaultChatLauncher(host, widget.connection, request);
     }
+  }
+
+  Future<void> _launchPickingBot(
+    BuildContext host,
+    ProjectChatRequest request,
+    String owner,
+    _ProjectWriteContext? writes,
+  ) async {
+    final workspace = request.workspace?.trim() ?? '';
+    final bot = await showProjectNewThreadSheet(
+      host,
+      folderLabel: workspace.isEmpty
+          ? Strings.of(host).pb1215OtherChats
+          : projectFolderBaseName(workspace),
+      bots: _bots,
+      preselected: owner,
+    );
+    if (bot == null || !mounted) return;
+    _launch(
+      context,
+      ProjectChatRequest.newChat(request.workspace, profile: bot),
+      writes,
+    );
   }
 
   final GlobalKey<AdaptiveListDetailState> _panes =
@@ -619,12 +865,16 @@ class _ProjectsCenterScreenState extends State<ProjectsCenterScreen> {
   String? _paneProjectId;
 
   Future<void> _openProject(ProjectNode project) async {
+    // A kept tree is no proof the project is still there as shown: its
+    // detail (menu, new chat) waits for the read.
+    if (_snapshotFromKept) return;
     final panes = _panes.currentState;
     final inPane = panes != null && panes.active;
     if (inPane && _paneProjectId == project.id && panes.hasDetail) return;
     // Captured now: the route's builder runs again on every rebuild, and
     // must not pick up the context of a profile selected later (review B2).
     final writes = _writes;
+    final working = _working(writes);
     final route = MaterialPageRoute<void>(
       settings: RouteSettings(name: 'project-pane:${project.id}'),
       builder: (_) => _ProjectDetailScreen(
@@ -634,8 +884,9 @@ class _ProjectsCenterScreenState extends State<ProjectsCenterScreen> {
         writes: writes,
         isActive: () => _snapshot?.activeId == project.id,
         // Its chats open under the profile it was opened with (review P2).
-        launch: (context, request) =>
-            _launch(context, request.inProfile(writes.profileOwner)),
+        launch: (context, request) => _launch(context, request, writes),
+        working: working,
+        agentThreads: widget.projectAgentThreads,
         onChanged: _load,
         onHide: (id) => _writeHidden({..._hidden, id}),
         uploadPicker: widget.projectUploadPicker,
@@ -661,6 +912,8 @@ class _ProjectsCenterScreenState extends State<ProjectsCenterScreen> {
   }
 
   Future<void> _menu(ProjectNode project) async {
+    // A kept tree is no proof the project is still there as shown.
+    if (_snapshotFromKept) return;
     final writes = _writes;
     await _runProjectMenu(
       context,
@@ -668,8 +921,7 @@ class _ProjectsCenterScreenState extends State<ProjectsCenterScreen> {
       repositories: project.repositories,
       writes: writes,
       isActive: _snapshot?.activeId == project.id,
-      launch: (context, request) =>
-          _launch(context, request.inProfile(writes.profileOwner)),
+      launch: (context, request) => _launch(context, request, writes),
       reload: _load,
       hide: (id) => _writeHidden({..._hidden, id}),
       onRemoved: () {},
@@ -694,22 +946,28 @@ class _ProjectsCenterScreenState extends State<ProjectsCenterScreen> {
       ? strings.projectsCenterUnnamedProject
       : project.label;
 
+  /// The grey line of a folder (v57): its latest chat and when; a folder
+  /// without chats says so. The count sits on the right, not here.
   String _projectSummary(Strings strings, ProjectNode project) {
-    final ago = project.sessionCount > 0
-        ? projectAgo(strings, project.lastActive)
-        : '';
-    return [
-      project.noProject
-          ? strings.pb1215OtherChatsCount(project.sessionCount)
-          : strings.pb1215ChatCount(project.sessionCount),
-      if (ago.isNotEmpty) ago,
-    ].join(' · ');
+    if (project.sessionCount <= 0) return strings.pb1215ChatCount(0);
+    final latest = _latestChat(project);
+    final line = [
+      if (latest != null) _chatTitle(strings, latest),
+      projectAgo(strings, project.lastActive),
+    ].where((part) => part.isNotEmpty).join(' · ');
+    return line.isEmpty ? strings.pb1215ChatCount(project.sessionCount) : line;
   }
 
-  Widget _folderRow(Strings strings, ProjectNode project) => ProjectFolderRow(
+  Widget _folderRow(
+    Strings strings,
+    ProjectNode project,
+    _WorkingChats working,
+  ) => _FolderCard(
     rowKey: ValueKey('pj1215-card-${project.id}'),
     title: _projectTitle(strings, project),
     summary: _projectSummary(strings, project),
+    count: project.sessionCount,
+    working: working.folder(project),
     dimmed: _hidden.contains(project.id),
     glyph: _ProjectFolderIcon(project: project),
     onTap: () => _openProject(project),
@@ -723,13 +981,6 @@ class _ProjectsCenterScreenState extends State<ProjectsCenterScreen> {
   bool _chatMatches(ProjectSessionPreview session, String query) =>
       projectSearchFold(session.title).contains(query) ||
       projectSearchFold(session.preview).contains(query);
-
-  List<Widget> _divided(List<Widget> rows, {double indent = 74}) => [
-    for (final (index, row) in rows.indexed) ...[
-      if (index > 0) ProjectRowDivider(indent: indent),
-      row,
-    ],
-  ];
 
   @override
   Widget build(BuildContext context) {
@@ -752,6 +1003,7 @@ class _ProjectsCenterScreenState extends State<ProjectsCenterScreen> {
     final canCreate = createBlock == null;
     final query = projectSearchFold(_query.trim());
     final searching = query.isNotEmpty;
+    final working = _working(_writes);
 
     final List<Widget> content;
     if (searching) {
@@ -767,21 +1019,19 @@ class _ProjectsCenterScreenState extends State<ProjectsCenterScreen> {
       content = [
         if (projects.isNotEmpty) ...[
           _SectionLabel(strings.pb1215ProjectsSection),
-          ..._divided([
-            for (final project in projects) _folderRow(strings, project),
-          ]),
+          for (final project in projects)
+            _folderRow(strings, project, working),
         ],
         if (chats.isNotEmpty) ...[
           _SectionLabel(strings.pb1215ChatsSection),
-          ..._divided(indent: 60, [
-            for (final (project, session) in chats)
-              ProjectChatRow(
-                session: session,
-                context: _projectTitle(strings, project),
-                onTap: () =>
-                    _launch(context, ProjectChatRequest.existing(session)),
-              ),
-          ]),
+          for (final (project, session) in chats)
+            _ChatCard(
+              session: session,
+              where: _projectTitle(strings, project),
+              working: working.chat(session),
+              onTap: () =>
+                  _launch(context, ProjectChatRequest.existing(session)),
+            ),
         ],
         if (projects.isEmpty && chats.isEmpty) _NoResults(query: _query.trim()),
       ];
@@ -804,9 +1054,12 @@ class _ProjectsCenterScreenState extends State<ProjectsCenterScreen> {
                   )
                 : null,
           ),
-        ..._divided([
-          for (final project in visible) _folderRow(strings, project),
-        ]),
+        for (final project in visible) ...[
+          // «Otros chats» closes the list a little apart (v57).
+          if (project.noProject && hasRealProjects)
+            const SizedBox(height: HermesSpace.x2),
+          _folderRow(strings, project, working),
+        ],
         if (hiddenCount > 0)
           Padding(
             padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
@@ -1116,7 +1369,7 @@ Future<void> _performProjectAction(
       );
       if (path == null || !context.mounted) return;
       unawaited(reload());
-      launch(context, ProjectChatRequest.newChat(path));
+      launch(context, ProjectChatRequest.newChat(path, pickBot: true));
   }
 }
 
@@ -1338,6 +1591,12 @@ class _ProjectDetailScreen extends StatefulWidget {
   final Future<void> Function(String id) onHide;
   final ProjectUploadPicker? uploadPicker;
 
+  /// Which of its chats are working (the green dot).
+  final _WorkingChats working;
+
+  /// Slot of lane A: ACP threads of this project.
+  final List<Widget> Function(BuildContext, ProjectNode)? agentThreads;
+
   const _ProjectDetailScreen({
     required this.project,
     required this.connection,
@@ -1347,7 +1606,9 @@ class _ProjectDetailScreen extends StatefulWidget {
     required this.launch,
     required this.onChanged,
     required this.onHide,
+    required this.working,
     this.uploadPicker,
+    this.agentThreads,
   });
 
   @override
@@ -1457,6 +1718,7 @@ class _ProjectDetailScreenState extends State<_ProjectDetailScreen> {
             folder: folder,
             launch: widget.launch,
             onRefresh: _reloadAll,
+            working: widget.working,
           ),
         ),
       ),
@@ -1505,63 +1767,71 @@ class _ProjectDetailScreenState extends State<_ProjectDetailScreen> {
       body: SafeArea(
         child: RefreshIndicator(
           onRefresh: showFiles ? files.refresh : _reloadAll,
-          child: ListView(
-            clipBehavior: hermesUnderHeader,
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: EdgeInsets.fromLTRB(
-              0, 0, 0, 28 + (DockScrollClearance.maybeOf(context) ?? 0),
-            ),
-            children: [
-              _FolderHeader(
-                path: root,
-                body: project.noProject ? strings.pj1215HomeBucketBody : null,
+          // A chat that starts or stops working lights or clears its dot.
+          child: ListenableBuilder(
+            listenable: widget.working.changes,
+            builder: (context, _) => ListView(
+              clipBehavior: hermesUnderHeader,
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: EdgeInsets.fromLTRB(
+                0, 0, 0, 28 + (DockScrollClearance.maybeOf(context) ?? 0),
               ),
-              if (showFiles) ...[
-                _FilesCrumb(projectTitle: title, onBack: _closeFiles),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: ProjectFilesBrowser(
-                    key: const ValueKey('pf1215-files'),
-                    controller: files,
-                    failureText: (error) => projectFailureText(error, strings),
-                    uploadPicker: widget.uploadPicker,
+              children: [
+                if (showFiles) ...[
+                  _FilesCrumb(projectTitle: title, onBack: _closeFiles),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: ProjectFilesBrowser(
+                      key: const ValueKey('pf1215-files'),
+                      controller: files,
+                      failureText: (error) =>
+                          projectFailureText(error, strings),
+                      uploadPicker: widget.uploadPicker,
+                    ),
                   ),
-                ),
-              ] else
-                ..._FolderBody(
-                  folder: folder,
-                  query: _query,
-                  onQuery: (value) => setState(() => _query = value),
-                  loading: loading,
-                  stale: _failure != null,
-                  canStartChat: true,
-                  // Only an automatic folder can be counted without being
-                  // listable (the discovery tier); a saved project is
-                  // always in the drill-in, even with no chats.
-                  unlistedCount:
-                      _notInDrillIn && project.automatic && !project.noProject
-                      ? project.sessionCount
-                      : 0,
-                  leading: [
-                    if (files != null)
-                      ProjectFolderRow(
-                        rowKey: const ValueKey('pf1215-tab-files'),
-                        glyph: ProjectFolderGlyph(
-                          tint: projectFolderTint(project),
-                          width: 36,
+                ] else
+                  ..._FolderBody(
+                    folder: folder,
+                    query: _query,
+                    onQuery: (value) => setState(() => _query = value),
+                    loading: loading,
+                    stale: _failure != null,
+                    canStartChat: true,
+                    // Only an automatic folder can be counted without being
+                    // listable (the discovery tier); a saved project is
+                    // always in the drill-in, even with no chats.
+                    unlistedCount:
+                        _notInDrillIn && project.automatic && !project.noProject
+                        ? project.sessionCount
+                        : 0,
+                    leading: [
+                      if (files != null)
+                        _FolderCard(
+                          rowKey: const ValueKey('pf1215-tab-files'),
+                          glyph: ProjectFolderGlyph(
+                            tint: projectFolderTint(project),
+                            width: 36,
+                          ),
+                          title: strings.pb1215FilesFolder,
+                          summary: strings.pb1215FilesFolderSubtitle,
+                          onTap: () => setState(() => _showFiles = true),
                         ),
-                        title: strings.pb1215FilesFolder,
-                        summary: strings.pb1215FilesFolderSubtitle,
-                        onTap: () => setState(() => _showFiles = true),
-                      ),
-                  ],
-                  onOpenChat: (session) => widget.launch(
-                    context,
-                    ProjectChatRequest.existing(session),
-                  ),
-                  onOpenSubfolder: _openSubfolder,
-                ).children(context),
-            ],
+                    ],
+                    working: widget.working,
+                    onOpenChat: (session) => widget.launch(
+                      context,
+                      ProjectChatRequest.existing(session),
+                    ),
+                    onOpenSubfolder: _openSubfolder,
+                  ).children(context),
+                if (!showFiles) ...?widget.agentThreads?.call(context, project),
+                // Where the folder lives, small under its chats (v57).
+                _FolderHeader(
+                  path: root,
+                  body: project.noProject ? strings.pj1215HomeBucketBody : null,
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -1596,11 +1866,13 @@ class _SubfolderScreen extends StatefulWidget {
   final _SubfolderModel folder;
   final void Function(BuildContext, ProjectChatRequest) launch;
   final Future<void> Function() onRefresh;
+  final _WorkingChats working;
 
   const _SubfolderScreen({
     required this.folder,
     required this.launch,
     required this.onRefresh,
+    required this.working,
   });
 
   @override
@@ -1619,6 +1891,7 @@ class _SubfolderScreenState extends State<_SubfolderScreen> {
             folder: folder,
             launch: widget.launch,
             onRefresh: widget.onRefresh,
+            working: widget.working,
           ),
         ),
       ),
@@ -1649,29 +1922,33 @@ class _SubfolderScreenState extends State<_SubfolderScreen> {
       body: SafeArea(
         child: RefreshIndicator(
           onRefresh: widget.onRefresh,
-          child: ListView(
-            clipBehavior: hermesUnderHeader,
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: EdgeInsets.fromLTRB(
-              0, 0, 0, 28 + (DockScrollClearance.maybeOf(context) ?? 0),
+          child: ListenableBuilder(
+            listenable: widget.working.changes,
+            builder: (context, _) => ListView(
+              clipBehavior: hermesUnderHeader,
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: EdgeInsets.fromLTRB(
+                0, 0, 0, 28 + (DockScrollClearance.maybeOf(context) ?? 0),
+              ),
+              children: [
+                ..._FolderBody(
+                  folder: folder.content,
+                  query: _query,
+                  onQuery: (value) => setState(() => _query = value),
+                  loading: false,
+                  stale: false,
+                  canStartChat: folder.canStartChat,
+                  leading: const [],
+                  working: widget.working,
+                  onOpenChat: (session) => widget.launch(
+                    context,
+                    ProjectChatRequest.existing(session),
+                  ),
+                  onOpenSubfolder: _open,
+                ).children(context),
+                _FolderHeader(path: folder.path),
+              ],
             ),
-            children: [
-              _FolderHeader(path: folder.path),
-              ..._FolderBody(
-                folder: folder.content,
-                query: _query,
-                onQuery: (value) => setState(() => _query = value),
-                loading: false,
-                stale: false,
-                canStartChat: folder.canStartChat,
-                leading: const [],
-                onOpenChat: (session) => widget.launch(
-                  context,
-                  ProjectChatRequest.existing(session),
-                ),
-                onOpenSubfolder: _open,
-              ).children(context),
-            ],
           ),
         ),
       ),
@@ -1679,8 +1956,9 @@ class _SubfolderScreenState extends State<_SubfolderScreen> {
   }
 }
 
-/// Where the folder lives on the server, in its short `~/…` form, small
-/// and muted (the full path is in the project menu's Copy path).
+/// Where the folder lives on the server, in its short `~/…` form, small,
+/// muted and centred under the chats (v57; the full path is in the project
+/// menu's Copy path).
 class _FolderHeader extends StatelessWidget {
   final String path;
   final String? body;
@@ -1694,7 +1972,10 @@ class _FolderHeader extends StatelessWidget {
     final text = path.isNotEmpty ? shortServerPath(path) : body;
     if (text == null || text.isEmpty) return const SizedBox(height: 4);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+      padding: const EdgeInsets.symmetric(
+        horizontal: HermesSpace.x5,
+        vertical: HermesSpace.x2,
+      ),
       child: Semantics(
         label: path.isNotEmpty
             ? strings.projectsCenterServerPathReadOnly
@@ -1704,6 +1985,7 @@ class _FolderHeader extends StatelessWidget {
           key: path.isNotEmpty ? const ValueKey('pj1215-detail-path') : null,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
           style: TextStyle(
             color: colors.textSecondary.withValues(alpha: 0.8),
             fontSize: 12,
@@ -1774,6 +2056,9 @@ final class _FolderBody {
   final ValueChanged<ProjectSessionPreview> onOpenChat;
   final ValueChanged<_SubfolderModel> onOpenSubfolder;
 
+  /// Which chats are working (the green dot).
+  final _WorkingChats working;
+
   /// Chats the server counts in this folder but does not list (see
   /// `_notInDrillIn`); 0 when every counted chat can be listed.
   final int unlistedCount;
@@ -1788,6 +2073,7 @@ final class _FolderBody {
     required this.leading,
     required this.onOpenChat,
     required this.onOpenSubfolder,
+    required this.working,
     this.unlistedCount = 0,
   });
 
@@ -1803,6 +2089,7 @@ final class _FolderBody {
             projectSearchFold(session.preview).contains(needle))
           session,
     ];
+    final tells = _chatTells(context, chats);
     final subfolders = [
       for (final sub in folder.subfolders)
         if (!searching || projectSearchFold(sub.label).contains(needle)) sub,
@@ -1810,7 +2097,7 @@ final class _FolderBody {
     final folderRows = <Widget>[
       if (!searching) ...leading,
       for (final sub in subfolders)
-        ProjectFolderRow(
+        _FolderCard(
           rowKey: ValueKey('pb1215-subfolder-${sub.id}'),
           glyph: ProjectFolderGlyph(tint: sub.tint, width: 36),
           title: sub.label,
@@ -1818,14 +2105,9 @@ final class _FolderBody {
             strings.pb1215ChatCount(sub.count),
             if (sub.tag.isNotEmpty) sub.tag,
           ].join(' · '),
+          working: sub.content.chats.any(working.chat),
           onTap: () => onOpenSubfolder(sub),
         ),
-    ];
-    List<Widget> divided(List<Widget> rows, double indent) => [
-      for (final (index, row) in rows.indexed) ...[
-        if (index > 0) ProjectRowDivider(indent: indent),
-        row,
-      ],
     ];
     final hasSearch = folder.chats.length + folder.subfolders.length > 3;
     return [
@@ -1849,7 +2131,7 @@ final class _FolderBody {
         ),
       if (folderRows.isNotEmpty) ...[
         _SectionLabel(strings.pb1215FoldersSection),
-        ...divided(folderRows, 66),
+        ...folderRows,
       ],
       if (loading)
         const Padding(
@@ -1857,11 +2139,15 @@ final class _FolderBody {
           child: Center(child: ConsoleLoader.medium(showLabel: true)),
         )
       else if (chats.isNotEmpty) ...[
-        _SectionLabel(strings.pb1215ChatsSection),
-        ...divided([
-          for (final session in chats)
-            ProjectChatRow(session: session, onTap: () => onOpenChat(session)),
-        ], 60),
+        // A folder of chats only is just its chats, as in Conversations.
+        if (folderRows.isNotEmpty) _SectionLabel(strings.pb1215ChatsSection),
+        for (final session in chats)
+          _ChatCard(
+            session: session,
+            tell: tells[session.id],
+            working: working.chat(session),
+            onTap: () => onOpenChat(session),
+          ),
       ] else if (searching) ...[
         if (subfolders.isEmpty) _NoResults(query: query.trim()),
       ] else if (unlistedCount > 0 && subfolders.isEmpty)
@@ -2006,4 +2292,441 @@ class _ProjectFolderIcon extends StatelessWidget {
     tint: projectFolderTint(project),
     neutral: project.noProject,
   );
+}
+
+// ── v57 rows ──────────────────────────────────────────────────────────────
+
+/// A working chat's key in the screen's set: its profile and its id.
+String _workingKey(String profile, String sessionId) =>
+    '$profile\u0000$sessionId';
+
+/// Which chats are working now (v57's green dot), from the activity
+/// aggregate Conversations lights its rows from, for one profile.
+final class _WorkingChats {
+  /// The connection's working chats ([_workingKey]); empty without the
+  /// app's aggregate (a bare screen).
+  final ValueListenable<Set<String>> ids;
+  final String profile;
+
+  const _WorkingChats(this.ids, this.profile);
+
+  /// Fires when a chat starts or stops working.
+  Listenable get changes => ids;
+
+  bool chat(ProjectSessionPreview session) => ids.value.contains(
+    _workingKey(
+      Session.profileOwner(session.profile, fallback: profile),
+      session.id,
+    ),
+  );
+
+  /// A folder works while a chat the tree lists in it does. The overview
+  /// lists the newest few chats per folder, and a working chat is one of
+  /// the newest.
+  bool folder(ProjectNode project) =>
+      project.previewSessions.any(chat) ||
+      project.repositories.any(
+        (repo) => repo.lanes.any((lane) => lane.sessions.any(chat)),
+      );
+}
+
+/// The newest chat the tree shows for [project], if any.
+ProjectSessionPreview? _latestChat(ProjectNode project) {
+  ProjectSessionPreview? latest;
+  for (final session in project.previewSessions) {
+    if (latest == null || session.lastActive > latest.lastActive) {
+      latest = session;
+    }
+  }
+  return latest;
+}
+
+/// A chat's title; its preview, or the generic name, when it has none.
+String _chatTitle(Strings strings, ProjectSessionPreview session) =>
+    session.title.isNotEmpty
+    ? session.title
+    : session.preview.isNotEmpty
+    ? session.preview
+    : strings.projectsCenterConversationFallback;
+
+/// The grey line of a chat's row: where it lives (search results) and its
+/// preview, when the title is not already the preview.
+String _chatSecond(ProjectSessionPreview session, {String? where}) => [
+  ?where,
+  if (session.title.isNotEmpty && session.preview.isNotEmpty) session.preview,
+].join(' · ');
+
+/// How a chat's row tells itself apart from another of the same list that
+/// would read the same.
+typedef _ChatTell = ({String when, int ordinal});
+
+/// Two chats of one folder may read the same: same title, same grey line,
+/// same «hace 2 h» (two threads started with one request). They are two
+/// chats, so neither is hidden or merged into the other: those rows give
+/// their exact time instead of the relative one and, if even that matches,
+/// a number after the title («… (2)»), as a Files app does. Rows that read
+/// differently keep the Conversations format untouched.
+Map<String, _ChatTell> _chatTells(
+  BuildContext context,
+  List<ProjectSessionPreview> chats,
+) {
+  final strings = Strings.of(context);
+  String reads(ProjectSessionPreview session, String when) =>
+      '${_chatTitle(strings, session)}\n${_chatSecond(session)}\n$when';
+  final alike = <String, List<ProjectSessionPreview>>{};
+  for (final session in chats) {
+    alike
+        .putIfAbsent(
+          reads(session, projectAgo(strings, session.lastActive)),
+          () => [],
+        )
+        .add(session);
+  }
+  final tells = <String, _ChatTell>{};
+  for (final group in alike.values) {
+    if (group.length < 2) continue;
+    final seen = <String, int>{};
+    for (final session in group) {
+      final when = _exactWhen(context, session.lastActive);
+      final key = reads(session, when);
+      final ordinal = seen[key] = (seen[key] ?? 0) + 1;
+      tells[session.id] = (when: when, ordinal: ordinal);
+    }
+  }
+  return tells;
+}
+
+/// Day and time of [epochSeconds] in the app's language («4 dic 17:06»);
+/// '' when unknown.
+String _exactWhen(BuildContext context, double epochSeconds) {
+  if (epochSeconds <= 0) return '';
+  final seconds = epochSeconds > 1e12 ? epochSeconds / 1000 : epochSeconds;
+  final at = DateTime.fromMillisecondsSinceEpoch((seconds * 1000).round());
+  final material = MaterialLocalizations.of(context);
+  final time = material.formatTimeOfDay(
+    TimeOfDay.fromDateTime(at),
+    alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
+  );
+  return '${material.formatShortMonthDay(at)} $time';
+}
+
+/// One card of a Projects list, as Conversations draws each chat: its own
+/// solid body, a hairline and air below; never a divider between rows.
+class _Card extends StatelessWidget {
+  /// Conversations' `_SessionCardRow._cardGlass`: how much of the card is
+  /// its surface where the style has no solid card body.
+  static const double _cardGlass = 0.58;
+
+  final Widget child;
+
+  const _Card({required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).hermes;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        HermesSpace.x4,
+        0,
+        HermesSpace.x4,
+        HermesSpace.x2,
+      ),
+      child: Material(
+        color: HermesSoftLight.solid(context)
+            ? HermesSoftLight.cardFill(context, colors)
+            : colors.surface.withValues(alpha: _cardGlass),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(HermesRadius.card),
+          side: BorderSide(color: HermesChrome.of(colors).line),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: child,
+      ),
+    );
+  }
+}
+
+/// Title over a grey line, both on one line each.
+class _TwoLines extends StatelessWidget {
+  final String title;
+  final String second;
+
+  const _TwoLines({required this.title, required this.second});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).hermes;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: HermesType.body.copyWith(
+            fontWeight: FontWeight.w600,
+            letterSpacing: -0.2,
+            color: colors.textPrimary,
+          ),
+        ),
+        if (second.isNotEmpty) ...[
+          const SizedBox(height: 2),
+          Text(
+            second,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: HermesType.support.copyWith(color: colors.textSecondary),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// The green dot of a working chat, in the colour Conversations uses.
+class _WorkingDot extends StatelessWidget {
+  const _WorkingDot();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    key: const ValueKey('proj-working-dot'),
+    width: 8,
+    height: 8,
+    decoration: BoxDecoration(
+      color: sessionStatusColor(
+        Theme.of(context).hermes,
+        SessionStatusTone.working,
+      ),
+      shape: BoxShape.circle,
+    ),
+  );
+}
+
+/// A folder in ONE row (v57): glyph, name, a grey line, the green dot while
+/// a chat inside works and how many chats it holds. Long-press (and a
+/// TalkBack custom action) opens its actions; it opens with a tap.
+class _FolderCard extends StatelessWidget {
+  final Key rowKey;
+  final Widget glyph;
+  final String title;
+  final String summary;
+
+  /// Chats in the folder; 0 paints no number.
+  final int count;
+  final bool working;
+  final bool dimmed;
+  final VoidCallback onTap;
+  final VoidCallback? onOptions;
+
+  const _FolderCard({
+    required this.rowKey,
+    required this.glyph,
+    required this.title,
+    required this.summary,
+    required this.onTap,
+    this.count = 0,
+    this.working = false,
+    this.dimmed = false,
+    this.onOptions,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).hermes;
+    final strings = Strings.of(context);
+    final options = onOptions;
+    final spoken = [
+      summary,
+      if (count > 0) strings.pb1215ChatCount(count),
+      if (working) strings.slRunningBadge,
+    ].join(', ');
+    return Semantics(
+      key: rowKey,
+      container: true,
+      button: true,
+      label: strings.pb1215FolderSemantics(title, spoken),
+      customSemanticsActions: options == null
+          ? null
+          : {
+              CustomSemanticsAction(label: strings.pb1215FolderOptions):
+                  options,
+            },
+      child: ExcludeSemantics(
+        child: Opacity(
+          opacity: dimmed ? 0.55 : 1,
+          child: _Card(
+            child: InkWell(
+              onTap: onTap,
+              onLongPress: options,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: HermesSpace.tap),
+                child: Padding(
+                  padding: const EdgeInsets.all(HermesSpace.x3),
+                  child: Row(
+                    children: [
+                      glyph,
+                      const SizedBox(width: HermesSpace.x3),
+                      Expanded(child: _TwoLines(title: title, second: summary)),
+                      if (working) ...[
+                        const SizedBox(width: HermesSpace.x2),
+                        const _WorkingDot(),
+                      ],
+                      if (count > 0) ...[
+                        const SizedBox(width: HermesSpace.x2),
+                        Text(
+                          '$count',
+                          style: HermesType.support.copyWith(
+                            color: colors.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A chat of a folder in the format of Conversations (v57): title, its
+/// preview in grey, the green dot while it works and when, on the right.
+class _ChatCard extends StatelessWidget {
+  final ProjectSessionPreview session;
+
+  /// The project it lives in, before the preview (search results).
+  final String? where;
+
+  /// Set when another row of the list would read the same ([_chatTells]).
+  final _ChatTell? tell;
+  final bool working;
+  final VoidCallback onTap;
+
+  const _ChatCard({
+    required this.session,
+    required this.onTap,
+    this.where,
+    this.tell,
+    this.working = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).hermes;
+    final strings = Strings.of(context);
+    final second = _chatSecond(session, where: where);
+    final tell = this.tell;
+    final when = tell?.when ?? projectAgo(strings, session.lastActive);
+    final title = _chatTitle(strings, session);
+    return _Card(
+      child: InkWell(
+        key: ValueKey('pb1215-chat-${session.id}'),
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: HermesSpace.tap),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: HermesSpace.x4,
+              vertical: HermesSpace.x3,
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: _TwoLines(
+                    title: tell == null || tell.ordinal < 2
+                        ? title
+                        : '$title (${tell.ordinal})',
+                    second: second,
+                  ),
+                ),
+                if (working) ...[
+                  const SizedBox(width: HermesSpace.x2),
+                  Semantics(
+                    label: strings.slRunningBadge,
+                    child: const _WorkingDot(),
+                  ),
+                ],
+                if (when.isNotEmpty) ...[
+                  const SizedBox(width: HermesSpace.x2),
+                  // As Conversations' time: support size, w500, tertiary.
+                  Text(
+                    when,
+                    style: HermesType.support.copyWith(
+                      fontWeight: FontWeight.w500,
+                      color: colors.textTertiary,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// How Proyectos keeps its last tree on the phone ([ScreenSnapshots]): the
+/// fields [ProjectTreeSnapshot.fromJson] reads back, nothing else.
+const _keptTree = ScreenSnapshotKind<ProjectTreeSnapshot>(
+  'projects',
+  encode: _encodeTree,
+  decode: _decodeTree,
+);
+
+ProjectTreeSnapshot? _decodeTree(Object? json) => json is Map<String, dynamic>
+    ? ProjectTreeSnapshot.fromJson(json)
+    : null;
+
+Object? _encodeTree(ProjectTreeSnapshot tree) {
+  Map<String, Object?> session(ProjectSessionPreview row) => {
+    'id': row.id,
+    'title': row.title,
+    'preview': row.preview,
+    'last_active': row.lastActive,
+    'message_count': row.messageCount,
+    'profile': row.profile,
+  };
+  Map<String, Object?> lane(ProjectLane lane) => {
+    'id': lane.id,
+    'label': lane.label,
+    'path': lane.path,
+    'totalCount': lane.totalCount,
+    'sessions': [for (final row in lane.sessions) session(row)],
+    'isMain': lane.isMain,
+    'isKanban': lane.isKanban,
+  };
+  Map<String, Object?> repo(ProjectRepositoryNode repo) => {
+    'id': repo.id,
+    'label': repo.label,
+    'path': repo.path,
+    'sessionCount': repo.sessionCount,
+    'groups': [for (final group in repo.lanes) lane(group)],
+  };
+  return {
+    'active_id': tree.activeId,
+    'projects': [
+      for (final project in tree.projects)
+        {
+          'id': project.id,
+          'label': project.label,
+          'path': project.path,
+          'color': project.color,
+          'icon': project.icon,
+          'archived': project.archived,
+          'isAuto': project.automatic,
+          'isNoProject': project.noProject,
+          'sessionCount': project.sessionCount,
+          'lastActive': project.lastActive,
+          'previewSessions': [
+            for (final row in project.previewSessions) session(row),
+          ],
+          'repos': [for (final node in project.repositories) repo(node)],
+        },
+    ],
+  };
 }

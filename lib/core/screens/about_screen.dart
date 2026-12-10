@@ -11,6 +11,7 @@ import '../widgets/install_source_section.dart';
 import '../widgets/animated_hermes_logo.dart' show kConsoleIconAsset;
 import '../design/hermes_design.dart';
 import '../feedback/feedback_policy.dart';
+import '../whats_new/whats_new_sheet.dart';
 
 /// Acerca de: identidad de la app, estado del proyecto, atribuciones y
 /// acceso a las licencias open source. Las licencias viven aquí a propósito
@@ -190,6 +191,19 @@ SOFTWARE.
             s.aboutTagline,
             style: HermesType.text.copyWith(color: colors.textSecondary),
           ),
+        ),
+        // La misma ventana que sale una vez tras actualizar; reabrirla no
+        // cuenta como esa vez (no guarda marca).
+        const SizedBox(height: HermesSpace.x4),
+        HermesListGroup(
+          children: [
+            HermesListRow(
+              key: const ValueKey('about-whats-new'),
+              icon: HIcons.auto_awesome,
+              title: s.whatsNewTitle,
+              onTap: () => showWhatsNew(context),
+            ),
+          ],
         ),
         HermesSectionHeader(s.aboutSectionLegal),
         HermesListGroup(

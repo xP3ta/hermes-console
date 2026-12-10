@@ -1,0 +1,42 @@
+{
+  "method": "subagent.interrupt",
+  "request": {
+    "jsonrpc": "2.0",
+    "id": 73,
+    "method": "subagent.interrupt",
+    "params": {
+      "session_id": "cas_C0deAAAAAAAAAAAAAAAAAA",
+      "subagent_id": "sa-0-1a2b3c4d"
+    }
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 73,
+    "result": {
+      "found": true,
+      "subagent_id": "sa-0-1a2b3c4d"
+    }
+  },
+  "examples": [
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 74,
+        "method": "subagent.interrupt",
+        "params": {
+          "session_id": "cas_C0deAAAAAAAAAAAAAAAAAA",
+          "subagent_id": "toolu_01EscribirPruebas0002"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 74,
+        "result": {
+          "found": false,
+          "subagent_id": "toolu_01EscribirPruebas0002"
+        }
+      }
+    }
+  ],
+  "notes": "found:false also for a native sub-agent that only stops with its parent (can_stop false)."
+}

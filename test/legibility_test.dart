@@ -253,8 +253,14 @@ void main() {
       });
     }
 
-    testWidgets('no glass (high contrast): the same solid bodies, and the '
-        'ink still reads on them', (tester) async {
+    // r150-contraste (the owner): the same look on every phone, so the system's
+    // high contrast no longer takes the glass away (before, it was what
+    // brought these solid bodies). The bodies without glass and their
+    // reading (≥ 7:1) are still pinned, reached now through the glass level
+    // that is off; high contrast stays on to show it changes nothing.
+    testWidgets('no glass (level off; high contrast changes nothing): the '
+        'same solid bodies, and the ink still reads on them', (tester) async {
+      GlassLookPrefs.debugUse(GlassLookPrefs.inMemory(GlassLevel.off));
       for (final id in ['console', 'console-light']) {
         final theme = AppTheme.fromId(id);
         await tester.pumpWidget(

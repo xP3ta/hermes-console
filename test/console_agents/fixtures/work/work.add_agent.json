@@ -1,0 +1,808 @@
+{
+  "method": "work.add_agent",
+  "request": {
+    "jsonrpc": "2.0",
+    "id": 41,
+    "method": "work.add_agent",
+    "params": {
+      "work": "wrk_Lg1nF1xAAAAAAAAAAAAAAA",
+      "agent": "opencode",
+      "role": "review",
+      "client_request_id": "add-7f3a"
+    }
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 41,
+    "result": {
+      "work": {
+        "id": "wrk_Lg1nF1xAAAAAAAAAAAAAAA",
+        "title": "Arreglar el inicio de sesión",
+        "plan": "Corregir la caducidad, máximo 7 días, y probarlo.",
+        "state": "running",
+        "attention": null,
+        "needs_count": 0,
+        "archived": false,
+        "created_by": {
+          "kind": "bot",
+          "profile": "atlas",
+          "label": "Atlas",
+          "session": "fb4d759a",
+          "client": null
+        },
+        "origin": {
+          "kind": "chat",
+          "session": "fb4d759a",
+          "url": null,
+          "ref": null,
+          "title": null
+        },
+        "host": {
+          "id": "local",
+          "kind": "local",
+          "label": "Mi servidor"
+        },
+        "folder": "/home/me/work/tienda",
+        "worktree": {
+          "path": "/home/me/work/tienda/.worktrees/arreglar-el-inicio-de-sesion",
+          "branch": "hermes/arreglar-el-inicio-de-sesion",
+          "base": "main",
+          "repo_root": "/home/me/work/tienda",
+          "created": true
+        },
+        "permissions": "edits",
+        "apps": {
+          "mcp": []
+        },
+        "agents": [
+          {
+            "session": "cas_C0deAAAAAAAAAAAAAAAAAA",
+            "agent": "claude",
+            "label": "Claude Code",
+            "mark": "claudecode-color.svg",
+            "role": "code",
+            "parent": null,
+            "subagent_id": null,
+            "depth": null,
+            "permissions": "edits",
+            "task": null,
+            "permission_notes": [],
+            "state": "running",
+            "turn": "running",
+            "steer": "native",
+            "apps": "none",
+            "helpers": {
+              "request": "on",
+              "native": "activity"
+            },
+            "account": "trabajo"
+          },
+          {
+            "session": "cas_Rev1ewAAAAAAAAAAAAAAAA",
+            "agent": "codex",
+            "label": "Codex",
+            "mark": "codex-color.svg",
+            "role": "review",
+            "parent": null,
+            "subagent_id": null,
+            "depth": null,
+            "permissions": "edits",
+            "task": null,
+            "permission_notes": [],
+            "state": "stopped",
+            "turn": "idle",
+            "steer": "native",
+            "apps": "none",
+            "helpers": {
+              "request": "unavailable",
+              "native": "activity"
+            },
+            "account": null
+          },
+          {
+            "session": "cas_0penC0deAAAAAAAAAAAAAA",
+            "agent": "opencode",
+            "label": "OpenCode",
+            "mark": "opencode.svg",
+            "role": "review",
+            "parent": null,
+            "subagent_id": null,
+            "depth": null,
+            "permissions": "edits",
+            "task": null,
+            "permission_notes": [],
+            "state": "starting",
+            "turn": "idle",
+            "steer": "after_only",
+            "apps": "none",
+            "helpers": {
+              "request": "unavailable",
+              "native": "calls"
+            },
+            "account": null
+          }
+        ],
+        "subagents": [],
+        "helpers": {
+          "running": 0,
+          "waiting": 0,
+          "done": 0,
+          "failed": 0,
+          "total": 0
+        },
+        "stages": [
+          {
+            "kind": "plan",
+            "by": {
+              "kind": "bot",
+              "id": "atlas",
+              "label": "Atlas"
+            },
+            "state": "done",
+            "round": 1,
+            "started_at": 1795800000.0,
+            "ended_at": 1795800020.0,
+            "text": "Corregir la caducidad, máximo 7 días, y probarlo."
+          },
+          {
+            "kind": "code",
+            "by": {
+              "kind": "agent",
+              "id": "cas_C0deAAAAAAAAAAAAAAAAAA",
+              "label": "Claude Code"
+            },
+            "state": "now",
+            "round": 1,
+            "started_at": 1795800021.0,
+            "ended_at": null,
+            "text": null
+          },
+          {
+            "kind": "review",
+            "by": {
+              "kind": "agent",
+              "id": "cas_Rev1ewAAAAAAAAAAAAAAAA",
+              "label": "Codex"
+            },
+            "state": "next",
+            "round": 1,
+            "started_at": null,
+            "ended_at": null,
+            "text": null,
+            "others": [
+              {
+                "kind": "agent",
+                "id": "cas_0penC0deAAAAAAAAAAAAAA",
+                "label": "OpenCode"
+              }
+            ]
+          },
+          {
+            "kind": "save",
+            "by": {
+              "kind": "owner",
+              "id": null,
+              "label": null
+            },
+            "state": "next",
+            "round": 1,
+            "started_at": null,
+            "ended_at": null,
+            "text": null
+          }
+        ],
+        "current": {
+          "stage": 1,
+          "session": "cas_C0deAAAAAAAAAAAAAAAAAA",
+          "kind": "task",
+          "task": "Pasar las pruebas",
+          "tool": null,
+          "since": 1795800109.0
+        },
+        "review": {
+          "round": 1,
+          "max_rounds": 2,
+          "verdict": null
+        },
+        "changes": {
+          "files": 2,
+          "additions": 31,
+          "deletions": 6,
+          "dirty": 2,
+          "ahead": 0,
+          "upstream": true,
+          "checked_at": 1795800109.0
+        },
+        "summary": null,
+        "created_at": 1795800000.0,
+        "updated_at": 1795800140.0,
+        "rev": 51,
+        "brief": "Que la sesión dure 7 días y se renueve con cada visita.",
+        "tests": null
+      },
+      "session": "cas_0penC0deAAAAAAAAAAAAAA"
+    }
+  },
+  "examples": [
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 42,
+        "method": "work.add_agent",
+        "params": {
+          "work": "wrk_Lg1nF1xAAAAAAAAAAAAAAA",
+          "agent": "codex",
+          "role": "code",
+          "task": "Escribe las pruebas de la caducidad.",
+          "client_request_id": "add-91c0"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 42,
+        "result": {
+          "work": {
+            "id": "wrk_Lg1nF1xAAAAAAAAAAAAAAA",
+            "title": "Arreglar el inicio de sesión",
+            "plan": "Corregir la caducidad, máximo 7 días, y probarlo.",
+            "state": "running",
+            "attention": null,
+            "needs_count": 0,
+            "archived": false,
+            "created_by": {
+              "kind": "bot",
+              "profile": "atlas",
+              "label": "Atlas",
+              "session": "fb4d759a",
+              "client": null
+            },
+            "origin": {
+              "kind": "chat",
+              "session": "fb4d759a",
+              "url": null,
+              "ref": null,
+              "title": null
+            },
+            "host": {
+              "id": "local",
+              "kind": "local",
+              "label": "Mi servidor"
+            },
+            "folder": "/home/me/work/tienda",
+            "worktree": {
+              "path": "/home/me/work/tienda/.worktrees/arreglar-el-inicio-de-sesion",
+              "branch": "hermes/arreglar-el-inicio-de-sesion",
+              "base": "main",
+              "repo_root": "/home/me/work/tienda",
+              "created": true
+            },
+            "permissions": "edits",
+            "apps": {
+              "mcp": []
+            },
+            "agents": [
+              {
+                "session": "cas_C0deAAAAAAAAAAAAAAAAAA",
+                "agent": "claude",
+                "label": "Claude Code",
+                "mark": "claudecode-color.svg",
+                "role": "code",
+                "parent": null,
+                "subagent_id": null,
+                "depth": null,
+                "permissions": "edits",
+                "task": null,
+                "permission_notes": [],
+                "state": "running",
+                "turn": "running",
+                "steer": "native",
+                "apps": "none",
+                "helpers": {
+                  "request": "on",
+                  "native": "activity"
+                },
+                "account": "trabajo"
+              },
+              {
+                "session": "cas_C0der2AAAAAAAAAAAAAAAA",
+                "agent": "codex",
+                "label": "Codex",
+                "mark": "codex-color.svg",
+                "role": "code",
+                "parent": null,
+                "subagent_id": null,
+                "depth": null,
+                "permissions": "edits",
+                "task": "Escribe las pruebas de la caducidad.",
+                "permission_notes": [],
+                "state": "running",
+                "turn": "running",
+                "steer": "native",
+                "apps": "none",
+                "helpers": {
+                  "request": "unavailable",
+                  "native": "activity"
+                },
+                "account": null
+              },
+              {
+                "session": "cas_Rev1ewAAAAAAAAAAAAAAAA",
+                "agent": "codex",
+                "label": "Codex",
+                "mark": "codex-color.svg",
+                "role": "review",
+                "parent": null,
+                "subagent_id": null,
+                "depth": null,
+                "permissions": "edits",
+                "task": null,
+                "permission_notes": [],
+                "state": "stopped",
+                "turn": "idle",
+                "steer": "native",
+                "apps": "none",
+                "helpers": {
+                  "request": "unavailable",
+                  "native": "activity"
+                },
+                "account": null
+              }
+            ],
+            "subagents": [],
+            "helpers": {
+              "running": 0,
+              "waiting": 0,
+              "done": 0,
+              "failed": 0,
+              "total": 0
+            },
+            "stages": [
+              {
+                "kind": "plan",
+                "by": {
+                  "kind": "bot",
+                  "id": "atlas",
+                  "label": "Atlas"
+                },
+                "state": "done",
+                "round": 1,
+                "started_at": 1795800000.0,
+                "ended_at": 1795800020.0,
+                "text": "Corregir la caducidad, máximo 7 días, y probarlo."
+              },
+              {
+                "kind": "code",
+                "by": {
+                  "kind": "agent",
+                  "id": "cas_C0deAAAAAAAAAAAAAAAAAA",
+                  "label": "Claude Code"
+                },
+                "state": "now",
+                "round": 1,
+                "started_at": 1795800021.0,
+                "ended_at": null,
+                "text": null,
+                "others": [
+                  {
+                    "kind": "agent",
+                    "id": "cas_C0der2AAAAAAAAAAAAAAAA",
+                    "label": "Codex"
+                  }
+                ]
+              },
+              {
+                "kind": "review",
+                "by": {
+                  "kind": "agent",
+                  "id": "cas_Rev1ewAAAAAAAAAAAAAAAA",
+                  "label": "Codex"
+                },
+                "state": "next",
+                "round": 1,
+                "started_at": null,
+                "ended_at": null,
+                "text": null
+              },
+              {
+                "kind": "save",
+                "by": {
+                  "kind": "owner",
+                  "id": null,
+                  "label": null
+                },
+                "state": "next",
+                "round": 1,
+                "started_at": null,
+                "ended_at": null,
+                "text": null
+              }
+            ],
+            "current": {
+              "stage": 1,
+              "session": "cas_C0deAAAAAAAAAAAAAAAAAA",
+              "kind": "task",
+              "task": "Pasar las pruebas",
+              "tool": null,
+              "since": 1795800109.0
+            },
+            "review": {
+              "round": 1,
+              "max_rounds": 2,
+              "verdict": null
+            },
+            "changes": {
+              "files": 2,
+              "additions": 31,
+              "deletions": 6,
+              "dirty": 2,
+              "ahead": 0,
+              "upstream": true,
+              "checked_at": 1795800109.0
+            },
+            "summary": null,
+            "created_at": 1795800000.0,
+            "updated_at": 1795800150.0,
+            "rev": 52,
+            "brief": "Que la sesión dure 7 días y se renueve con cada visita.",
+            "tests": null
+          },
+          "session": "cas_C0der2AAAAAAAAAAAAAAAA"
+        }
+      }
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 70,
+        "method": "work.add_agent",
+        "params": {
+          "work": "wrk_Lg1nF1xAAAAAAAAAAAAAAA",
+          "agent": "codex",
+          "role": "code",
+          "task": "Escribe las pruebas de la caducidad.",
+          "client_request_id": "add-acc-1",
+          "account": "personal"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 70,
+        "result": {
+          "work": {
+            "id": "wrk_Lg1nF1xAAAAAAAAAAAAAAA",
+            "title": "Arreglar el inicio de sesión",
+            "plan": "Corregir la caducidad, máximo 7 días, y probarlo.",
+            "state": "running",
+            "attention": null,
+            "needs_count": 0,
+            "archived": false,
+            "created_by": {
+              "kind": "bot",
+              "profile": "atlas",
+              "label": "Atlas",
+              "session": "fb4d759a",
+              "client": null
+            },
+            "origin": {
+              "kind": "chat",
+              "session": "fb4d759a",
+              "url": null,
+              "ref": null,
+              "title": null
+            },
+            "host": {
+              "id": "local",
+              "kind": "local",
+              "label": "Mi servidor"
+            },
+            "folder": "/home/me/work/tienda",
+            "worktree": {
+              "path": "/home/me/work/tienda/.worktrees/arreglar-el-inicio-de-sesion",
+              "branch": "hermes/arreglar-el-inicio-de-sesion",
+              "base": "main",
+              "repo_root": "/home/me/work/tienda",
+              "created": true
+            },
+            "permissions": "edits",
+            "apps": {
+              "mcp": []
+            },
+            "agents": [
+              {
+                "session": "cas_C0deAAAAAAAAAAAAAAAAAA",
+                "agent": "claude",
+                "label": "Claude Code",
+                "mark": "claudecode-color.svg",
+                "role": "code",
+                "parent": null,
+                "subagent_id": null,
+                "depth": null,
+                "permissions": "edits",
+                "task": null,
+                "permission_notes": [],
+                "state": "running",
+                "turn": "running",
+                "steer": "native",
+                "apps": "none",
+                "helpers": {
+                  "request": "on",
+                  "native": "activity"
+                },
+                "account": "trabajo"
+              },
+              {
+                "session": "cas_C0der2AAAAAAAAAAAAAAAA",
+                "agent": "codex",
+                "label": "Codex",
+                "mark": "codex-color.svg",
+                "role": "code",
+                "parent": null,
+                "subagent_id": null,
+                "depth": null,
+                "permissions": "edits",
+                "task": "Escribe las pruebas de la caducidad.",
+                "permission_notes": [],
+                "state": "running",
+                "turn": "running",
+                "steer": "native",
+                "apps": "none",
+                "helpers": {
+                  "request": "unavailable",
+                  "native": "activity"
+                },
+                "account": "personal"
+              },
+              {
+                "session": "cas_Rev1ewAAAAAAAAAAAAAAAA",
+                "agent": "codex",
+                "label": "Codex",
+                "mark": "codex-color.svg",
+                "role": "review",
+                "parent": null,
+                "subagent_id": null,
+                "depth": null,
+                "permissions": "edits",
+                "task": null,
+                "permission_notes": [],
+                "state": "stopped",
+                "turn": "idle",
+                "steer": "native",
+                "apps": "none",
+                "helpers": {
+                  "request": "unavailable",
+                  "native": "activity"
+                },
+                "account": null
+              }
+            ],
+            "subagents": [],
+            "helpers": {
+              "running": 0,
+              "waiting": 0,
+              "done": 0,
+              "failed": 0,
+              "total": 0
+            },
+            "stages": [
+              {
+                "kind": "plan",
+                "by": {
+                  "kind": "bot",
+                  "id": "atlas",
+                  "label": "Atlas"
+                },
+                "state": "done",
+                "round": 1,
+                "started_at": 1795800000.0,
+                "ended_at": 1795800020.0,
+                "text": "Corregir la caducidad, máximo 7 días, y probarlo."
+              },
+              {
+                "kind": "code",
+                "by": {
+                  "kind": "agent",
+                  "id": "cas_C0deAAAAAAAAAAAAAAAAAA",
+                  "label": "Claude Code"
+                },
+                "state": "now",
+                "round": 1,
+                "started_at": 1795800021.0,
+                "ended_at": null,
+                "text": null,
+                "others": [
+                  {
+                    "kind": "agent",
+                    "id": "cas_C0der2AAAAAAAAAAAAAAAA",
+                    "label": "Codex"
+                  }
+                ]
+              },
+              {
+                "kind": "review",
+                "by": {
+                  "kind": "agent",
+                  "id": "cas_Rev1ewAAAAAAAAAAAAAAAA",
+                  "label": "Codex"
+                },
+                "state": "next",
+                "round": 1,
+                "started_at": null,
+                "ended_at": null,
+                "text": null
+              },
+              {
+                "kind": "save",
+                "by": {
+                  "kind": "owner",
+                  "id": null,
+                  "label": null
+                },
+                "state": "next",
+                "round": 1,
+                "started_at": null,
+                "ended_at": null,
+                "text": null
+              }
+            ],
+            "current": {
+              "stage": 1,
+              "session": "cas_C0deAAAAAAAAAAAAAAAAAA",
+              "kind": "task",
+              "task": "Pasar las pruebas",
+              "tool": null,
+              "since": 1795800109.0
+            },
+            "review": {
+              "round": 1,
+              "max_rounds": 2,
+              "verdict": null
+            },
+            "changes": {
+              "files": 2,
+              "additions": 31,
+              "deletions": 6,
+              "dirty": 2,
+              "ahead": 0,
+              "upstream": true,
+              "checked_at": 1795800109.0
+            },
+            "summary": null,
+            "created_at": 1795800000.0,
+            "updated_at": 1795800150.0,
+            "rev": 52,
+            "brief": "Que la sesión dure 7 días y se renueve con cada visita.",
+            "tests": null
+          },
+          "session": "cas_C0der2AAAAAAAAAAAAAAAA"
+        }
+      },
+      "note": "§10.20: the added agent runs as `account`; helpers it asks for inherit it (same CLI)"
+    }
+  ],
+  "errors": [
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 43,
+        "method": "work.add_agent",
+        "params": {
+          "work": "wrk_Lg1nF1xAAAAAAAAAAAAAAA",
+          "agent": "codex",
+          "role": "code",
+          "client_request_id": "add-a1"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 43,
+        "error": {
+          "code": -32602,
+          "message": "an added coder needs its own part (task)",
+          "data": {
+            "reason": "task_required"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 44,
+        "method": "work.add_agent",
+        "params": {
+          "work": "wrk_Lg1nF1xAAAAAAAAAAAAAAA",
+          "agent": "codex",
+          "role": "review",
+          "permissions": "full",
+          "confirm_full": true,
+          "client_request_id": "add-a2"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 44,
+        "error": {
+          "code": -32000,
+          "message": "an added agent never has more access than its thread",
+          "data": {
+            "reason": "above_parent"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 45,
+        "method": "work.add_agent",
+        "params": {
+          "work": "wrk_Pr0p0sedAAAAAAAAAAAAAA",
+          "agent": "codex",
+          "role": "review",
+          "client_request_id": "add-a3"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 45,
+        "error": {
+          "code": -32000,
+          "message": "this thread has not started: change its team with work.confirm (edits.agents)",
+          "data": {
+            "reason": "refused"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 46,
+        "method": "work.add_agent",
+        "params": {
+          "work": "wrk_Lg1nF1xAAAAAAAAAAAAAAA",
+          "agent": "gemini",
+          "role": "review",
+          "client_request_id": "add-a4"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 46,
+        "error": {
+          "code": -32000,
+          "message": "Gemini CLI is not available here (not_installed)",
+          "data": {
+            "reason": "refused"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 71,
+        "method": "work.add_agent",
+        "params": {
+          "work": "wrk_Lg1nF1xAAAAAAAAAAAAAAA",
+          "agent": "opencode",
+          "role": "review",
+          "account": "trabajo",
+          "client_request_id": "add-acc-2"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 71,
+        "error": {
+          "code": -32000,
+          "message": "OpenCode does not run with Console Code accounts",
+          "data": {
+            "reason": "refused"
+          }
+        }
+      }
+    }
+  ],
+  "notes": "§10.4, mockup f4 «Añadir un agente». [SOLO DUEÑO]: not on the bot's or the helpers' channel. The agent gets the thread's folder/worktree, host (trusted again), apps and permissions (`permissions` only lower or equal; `full` still needs confirm_full and is never above the thread, so a bot's thread stays ask/edits). A `code` needs `task` and gets the brief plus its part at once (a reviewing/done/failed/stopped thread goes back to running from a new code step); a `review` is asked at the next review, at once if the thread is reviewing, and a done/failed/stopped thread starts a review round with the whole review team. Same client_request_id = same agent (stored with the thread). No free slot (§9.7): the agent waits like the others. §10.20: `account` (feature `accounts`), as in work.create: owner only, this server only."
+}

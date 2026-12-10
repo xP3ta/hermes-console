@@ -202,12 +202,17 @@ class _TaskRow extends StatelessWidget {
     required this.item,
     required this.depth,
     required this.dense,
+    this.sheet = false,
     super.key,
   });
 
   final AgentTaskItem item;
   final int depth;
   final bool dense;
+
+  /// In the tasks sheet ([AgentTaskSheetList]): two lines at most, the task
+  /// at work on its own soft band, the done ones dimmed.
+  final bool sheet;
 
   @override
   Widget build(BuildContext context) {
@@ -260,7 +265,9 @@ class _TaskRow extends StatelessWidget {
       ),
       AgentTaskStatus.pending => TextStyle(color: colors.textPrimary),
       AgentTaskStatus.completed => TextStyle(
-        color: colors.textSecondary,
+        color: sheet
+            ? colors.textSecondary.withValues(alpha: 0.75)
+            : colors.textSecondary,
         decoration: TextDecoration.lineThrough,
         decorationColor: colors.textSecondary,
       ),
@@ -270,6 +277,7 @@ class _TaskRow extends StatelessWidget {
       ),
     };
     final indent = (depth > 3 ? 3 : depth) * (dense ? 12.0 : 16.0);
+    final current = sheet && item.status == AgentTaskStatus.inProgress;
     return Semantics(
       container: true,
       label: '${_statusWord(s, item.status)}: ${item.isFallbackContent ? s.i18n131ProfileNoDescription : item.content}',
@@ -277,28 +285,200 @@ class _TaskRow extends StatelessWidget {
       child: Padding(
         padding: EdgeInsets.only(
           left: indent,
-          top: dense ? 2 : 4,
-          bottom: dense ? 2 : 4,
+          top: sheet ? 1 : (dense ? 2 : 4),
+          bottom: sheet ? 1 : (dense ? 2 : 4),
         ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SizedBox(
-              width: iconSize + 2,
-              height: (dense ? 12.0 : 14.0) * 1.35 + 2,
-              child: Center(child: icon),
-            ),
-            SizedBox(width: dense ? 6 : 8),
-            Expanded(
-              child: Text(
-                plainPreview(item.isFallbackContent ? s.i18n131ProfileNoDescription : item.content),
-                style: textStyle.copyWith(
-                  fontSize: dense ? 12 : 14,
-                  height: 1.35,
+        child: DecoratedBox(
+          key: current ? const ValueKey('agent-task-current-band') : null,
+          decoration: BoxDecoration(
+            color: current
+                ? colors.textPrimary.withValues(alpha: 0.07)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Padding(
+            padding: sheet
+                ? const EdgeInsets.symmetric(horizontal: 6, vertical: 7)
+                : EdgeInsets.zero,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: iconSize + 2,
+                  height: (dense ? 12.0 : 14.0) * 1.35 + 2,
+                  child: Center(child: icon),
                 ),
+                SizedBox(width: dense ? 6 : (sheet ? 10 : 8)),
+                Expanded(
+                  child: Text(
+                    plainPreview(
+                      item.isFallbackContent
+                          ? s.i18n131ProfileNoDescription
+                          : item.content,
+                    ),
+                    maxLines: sheet ? 2 : null,
+                    overflow: sheet ? TextOverflow.ellipsis : null,
+                    style: textStyle.copyWith(
+                      fontSize: dense ? 12 : 14,
+                      height: 1.35,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The tasks sheet's title: «Tareas · 1 de 5», and «· listo» once nothing
+/// is open. Cancelled tasks count on neither side ([AgentTaskList.total]).
+String agentTaskSheetTitle(Strings s, AgentTaskList tasks) {
+  final title = s.agentTasksSheetTitle(tasks.done, tasks.total);
+  return tasks.isFinished ? '$title · ${s.agentTasksSheetReady}' : title;
+}
+
+/// The tasks sheet's progress bar, under its title: green, as the maqueta
+/// of 08-dic, how far the plan went; full once it is all done.
+class AgentTaskSheetProgress extends StatelessWidget {
+  const AgentTaskSheetProgress({required this.tasks, super.key});
+
+  final AgentTaskList tasks;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).hermes;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(3),
+      child: LinearProgressIndicator(
+        key: const ValueKey('agent-task-sheet-progress'),
+        value: tasks.isFinished ? 1 : tasks.progress,
+        minHeight: 5,
+        backgroundColor: colors.divider,
+        color: colors.success,
+      ),
+    );
+  }
+}
+
+/// The tasks sheet's list (maqueta of 08-dic): «En curso» (the task at
+/// work, on its band, its circle spinning), «Pendientes · N», «Hechas · N»
+/// (struck through and dimmed), and the cancelled ones last. Each task in
+/// two lines at most. Once nothing is open, the done tasks alone, with no
+/// sections. One column: the sheet scrolls it under its title and bar.
+class AgentTaskSheetList extends StatelessWidget {
+  const AgentTaskSheetList({required this.tasks, super.key});
+
+  final AgentTaskList tasks;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Strings.of(context);
+    final colors = Theme.of(context).hermes;
+    List<AgentTaskRow> of(AgentTaskStatus status) => [
+      for (final row in tasks.rows)
+        if (row.item.status == status) row,
+    ];
+    final current = of(AgentTaskStatus.inProgress);
+    final pending = of(AgentTaskStatus.pending);
+    final done = of(AgentTaskStatus.completed);
+    final cancelled = of(AgentTaskStatus.cancelled);
+    final sections = !tasks.isFinished;
+    Widget rows(List<AgentTaskRow> rows) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final row in rows)
+          _TaskRow(
+            key: ValueKey('agent-task-row-${row.item.id}'),
+            item: row.item,
+            depth: row.depth,
+            dense: false,
+            sheet: true,
+          ),
+      ],
+    );
+    Widget section(String key, String title, List<AgentTaskRow> list) =>
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (sections) _SheetSectionTitle(keyName: key, title: title),
+            rows(list),
+          ],
+        );
+    return KeyedSubtree(
+      key: const ValueKey('agent-task-sheet-list'),
+      child: Column(
+        key: const ValueKey('agent-task-checklist'),
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (current.isNotEmpty)
+            section(
+              'agent-task-section-current',
+              s.agentTasksSectionCurrent,
+              current,
+            ),
+          if (pending.isNotEmpty)
+            section(
+              'agent-task-section-pending',
+              s.agentTasksSectionPending(pending.length),
+              pending,
+            ),
+          if (done.isNotEmpty)
+            section(
+              'agent-task-section-done',
+              s.agentTasksSectionDone(done.length),
+              done,
+            ),
+          if (cancelled.isNotEmpty)
+            section(
+              'agent-task-section-cancelled',
+              s.agentTasksSectionCancelled(cancelled.length),
+              cancelled,
+            ),
+          if (tasks.omitted > 0)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(6, 6, 6, 0),
+              child: Text(
+                s.agentTasksMore(tasks.omitted),
+                style: TextStyle(fontSize: 12, color: colors.textSecondary),
               ),
             ),
-          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// A section's small title in the tasks sheet: «Pendientes · 3».
+class _SheetSectionTitle extends StatelessWidget {
+  const _SheetSectionTitle({required this.keyName, required this.title});
+
+  final String keyName;
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).hermes;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 12, 4, 4),
+      child: Semantics(
+        header: true,
+        child: Text(
+          title,
+          key: ValueKey(keyName),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w600,
+            letterSpacing: 0.6,
+            color: colors.textSecondary,
+          ),
         ),
       ),
     );

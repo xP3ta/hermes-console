@@ -1,13 +1,16 @@
 // Foot glass: the chat foot scrim leaves the smoked glass's still pieces
-// alone (HermesScrimHoles), so their one blur takes the real content under
-// them; the gaps keep the scrim, and without a frosting toned strip the
-// scrim paints exactly as before. ChatScreen's wiring is out of scope.
+// alone (HermesScrimHoles) only while a toned strip frosts; the gaps keep
+// the scrim, and without a frosting toned strip the scrim paints exactly
+// as before. solido-1459 (the owner: solid surfaces like the official app, the
+// same on every phone): no strip frosts any more, so the toned foot opens
+// no hole and the scrim is whole, whatever the policy. The channel itself
+// still cuts what a source publishes. ChatScreen's wiring is out of scope.
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart'
-    show RenderObject, RenderRepaintBoundary;
+    show BackdropFilterLayer, RenderObject, RenderRepaintBoundary;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/design/edges.dart' show HermesBottomScrim;
 import 'package:hermes_android/core/design/glass_strip.dart';
@@ -264,24 +267,20 @@ void main() {
     expect(holes.isEmpty, isTrue);
   });
 
-  testWidgets('a frosting toned strip opens a hole 4 dp inside its still '
-      'piece', (tester) async {
+  testWidgets('a toned strip never frosts and opens no hole under its still '
+      'piece (solido-1459)', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(400, 800);
     addTearDown(tester.view.reset);
     await _withHoles(tester, (holes) async {
       await tester.pumpWidget(_page(holes: holes));
       await tester.pumpAndSettle();
-      final piece = tester.getRect(find.byKey(_piece));
-      expect(holes.bounds, hasLength(1));
-      final hole = holes.bounds.single;
-      final expected = piece.deflate(HermesScrimHoles.inset);
-      expect(hole.left, closeTo(expected.left, 0.01));
-      expect(hole.top, closeTo(expected.top, 0.01));
-      expect(hole.right, closeTo(expected.right, 0.01));
-      expect(hole.bottom, closeTo(expected.bottom, 0.01));
+      expect(find.byKey(_piece), findsOneWidget);
+      expect(tester.layers.whereType<BackdropFilterLayer>(), isEmpty);
+      expect(holes.bounds, isEmpty);
+      expect(holes.isEmpty, isTrue);
       await tester.pumpWidget(const SizedBox.shrink());
-      expect(holes.isEmpty, isTrue, reason: 'a strip that leaves clears them');
+      expect(holes.isEmpty, isTrue, reason: 'nor when the strip leaves');
     });
   });
 
@@ -322,9 +321,10 @@ void main() {
   });
 
   // Review: the first paint of a veto must already be the frame of
-  // before; the holes' own callback comes a frame later.
+  // before; the holes' own callback comes a frame later. solido-1459: the
+  // solid foot opened no hole, so the veto changes no pixel at all.
   testWidgets('the first paint of a veto is the frame of before, byte for '
-      'byte', (tester) async {
+      'byte: the solid foot has no hole (solido-1459)', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(400, 800);
     addTearDown(tester.view.reset);
@@ -333,10 +333,13 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpWidget(_page(holes: holes, shared: true));
       await tester.pumpAndSettle();
-      if (holes != null) expect(holes.isEmpty, isFalse);
+      if (holes != null) expect(holes.isEmpty, isTrue);
+      final before = await _bytes(tester);
       FrostedBackdropPolicy.reducedPerformance.value = true;
       await tester.pump();
-      return _bytes(tester);
+      final vetoed = await _bytes(tester);
+      expect(vetoed, orderedEquals(before), reason: 'a veto changes nothing');
+      return vetoed;
     }
 
     await _withHoles(tester, (holes) async {
@@ -346,14 +349,13 @@ void main() {
       await tester.pumpAndSettle();
       await tester.pumpWidget(_page(holes: holes, shared: true));
       await tester.pumpAndSettle();
-      expect(holes.isEmpty, isTrue, reason: 'closed after the veto settles');
+      expect(holes.isEmpty, isTrue, reason: 'still none after the veto');
       await tester.pumpWidget(const SizedBox.shrink());
     });
   });
 
-  testWidgets('the first paint after a piece moves cuts no stale hole', (
-    tester,
-  ) async {
+  testWidgets('the first paint after a piece moves cuts no stale hole, and '
+      'the solid foot opens none once it stays (solido-1459)', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(400, 800);
     addTearDown(tester.view.reset);
@@ -361,7 +363,7 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpWidget(_page(holes: holes, shared: true));
       await tester.pumpAndSettle();
-      if (holes != null) expect(holes.isEmpty, isFalse);
+      if (holes != null) expect(holes.isEmpty, isTrue);
       // The piece moves up 16 dp; its old hole would hang below it.
       await tester.pumpWidget(_page(holes: holes, lift: 40, shared: true));
       return _bytes(tester);
@@ -372,16 +374,21 @@ void main() {
       final moved = await firstMovedFrame(null);
       // That very paint is the scene without holes: no stale hole anywhere.
       expect(before, orderedEquals(moved));
-      // Once the piece stays, the hole opens at its new place.
+      // Once the piece stays at its new place, still no hole: the strip
+      // that would publish it never frosts (solido-1459).
       await tester.pumpWidget(const SizedBox.shrink());
-      // The shared host: the piece moves inside the strip, which repaints
-      // and publishes; a sibling strip moved whole would not (fail-closed).
+      // The shared host: the piece moves inside the strip, which repaints.
       await tester.pumpWidget(_page(holes: holes, shared: true));
       await tester.pumpAndSettle();
-      final at24 = holes.bounds.single;
+      expect(holes.bounds, isEmpty);
+      final at24 = tester.getRect(find.byKey(_piece));
       await tester.pumpWidget(_page(holes: holes, lift: 40, shared: true));
       await tester.pumpAndSettle();
-      expect(holes.bounds.single.top, closeTo(at24.top - 16, 0.01));
+      expect(holes.bounds, isEmpty);
+      expect(
+        tester.getRect(find.byKey(_piece)).top,
+        closeTo(at24.top - 16, 0.01),
+      );
       await tester.pumpWidget(const SizedBox.shrink());
     });
   });
@@ -395,9 +402,9 @@ void main() {
     await _withHoles(tester, (holes) async {
       await tester.pumpWidget(_page(holes: holes, scrimOwnPass: true));
       await tester.pumpAndSettle();
-      // The strip publishes, but a cached scrim layer could keep a stale
-      // hole: fail-closed, the scrim stays whole.
-      expect(holes.isEmpty, isFalse);
+      // A cached scrim layer could keep a stale hole: fail-closed, the
+      // scrim stays whole. solido-1459: the solid strip publishes none.
+      expect(holes.isEmpty, isTrue);
       final withChannel = await _bytes(tester);
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpWidget(_page(scrimOwnPass: true));
@@ -407,38 +414,28 @@ void main() {
     });
   });
 
-  // Review: the automatic opening must cut in the shared pass, not only
-  // be published. Same scene with and without the channel: the piece's
-  // inside differs (its blur now frosts content without scrim), the gaps
-  // are identical.
-  testWidgets('in the shared pass the automatic hole really cuts', (
-    tester,
-  ) async {
+  // Review: the automatic opening had to cut in the shared pass, not only
+  // be published. solido-1459: the solid foot opens none. Same scene with
+  // and without the channel: identical, the piece's inside and the gaps.
+  testWidgets('in the shared pass the solid foot cuts no hole '
+      '(solido-1459)', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(400, 800);
     addTearDown(tester.view.reset);
     await _withHoles(tester, (holes) async {
       await tester.pumpWidget(_page(holes: holes, shared: true));
       await tester.pumpAndSettle();
-      expect(holes.bounds, hasLength(1));
-      final piece = tester.getRect(find.byKey(_piece));
+      expect(holes.bounds, isEmpty);
+      expect(tester.layers.whereType<BackdropFilterLayer>(), isEmpty);
       final withHoles = await _bytes(tester);
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpWidget(_page(shared: true));
       await tester.pumpAndSettle();
       final without = await _bytes(tester);
-      int at(int x, int y) => (y * 400 + x) * 4;
-      final inside = at(piece.center.dx.round(), piece.center.dy.round());
-      final gap = at(20, piece.center.dy.round());
       expect(
-        withHoles.sublist(inside, inside + 3),
-        isNot(without.sublist(inside, inside + 3)),
-        reason: 'the hole is cut: the piece frosts content, not scrim',
-      );
-      expect(
-        withHoles.sublist(gap, gap + 3),
-        without.sublist(gap, gap + 3),
-        reason: 'beside the piece the scrim is unchanged',
+        withHoles,
+        orderedEquals(without),
+        reason: 'no hole: the piece and the scrim beside it are unchanged',
       );
       await tester.pumpWidget(const SizedBox.shrink());
     });
@@ -446,10 +443,10 @@ void main() {
 
   // A piece whose contour changes
   // within the same bounds (rectangular to bevelled) must not keep the old
-  // rectangular hole: its first paint cuts the live outline only.
-  testWidgets('a contour changed within the same bounds cuts no old corner', (
-    tester,
-  ) async {
+  // rectangular hole. solido-1459: the solid foot has no hole to keep nor
+  // to cut, before or after the change.
+  testWidgets('a contour changed within the same bounds cuts no old corner '
+      'and no hole at all (solido-1459)', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(400, 800);
     addTearDown(tester.view.reset);
@@ -463,7 +460,7 @@ void main() {
       await tester.pumpWidget(_shapePage(holes: holes, shape: square));
       await tester.pumpAndSettle();
       if (holes != null) {
-        expect(holes.bounds, hasLength(1));
+        expect(holes.bounds, isEmpty);
         published = holes.bounds;
       }
       await tester.pumpWidget(_shapePage(holes: holes, shape: bevel));
@@ -478,16 +475,15 @@ void main() {
       // square hole (4 dp in) but outside the 20 dp bevel: scrim there.
       int at(int x, int y) => (y * 400 + x) * 4;
       final corner = at(56, 726);
-      final centre = at(200, 748);
       expect(
         withChannel.sublist(corner, corner + 3),
         without.sublist(corner, corner + 3),
         reason: 'no old corner cut outside the bevelled piece',
       );
       expect(
-        withChannel.sublist(centre, centre + 3),
-        isNot(without.sublist(centre, centre + 3)),
-        reason: 'the live bevelled hole still cuts',
+        withChannel,
+        orderedEquals(without),
+        reason: 'no hole: the bevelled piece paints as without the channel',
       );
     });
   });

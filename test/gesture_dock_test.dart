@@ -14,13 +14,12 @@
 // | scrolling the screen          | nothing: the dock never hides itself  |
 // | keyboard open                 | the dock steps aside                  |
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show BackdropFilterLayer, ClipPathLayer;
+import 'package:flutter/rendering.dart' show BackdropFilterLayer;
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/config/feature_flags.dart';
 import 'package:hermes_android/core/design/tokens.dart';
 import 'package:hermes_android/core/design/glass_strip.dart';
-import 'package:hermes_android/core/design/smoked_glass.dart';
 import 'package:hermes_android/core/models/dock_config.dart' show DockStyle;
 import 'package:hermes_android/core/services/ssh_profile_presence.dart';
 import 'package:hermes_android/core/shell/dock_geometry.dart';
@@ -615,13 +614,14 @@ void main() {
             : (widget as Container).decoration;
         if (decoration is BoxDecoration) {
           expect(decoration.boxShadow ?? const <BoxShadow>[], isEmpty);
-          // The active item's glow (a radial gradient from its bottom edge,
-          // no solid fill) is the one gradient a tab may carry.
+          // No gradient at all (L3, solid): the active item is a flat
+          // accent pill at the alpha the glow had under the icon.
+          expect(decoration.gradient, isNull);
           if (widget.key == const ValueKey('gesture-dock-active')) {
-            expect(decoration.color, isNull);
-            expect(decoration.gradient, isA<RadialGradient>());
-          } else {
-            expect(decoration.gradient, isNull);
+            expect(
+              decoration.color!.a,
+              closeTo(HermesGel.dockGlowMidAlpha, 1e-6),
+            );
           }
         }
       }
@@ -836,10 +836,11 @@ void main() {
       await _finish(tester);
     });
 
-    // QA 9709 (the owner): the dock is real glass by default, with the costs of
-    // glass kept as rules: one blur for the whole dock (BOTH visible pieces), a moderate sigma, in its own repaint boundary,
-    // and an opaque dock when asked to.
-    testWidgets('the pill and «+» share the dock\'s one glass layer; '
+    // QA 9709 (the owner): one shared band for the whole dock (BOTH visible
+    // pieces), in its own repaint boundary, and an opaque dock when asked
+    // to. solido-1459 (the owner): the band is solid like the official app, the
+    // same on every phone: no filter, each piece its tint laid on the page.
+    testWidgets('the pill and «+» share the dock\'s one solid band; '
         'opaque when asked to', (tester) async {
       _phone(tester);
       await tester.pumpWidget(_dock(_Calls()));
@@ -851,48 +852,38 @@ void main() {
           (tester.widget<DecoratedBox>(find.byKey(ValueKey(key))).decoration
                   as BoxDecoration)
               .color;
-      final band = find.descendant(
-        of: find.byType(GestureDock),
-        matching: find.byType(HermesGlassStrip),
-      );
-      expect(band, findsOneWidget, reason: 'one shared material band');
-      // The shared band declares its paint model. A toned band uses its
-      // chrome veil; a legacy band keeps the original DockVisual tint.
-      final tone = tester.widget<HermesGlassStrip>(band).tone;
-      final materialFill = tone?.veilOf(chrome) ?? visual.background;
-      if (tone != null) {
-        expect(
-          tone,
-          HermesSmokedGlass.dockOf(chrome).withVeilFloor(visual.background.a),
-        );
-        expect(tone.veil, greaterThanOrEqualTo(visual.background.a));
-      }
-      expect(tester.renderObject(band).isRepaintBoundary, isTrue);
-      final filters = tester.layers.whereType<BackdropFilterLayer>().toList();
+      // Carril M (barrido de cristal líquido): el dock ya no usa
+      // HermesGlassStrip ni cristal ahumado; pinta opaco dentro de su propia
+      // RepaintBoundary.
       expect(
-        filters,
-        hasLength(1),
-        reason: 'one actual filter for BOTH pieces',
+        find.descendant(
+          of: find.byType(GestureDock),
+          matching: find.byType(HermesGlassStrip),
+        ),
+        findsNothing,
       );
-      final path = tester.layers
-          .whereType<ClipPathLayer>()
-          .singleWhere((layer) => layer.firstChild is BackdropFilterLayer)
-          .clipPath!;
-      final origin = tester.getTopLeft(band);
+      expect(
+        tester.layers.whereType<BackdropFilterLayer>(),
+        isEmpty,
+        reason: 'no filter for either piece',
+      );
       expect(visual.blurSigma, inInclusiveRange(16, 20));
+      final solid = Color.alphaBlend(visual.background, colors.background);
       for (final key in ['gesture-dock-glass', 'gesture-dock-create-glass']) {
         expect(
-          find.ancestor(of: find.byKey(ValueKey(key)), matching: band),
-          findsOneWidget,
+          find.ancestor(
+            of: find.byKey(ValueKey(key)),
+            matching: find.byType(RepaintBoundary),
+          ),
+          findsWidgets,
+        );
+        expect(
+          HermesGlassStrip.of(tester.element(find.byKey(ValueKey(key)))),
+          isNull,
         );
         final fill = fillOf(key)!;
-        expect(fill.withValues(alpha: 1), materialFill.withValues(alpha: 1));
-        expect(fill.a, greaterThanOrEqualTo(visual.background.a));
-        expect(
-          path.contains(tester.getCenter(find.byKey(ValueKey(key))) - origin),
-          isTrue,
-          reason: '$key lies inside the actual shared filter',
-        );
+        expect(fill, solid);
+        expect(fill.a, 1);
       }
       expect(fillOf('gesture-dock-glass'), fillOf('gesture-dock-create-glass'));
       expect(

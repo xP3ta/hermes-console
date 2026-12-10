@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../../theme/app_theme.dart';
 import '../console_loader.dart';
+import '../themed_system_bars.dart';
 
 /// Longest a page may take to come back from the native renderer: one that
 /// does not is a failure the viewer says, not a spinner for ever.
@@ -37,7 +38,10 @@ class PdfDocumentView extends StatefulWidget {
   final Widget fallback;
 
   /// Test seam: renders page [index] of the stored document [key].
-  final Future<({Uint8List png, int pageCount})?> Function(String key, int index)?
+  final Future<({Uint8List png, int pageCount})?> Function(
+    String key,
+    int index,
+  )?
   renderPage;
 
   /// Largest document handed to the renderer.
@@ -82,7 +86,10 @@ class _PdfDocumentViewState extends State<PdfDocumentView> {
     }
   }
 
-  Future<({Uint8List png, int pageCount})?> _render(String key, int index) async {
+  Future<({Uint8List png, int pageCount})?> _render(
+    String key,
+    int index,
+  ) async {
     final custom = widget.renderPage;
     if (custom != null) return custom(key, index);
     final response = await _channel
@@ -152,10 +159,10 @@ class _PdfDocumentViewState extends State<PdfDocumentView> {
     final key = _key;
     final future = key == null
         ? Future<Uint8List?>.value()
-        : _render(key, index).then<Uint8List?>(
-            (page) => page?.png,
-            onError: (_) => null,
-          );
+        : _render(
+            key,
+            index,
+          ).then<Uint8List?>((page) => page?.png, onError: (_) => null);
     _remember(index, future);
     return future;
   }
@@ -163,18 +170,21 @@ class _PdfDocumentViewState extends State<PdfDocumentView> {
   void _zoom(Uint8List png) {
     Navigator.of(context).push<void>(
       MaterialPageRoute(
-        builder: (context) => Scaffold(
-          backgroundColor: Colors.black,
-          appBar: AppBar(
+        // Black in any theme: a black navigation bar under it.
+        builder: (context) => SystemBarsOverDark(
+          child: Scaffold(
             backgroundColor: Colors.black,
-            foregroundColor: Colors.white,
-            elevation: 0,
-          ),
-          body: InteractiveViewer(
-            key: const ValueKey('pdf-page-zoom'),
-            minScale: 1,
-            maxScale: 6,
-            child: Center(child: Image.memory(png, gaplessPlayback: true)),
+            appBar: AppBar(
+              backgroundColor: Colors.black,
+              foregroundColor: Colors.white,
+              elevation: 0,
+            ),
+            body: InteractiveViewer(
+              key: const ValueKey('pdf-page-zoom'),
+              minScale: 1,
+              maxScale: 6,
+              child: Center(child: Image.memory(png, gaplessPlayback: true)),
+            ),
           ),
         ),
       ),

@@ -709,6 +709,10 @@ TranscriptMessageIdentity? _desktopTranscriptIdentity(
   return identity.isDurable ? identity : null;
 }
 
+/// Private marker on a stored user row the legacy producer wrote as the
+/// stand-in of a prompt it also reports as `queued`.
+const String queuedPromptPlaceholderKey = '_queuedPromptPlaceholder';
+
 class DesktopSessionReconciler {
   const DesktopSessionReconciler();
 
@@ -837,6 +841,45 @@ class DesktopSessionReconciler {
         .where((line) => !_referenceOnlyLine.hasMatch(line.trimRight()))
         .join('\n'),
   );
+
+  /// Index of the row a legacy `session.resume` stores for the prompt it ALSO
+  /// reports as `queued` (tui_gateway `_queued_prompt` placeholder: a user row
+  /// whose `display_metadata` is `{"_queued_prompt": true}`, written before the
+  /// live reply). The queued row Console draws from `queued` stands for it, so
+  /// painting both shows the prompt twice (QA 14038). Only an explicitly
+  /// marked row whose text is exactly what `queued` reports is the stand-in,
+  /// and only one: text alone never merges real turns, a marked row nothing
+  /// reports as queued stays, and a second identical queued prompt stays a
+  /// historical row. Null when there is nothing to hide.
+  static int? queuePlaceholderIndex(
+    List<DesktopSessionMessage> rows,
+    String? queuedUser,
+  ) {
+    final wanted = _comparablePromptText(queuedUser);
+    if (wanted.isEmpty) return null;
+    for (var index = 0; index < rows.length; index++) {
+      final row = rows[index];
+      if (row.role != DesktopSessionMessageRole.user) continue;
+      if (!isQueuedPromptPlaceholderMetadata(row.displayMetadata)) continue;
+      if (_comparablePromptText(row.text ?? row.content) == wanted) {
+        return index;
+      }
+    }
+    return null;
+  }
+
+  /// `display_metadata` the legacy producer puts on its queue stand-in row.
+  static bool isQueuedPromptPlaceholderMetadata(Object? metadata) {
+    var value = metadata;
+    if (value is String) {
+      try {
+        value = jsonDecode(value);
+      } on FormatException {
+        return false;
+      }
+    }
+    return value is Map && value['_queued_prompt'] == true;
+  }
 
   /// Whether the rows a resume answered with already hold the prompt of the
   /// running turn (`inflight.user`), so no live copy of it is painted.
@@ -1005,8 +1048,9 @@ class DesktopSessionReconciler {
   /// snapshot no debe volver a emitirlas.
   static _LiveUserProjectionPlan _firstOpenTurnPlan(
     List<Map<String, dynamic>> chronological,
-    List<String> liveUsers,
-  ) {
+    List<String> liveUsers, {
+    DateTime? turnStartedAt,
+  }) {
     var terminalBoundary = -1;
     for (var index = 0; index < chronological.length; index++) {
       if (_isDurableTerminalAssistant(chronological[index])) {
@@ -1030,7 +1074,35 @@ class DesktopSessionReconciler {
     final hasOpenActivity = chronological
         .skip(inputIndex + 1)
         .any(_isDurableOpenTurnActivity);
-    if (!hasOpenActivity) return _LiveUserProjectionPlan.none;
+    if (!hasOpenActivity) {
+      // A first turn that is still only streaming text has stored nothing but
+      // its prompt. Equal text alone proves nothing (an older unanswered
+      // prompt can read the same: fail closed, `live_tail_authority_matrix`),
+      // but `prompt.submit` persists the opener right AFTER the runtime marks
+      // the turn started (real v0.23.4: row 49 ms after `turn_started_at`),
+      // so the only stored row of the open turn, last, with the same text and
+      // stamped after the turn began IS this turn's prompt (QA 14038: REST
+      // rows met a live `inflight` and the opener was painted twice).
+      final storedAt = openInputs.length == 1
+          ? _projectedTimestamp(chronological[inputIndex])
+          : null;
+      final provedPrompt =
+          turnStartedAt != null &&
+          storedAt != null &&
+          storedAt.isAfter(turnStartedAt) &&
+          inputIndex == chronological.length - 1 &&
+          liveUsers.isNotEmpty &&
+          _whitespaceNormalizedPrompt(
+                chronological[inputIndex]['content']?.toString() ?? '',
+              ) ==
+              _whitespaceNormalizedPrompt(liveUsers.first);
+      return provedPrompt
+          ? const _LiveUserProjectionPlan(
+              representedPrefixLength: 1,
+              proof: _LiveUserProjectionProof.openTurn,
+            )
+          : _LiveUserProjectionPlan.none;
+    }
     if (openInputs.length == 1) {
       return const _LiveUserProjectionPlan(
         representedPrefixLength: 1,
@@ -1163,7 +1235,11 @@ class DesktopSessionReconciler {
       bridgeOwnedLiveUser,
     );
     if (anchorIndex == null) {
-      return _firstOpenTurnPlan(chronological, liveUsers);
+      return _firstOpenTurnPlan(
+        chronological,
+        liveUsers,
+        turnStartedAt: turnStartedAt,
+      );
     }
     final anchored = _anchoredLiveUserProjectionPlan(
       chronological,
@@ -1401,11 +1477,21 @@ class DesktopSessionReconciler {
     bool bridgeOwnedLiveUser = false,
     bool retainMediaEvidence = false,
   }) {
+    final queuePlaceholder = snapshot.messagesProvided
+        ? queuePlaceholderIndex(snapshot.messages, snapshot.queued?.user)
+        : null;
+    final storedRows = queuePlaceholder == null
+        ? snapshot.messages
+        : <DesktopSessionMessage>[
+            for (var i = 0; i < snapshot.messages.length; i++)
+              if (i != queuePlaceholder) snapshot.messages[i],
+          ];
     final chronological = snapshot.messagesProvided
         ? <Map<String, dynamic>>[
             for (var index = 0; index < snapshot.messages.length; index++)
-              ..._projectPersistedMessage(
-                snapshot.messages[index],
+              if (index != queuePlaceholder)
+                ..._projectPersistedMessage(
+                  snapshot.messages[index],
                 runtimeSessionId: snapshot.runtimeSessionId,
                 ordinal: snapshot.messages[index].serverOrdinal ?? index,
                 retainMediaEvidence: retainMediaEvidence,
@@ -1422,6 +1508,19 @@ class DesktopSessionReconciler {
       chronological.removeWhere(
         (message) => message['_desktopSnapshotKind'] == 'inflight',
       );
+      // Rows read over REST carry the producer's queue stand-in as the private
+      // [queuedPromptPlaceholderKey]; `queued` draws that prompt (see
+      // [queuePlaceholderIndex]).
+      final wanted = _comparablePromptText(snapshot.queued?.user);
+      if (wanted.isNotEmpty) {
+        final stand = chronological.indexWhere(
+          (message) =>
+              message['role'] == 'user' &&
+              message[queuedPromptPlaceholderKey] == true &&
+              _comparablePromptText(message['content']) == wanted,
+        );
+        if (stand >= 0) chronological.removeAt(stand);
+      }
     }
 
     // A failed inflight the durable rows already settled is not this turn's
@@ -1454,7 +1553,7 @@ class DesktopSessionReconciler {
         snapshot.messagesProvided &&
             hasInflightUser &&
             inflight!.corrections.isEmpty
-        ? !storedRowsHoldInflightPrompt(snapshot.messages, inflightUser!)
+        ? !storedRowsHoldInflightPrompt(storedRows, inflightUser!)
         : liveUserPlan.emits(0);
     // Recovery of a turn this client submitted: the open turn's optimistic
     // row IS the prompt the runtime now reports as `inflight.user`. The

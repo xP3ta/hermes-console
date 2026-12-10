@@ -245,6 +245,9 @@ Future<void> _send(WidgetTester tester, String text) async {
   // animation finish.
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 300));
+  // The stacking settles one frame later since v30's flat send (same final
+  // height): give it that frame before the tap.
+  await tester.pump(const Duration(milliseconds: 300));
   expect(send.hitTestable(), findsOneWidget);
   await tester.tap(send);
   await _flush(tester);

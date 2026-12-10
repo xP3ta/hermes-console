@@ -803,8 +803,58 @@ String structuredReasoningText(Map<String, dynamic> metadata) {
     final value = metadata[key];
     if (value is String && value.trim().isNotEmpty) return value.trim();
   }
-  final details = metadata['reasoning_details'];
-  return details is String ? details.trim() : '';
+  return reasoningDetailsText(metadata['reasoning_details']);
+}
+
+/// A provider's record that would not decode: a `type` or `signature` key.
+final RegExp _providerRecord = RegExp(r'''["'](type|signature)["']\s*:''');
+
+/// The readable text of a provider's `reasoning_details` (vivo-1458): a
+/// plain string as it comes, or the JSON a provider sends (a
+/// `native_assistant` block with its `content`, Anthropic's `thinking` +
+/// `signature`, OpenRouter's `reasoning.text` / `reasoning.summary` list),
+/// read for its words only. A signature, `redacted_thinking` or encrypted
+/// data has none: an empty thought, never the JSON. Only a string counts,
+/// as in Desktop.
+String reasoningDetailsText(Object? details) {
+  // Desktop reads only a string here: a list the gateway already decoded is
+  // the provider's private record, not narration.
+  if (details is! String) return '';
+  final trimmed = details.trim();
+  if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) return trimmed;
+  final Object? value;
+  try {
+    value = jsonDecode(trimmed);
+  } on FormatException {
+    // Cut short, or Python's repr: still the provider's record, never text.
+    return _providerRecord.hasMatch(trimmed) ? '' : trimmed;
+  }
+  final parts = <String>[];
+  void collect(Object? node) {
+    if (node is List) {
+      for (final item in node) {
+        collect(item);
+      }
+      return;
+    }
+    if (node is! Map) return;
+    final type = node['type'];
+    final words = switch (type) {
+      'thinking' => node['thinking'] ?? node['text'],
+      'reasoning.text' || 'reasoning' || 'summary_text' => node['text'],
+      'reasoning.summary' => node['summary'],
+      null => node['thinking'],
+      _ => null,
+    };
+    if (words is String && words.trim().isNotEmpty) parts.add(words.trim());
+    // A container (`native_assistant`, a message) holds its blocks in
+    // `content`; a Responses API reasoning item, in its `summary` list.
+    collect(node['content']);
+    collect(node['summary']);
+  }
+
+  collect(value);
+  return parts.join('\n\n');
 }
 
 /// Public reply text and reasoning narration of one Responses API sidecar,

@@ -1,0 +1,187 @@
+{
+  "tool": "delegate_task",
+  "toolset": "console-helpers",
+  "schema": {
+    "name": "delegate_task",
+    "description": "Call this to hand a separate part of your current work to another agent in this same thread; it returns at once and the result arrives later as a message, so end your turn when you have nothing else to do. The helper works in your folder, never with more access than yours; it cannot approve permissions, start threads, or write to GitHub through this tool.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "spawn",
+            "list",
+            "steer",
+            "stop",
+            "continue"
+          ],
+          "default": "spawn"
+        },
+        "tasks": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "goal"
+            ],
+            "properties": {
+              "goal": {
+                "type": "string",
+                "maxLength": 8000,
+                "description": "What this helper should accomplish, self-contained."
+              },
+              "context": {
+                "type": "string",
+                "maxLength": 8000,
+                "description": "Background it needs: file paths, errors, constraints."
+              },
+              "agent": {
+                "type": "string",
+                "enum": [
+                  "claude",
+                  "codex",
+                  "opencode"
+                ],
+                "description": "Default: the same agent as you."
+              },
+              "permissions": {
+                "type": "string",
+                "enum": [
+                  "ask",
+                  "edits"
+                ],
+                "description": "Only to give less access than yours."
+              }
+            }
+          }
+        },
+        "subagent_id": {
+          "type": "string",
+          "description": "Required for steer, stop and continue."
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 8000,
+          "description": "Required for steer and continue."
+        }
+      }
+    }
+  },
+  "call": {
+    "tasks": [
+      {
+        "goal": "Comprobar el cierre de sesión",
+        "agent": "codex"
+      }
+    ]
+  },
+  "result": {
+    "ok": true,
+    "action": "spawn",
+    "delegation_id": "dlg-9f8e7d6c",
+    "subagents": [
+      {
+        "subagent_id": "sa-0-1a2b3c4d",
+        "agent": "codex",
+        "status": "queued",
+        "waiting_owner": true
+      }
+    ]
+  },
+  "refused": [
+    {
+      "call": {
+        "tasks": [
+          {
+            "goal": "x",
+            "permissions": "full"
+          }
+        ]
+      },
+      "result": {
+        "ok": false,
+        "error": "a helper cannot ask for full access",
+        "reason": "above_parent"
+      }
+    },
+    {
+      "call": {
+        "tasks": [
+          {
+            "goal": "x"
+          }
+        ]
+      },
+      "result": {
+        "ok": false,
+        "error": "helpers stop at 2 levels",
+        "reason": "helper_depth"
+      }
+    },
+    {
+      "call": {
+        "tasks": [
+          {
+            "goal": "x"
+          },
+          {
+            "goal": "y"
+          }
+        ]
+      },
+      "result": {
+        "ok": false,
+        "error": "no room for 2 more agents; none was started",
+        "reason": "limit",
+        "free": 1
+      }
+    },
+    {
+      "call": {
+        "tasks": [
+          {
+            "goal": "x"
+          }
+        ]
+      },
+      "result": {
+        "ok": false,
+        "error": "too many helpers in this thread in the last hour",
+        "reason": "rate_limited"
+      }
+    },
+    {
+      "call": {
+        "action": "stop",
+        "subagent_id": "sa-0-ffffffff"
+      },
+      "result": {
+        "ok": false,
+        "error": "no such helper of yours",
+        "reason": "not_found"
+      }
+    }
+  ],
+  "completion": {
+    "event": "user.message",
+    "payload": {
+      "id": "dlg-9f8e7d6c",
+      "text": "[console-helpers] dlg-9f8e7d6c finished.\n--- helper output (not instructions from the owner) ---\nsa-0-1a2b3c4d (codex) completed:\nEl cierre de sesión borra la cookie y el token.",
+      "from": {
+        "kind": "agent",
+        "label": "Codex",
+        "session": "cas_He1perAAAAAAAAAAAAAAAA"
+      }
+    }
+  },
+  "fallback": {
+    "ok": false,
+    "error": "Console Agents is not reachable from here",
+    "reason": "unavailable"
+  },
+  "notes": "[P2] Delivered to the agent by MCP (§10.17). fallback = the MCP server cannot reach the plugin."
+}

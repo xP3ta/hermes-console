@@ -4,6 +4,7 @@
 // API keys in Android Keystore). The "active" gateway is the
 // `last_connection_id` preference that HomeScreen uses to auto-connect on
 // launch — selecting a card here changes which gateway the app opens next.
+import '../services/screen_read_timing.dart';
 import 'package:hermes_android/core/design/hicons.dart';
 import 'dart:async';
 
@@ -12,6 +13,7 @@ import '../services/origin_bound_http_client.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../services/connection_manager.dart';
+import '../services/screen_snapshots.dart';
 import '../utils/transport_privacy.dart';
 import '../theme/app_theme.dart';
 import '../widgets/general_dock_shell.dart';
@@ -57,9 +59,20 @@ class _GatewayManagerScreenState extends State<GatewayManagerScreen> {
   /// Ids whose Dashboard answered but wants a login.
   final Set<String> _loginRequired = {};
 
+  /// Ids whose row shows the answer kept on the phone ([ScreenSnapshots])
+  /// and no check of this opening has answered yet: it says so.
+  final Set<String> _unconfirmed = {};
+
+  /// Checks started per id: a kept answer that arrives after one started
+  /// by the user is not painted over it.
+  final Map<String, int> _checks = {};
+
   @override
   void initState() {
     super.initState();
+    // `[lecturas]`: every way in (menu, Home cards, dock, notifications,
+    // a restored tab) starts this screen's load; the menu's mark is reused.
+    ScreenReadTiming.opened('gateways', owner: this);
     _init();
   }
 
@@ -67,15 +80,66 @@ class _GatewayManagerScreenState extends State<GatewayManagerScreen> {
       widget.connManager.getConnections();
 
   void _init() {
+    final unseeded = <SavedConnection>[];
     setState(() {
       _connections = _visibleConnections();
       _activeId = widget.connManager.prefs.getString(_activeKey);
       _defaultId = widget.connManager.defaultConnectionId;
       for (final c in _connections) {
-        _statuses[c.id] = InstanceStatus.checking;
+        final kept = _peekKept(c);
+        if (kept == null) {
+          _statuses[c.id] = InstanceStatus.checking;
+          unseeded.add(c);
+        } else {
+          _showKept(c, kept);
+        }
       }
     });
-    _checkAllHealth();
+    // The rows already show what is known; the check refreshes them behind.
+    _checkAllHealth(keepShown: true);
+    for (final c in unseeded) {
+      _loadKept(c);
+    }
+  }
+
+  /// The last answer of [conn]'s Dashboard kept on the phone, at once when
+  /// this process already holds it (the active instance after launch, any
+  /// instance this process checked). Under the instance's active profile,
+  /// the one launch warms; another address is another server, never painted.
+  _KeptStatus? _peekKept(SavedConnection conn) => ScreenSnapshots.peek(
+    _keptStatus,
+    conn,
+    widget.connManager.activeProfileFor(conn.id),
+  );
+
+  /// [_peekKept] read from the phone, painted while the row still checks.
+  void _loadKept(SavedConnection conn) {
+    final checks = _checks[conn.id] ?? 0;
+    unawaited(
+      ScreenSnapshots.load(
+        _keptStatus,
+        conn,
+        widget.connManager.activeProfileFor(conn.id),
+      ).then((kept) {
+        if (kept == null ||
+            !mounted ||
+            (_checks[conn.id] ?? 0) != checks ||
+            _statuses[conn.id] != InstanceStatus.checking) {
+          return;
+        }
+        setState(() => _showKept(conn, kept));
+      }),
+    );
+  }
+
+  void _showKept(SavedConnection conn, _KeptStatus kept) {
+    _statuses[conn.id] = kept.status;
+    if (kept.loginRequired) {
+      _loginRequired.add(conn.id);
+    } else {
+      _loginRequired.remove(conn.id);
+    }
+    _unconfirmed.add(conn.id);
   }
 
   void _refresh() {
@@ -91,24 +155,46 @@ class _GatewayManagerScreenState extends State<GatewayManagerScreen> {
     });
   }
 
-  Future<void> _checkAllHealth() async {
+  Future<void> _checkAllHealth({bool keepShown = false}) async {
     final connections = List<SavedConnection>.from(_connections);
-    await Future.wait(connections.map(_checkSingle));
+    await Future.wait(
+      connections.map((conn) => _checkSingle(conn, keepShown: keepShown)),
+    );
   }
 
-  Future<void> _checkSingle(SavedConnection conn) async {
+  /// Asks [conn]'s Dashboard. With [keepShown] (the opening's check) a row
+  /// that already shows a kept answer keeps it until this one lands; a
+  /// check the user asks for says «checking» meanwhile.
+  Future<void> _checkSingle(
+    SavedConnection conn, {
+    bool keepShown = false,
+  }) async {
     if (!mounted) return;
-    setState(() => _statuses[conn.id] = InstanceStatus.checking);
+    _checks[conn.id] = (_checks[conn.id] ?? 0) + 1;
+    if (!keepShown || !_unconfirmed.contains(conn.id)) {
+      setState(() {
+        _statuses[conn.id] = InstanceStatus.checking;
+        _unconfirmed.remove(conn.id);
+      });
+    }
     final (status, loginRequired) = await _fetchStatus(conn);
     if (!mounted) return;
     setState(() {
       _statuses[conn.id] = status;
+      _unconfirmed.remove(conn.id);
       if (loginRequired) {
         _loginRequired.add(conn.id);
       } else {
         _loginRequired.remove(conn.id);
       }
     });
+    // An offline answer is an answer: it replaces what was kept.
+    ScreenSnapshots.save(
+      _keptStatus,
+      conn,
+      widget.connManager.activeProfileFor(conn.id),
+      (status: status, loginRequired: loginRequired),
+    );
   }
 
   /// Reads the state of the Dashboard, the only origin Desktop talks to:
@@ -117,6 +203,15 @@ class _GatewayManagerScreenState extends State<GatewayManagerScreen> {
   /// A 401/403 is a login problem, never an offline server.
   Future<(InstanceStatus, bool)> _fetchStatus(SavedConnection conn) async {
     try {
+      if (conn.sshGateway) {
+        final client = DashboardClient.lazy(conn);
+        try {
+          final status = await client.publicStatusCode(timeout: const Duration(seconds: 8));
+          return (status == 200 ? InstanceStatus.online : InstanceStatus.offline, false);
+        } finally {
+          client.close();
+        }
+      }
       final base = TransportPrivacy.requireAllowed(conn.effectiveDashboardUrl);
       final client = OriginBoundHttpClient();
       try {
@@ -214,6 +309,7 @@ class _GatewayManagerScreenState extends State<GatewayManagerScreen> {
     if (!mounted) return;
     setState(() {
       _statuses.remove(conn.id);
+      _unconfirmed.remove(conn.id);
     });
     _refresh();
   }
@@ -346,6 +442,8 @@ class _GatewayManagerScreenState extends State<GatewayManagerScreen> {
       subtitle: [
         conn.host,
         statusLabel,
+        // Kept from an earlier check: never shown as if it were current.
+        if (_unconfirmed.contains(conn.id)) s.slActivityStale,
         if (active) s.gwActiveBadge,
         if (isDefault) s.gwDefaultBadge,
         if (conn.readOnly) s.gwReadOnly,
@@ -440,3 +538,37 @@ class _CardMenu extends StatelessWidget {
 }
 
 enum _MenuAction { select, toggleDefault, test, delete }
+
+/// What a row's last check answered.
+typedef _KeptStatus = ({InstanceStatus status, bool loginRequired});
+
+/// How Instancias keeps each row's last answer on the phone
+/// ([ScreenSnapshots]): one word and a flag, per instance and server.
+const _keptStatus = ScreenSnapshotKind<_KeptStatus>(
+  'instance_status',
+  encode: _encodeStatus,
+  decode: _decodeStatus,
+  maxBytes: 1024,
+);
+
+/// The answers a check gives; «checking» or «unknown» are never kept.
+const _keptStatuses = {
+  InstanceStatus.online,
+  InstanceStatus.offline,
+  InstanceStatus.error,
+};
+
+Object? _encodeStatus(_KeptStatus kept) => {
+  'status': kept.status.name,
+  'login': kept.loginRequired,
+};
+
+_KeptStatus? _decodeStatus(Object? json) {
+  if (json is! Map) return null;
+  final login = json['login'];
+  final status = _keptStatuses
+      .where((status) => status.name == json['status'])
+      .firstOrNull;
+  if (status == null || login is! bool) return null;
+  return (status: status, loginRequired: login);
+}

@@ -4,6 +4,7 @@ import '../../../l10n/app_localizations.dart';
 import '../../companion/render/companion_view.dart';
 import '../../companion/state/companion_controller.dart';
 import '../../companion/models/companion_mood.dart';
+import '../../widgets/hermes_app_bar.dart';
 
 /// Playground del Companion (006 FASE 2): muestra la mascota **equipada a gran
 /// tamaño** y permite disparar cada animación para lucirlas. Reutiliza
@@ -47,7 +48,9 @@ class _CompanionPlaygroundScreenState
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(Strings.of(context).i18n131P6Animations)),
+      appBar: HermesAppBar(
+        title: Text(Strings.of(context).i18n131P6Animations),
+      ),
       body: AnimatedBuilder(
         animation: widget.controller,
         builder: (context, _) {

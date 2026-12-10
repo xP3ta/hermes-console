@@ -13,6 +13,8 @@ import 'package:uuid/uuid.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../config/flavor.dart';
+import '../console_agents/ui/agents_texts.dart';
+import '../console_agents/ui/agents_url_field.dart';
 import '../design/content.dart' show HermesSelectRow;
 import '../design/hermes_design.dart' as design;
 import '../design/modal.dart' show HermesOption, showHermesOptions;
@@ -22,6 +24,10 @@ import '../services/connection_setup_activity.dart';
 import '../services/dashboard_login_capabilities.dart';
 import '../utils/api_error.dart';
 import '../services/pairing_link.dart';
+import '../services/ssh_gateway_connector.dart';
+import '../services/shared_gateway_pool.dart';
+import '../utils/ssh_error.dart';
+import '../widgets/ssh_host_key_dialog.dart';
 import '../theme/app_theme.dart';
 import '../utils/transport_privacy.dart';
 import 'onboarding/connect_method_cards.dart';
@@ -37,6 +43,7 @@ import '../widgets/secure_screen_scope.dart';
 import 'dashboard_setup_screen.dart';
 import 'dashboard_password_screen.dart';
 import 'qr_scan_screen.dart';
+import 'ssh_credentials_screen.dart';
 import '../feedback/feedback_policy.dart';
 import '../feedback/screen_help.dart';
 
@@ -184,6 +191,9 @@ class _InstanceEditScreenState extends State<InstanceEditScreen> {
   late final TextEditingController _gatewayPortCtrl;
   late final TextEditingController _dashboardPortCtrl;
 
+  // Console Agents (1.5.0, plan D6): explicit URL; empty derives it.
+  late final TextEditingController _agentsUrlCtrl;
+
   // Un pairing puede llegar dos veces (initial link + stream de app_links, o un
   // rebuild mientras se resuelve el primer frame). La huella evita repetir los
   // probes durante esta pantalla.
@@ -278,6 +288,7 @@ class _InstanceEditScreenState extends State<InstanceEditScreen> {
     _gatewayTransport = TransportPrivacy.classify(_gatewayUrlCtrl.text);
     _gatewayTokenCtrl = TextEditingController();
     _dashboardUrlCtrl = TextEditingController(text: init?.dashboardUrl ?? '');
+    _agentsUrlCtrl = TextEditingController(text: init?.agentsUrl ?? '');
     // Preserve the explicit stored mode. Editing a secret never infers a
     // provider or copies the Gateway key into Dashboard authority.
     _dashAuthMode = init?.dashboardAuthMode ?? AuthMode.unknown;
@@ -296,7 +307,7 @@ class _InstanceEditScreenState extends State<InstanceEditScreen> {
     ]) {
       controller.addListener(_dashboardAuthorityChanged);
     }
-    if (init != null) {
+    if (init != null && !init.sshGateway) {
       _detectedMatrix = widget.connManager.loadCapabilities(init.id);
       // Los secretos existentes no se muestran; campo vacío = no cambiar.
       widget.connManager
@@ -379,6 +390,7 @@ class _InstanceEditScreenState extends State<InstanceEditScreen> {
       _dashPassCtrl,
       _gatewayPortCtrl,
       _dashboardPortCtrl,
+      _agentsUrlCtrl,
     ]) {
       c.dispose();
     }
@@ -751,6 +763,9 @@ class _InstanceEditScreenState extends State<InstanceEditScreen> {
           widget.prefill?.onDeviceLoopback ??
           false,
       localChatMode: _localChatMode,
+      // Vacío: se deriva de un Dashboard http que no sea loopback (puerto
+      // 9131; `SavedConnection.effectiveAgentsUrl`).
+      agentsUrl: AgentsUrlField.normalize(_agentsUrlCtrl.text),
       kind: _kindManuallySet ? _kind : suggestInstanceKind(normalized.host),
     );
     if (existing != null &&
@@ -992,6 +1007,14 @@ class _InstanceEditScreenState extends State<InstanceEditScreen> {
       setState(() => _error = Strings.of(context).ieGatewayUrlRequired);
       return;
     }
+    final agentsProblem = AgentsUrlField.problem(_agentsUrlCtrl.text);
+    if (agentsProblem != null) {
+      setState(() {
+        _advancedExpanded = true;
+        _error = AgentsTexts.of(context).urlProblem(agentsProblem);
+      });
+      return;
+    }
     if (widget.verifyChatBeforeSave) {
       await _runProbe();
       if (!mounted) return;
@@ -1044,6 +1067,7 @@ class _InstanceEditScreenState extends State<InstanceEditScreen> {
               lastHealthCheckMs: _detectedMatrix!.checkedAtMs,
               onDeviceLoopback: conn.onDeviceLoopback,
               localChatMode: conn.localChatMode,
+              agentsUrl: conn.agentsUrl,
               kind: conn.kind,
             );
       await widget.connManager.upsertConnection(
@@ -1476,6 +1500,10 @@ class _InstanceEditScreenState extends State<InstanceEditScreen> {
 
   Widget _buildPage(BuildContext context) {
     final s = Strings.of(context);
+    final sshConnection = widget.initial;
+    if (sshConnection?.sshGateway == true) {
+      return _buildSshGatewayPage(sshConnection!, s);
+    }
     final colors = Theme.of(context).hermes;
     final user = _dashUserCtrl.text.trim();
     final normalized = SavedConnection.normalizeHostAndPort(
@@ -1540,6 +1568,25 @@ class _InstanceEditScreenState extends State<InstanceEditScreen> {
             pairingLinkSummary(s, _appliedLink!),
             key: const ValueKey('pairing-link-summary'),
             icon: HIcons.link,
+          ),
+        if (_isNew &&
+            !_showWays &&
+            !widget.signInFirst &&
+            widget.initialLink == null &&
+            widget.prefill == null &&
+            !widget.autoScanQr &&
+            SshGatewayConnector.current != null)
+          design.HermesListGroup(
+            children: [
+              design.HermesListRow(
+                title: s.sshGatewayMode,
+                icon: HIcons.terminal,
+                onTap: () {
+                  _waysDraft.sshGateway = true;
+                  unawaited(_openWay(ConnectWay.ssh));
+                },
+              ),
+            ],
           ),
         if (_showWays) ...[
           _question(s.nacWayPickTitle),
@@ -1724,6 +1771,22 @@ class _InstanceEditScreenState extends State<InstanceEditScreen> {
                 onChanged: (_) => _dropLinkDashboardLoginIfRetargeted(),
                 paste: true,
               ),
+              _field(
+                key: const ValueKey('agents-url-field'),
+                controller: _agentsUrlCtrl,
+                label: s.acpConnectionUrl,
+                // What an empty field means, said where it has three lines
+                // (a hint is one line, and this one has conditions).
+                helper: switch (AgentsUrlField.problem(_agentsUrlCtrl.text)) {
+                  final problem? => AgentsTexts.of(context).urlProblem(problem),
+                  null when _agentsUrlCtrl.text.trim().isEmpty =>
+                    s.acpConnectionUrlHint,
+                  null => null,
+                },
+                autocorrect: false,
+                keyboardType: TextInputType.url,
+                paste: true,
+              ),
               HermesSelectRow(
                 key: const ValueKey('dashboard-manual-auth-mode'),
                 title: s.ieDashboardAuth,
@@ -1860,6 +1923,136 @@ class _InstanceEditScreenState extends State<InstanceEditScreen> {
       ],
     );
   }
+
+  Future<void> _testSshGateway(SavedConnection connection) async {
+    final gateway = SshGatewayConnector.current;
+    if (gateway == null) return;
+    setState(() {
+      _probing = true;
+      _error = null;
+    });
+    try {
+      await gateway.test(
+        connection,
+        (prompt) async =>
+            mounted && await showSshHostKeyDialog(context, prompt),
+      );
+      if (mounted) {
+        // Let a chat in reconnect backoff try again after an explicit test.
+        unawaited(SharedGatewayPool.instance.probeConnection(connection.id));
+        HermesNotice.show(
+          context,
+          message: Strings.of(context).statusConnected,
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        _error = localizedSshGatewayError(Strings.of(context), error);
+      }
+    } finally {
+      if (mounted) setState(() => _probing = false);
+    }
+  }
+
+  Future<void> _saveSshGateway(SavedConnection connection) async {
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      final name = _nameCtrl.text.trim();
+      await widget.connManager.upsertConnection(
+        connection.copyWith(
+          label: name.isEmpty ? connection.host : name,
+          notes: _notesCtrl.text.trim(),
+          readOnly: _readOnly,
+        ),
+      );
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _error = localizedSshGatewayError(Strings.of(context), error);
+        });
+      }
+    }
+  }
+
+  Widget _buildSshGatewayPage(SavedConnection connection, Strings s) =>
+      design.HermesPage(
+        title: connection.label,
+        listKey: const ValueKey('instance-editor-scroll'),
+        children: [
+          HermesInfoBanner(s.sshGatewayForeground, icon: HIcons.terminal),
+          HermesInfoBanner(s.sshGatewayLimits),
+          if (_error != null)
+            HermesInfoBanner(
+              _error!,
+              icon: HIcons.error_outline,
+              tone: Theme.of(context).hermes.error,
+            ),
+          design.HermesListGroup(
+            children: [
+              design.HermesListRow(
+                title: s.sshGatewayMode,
+                subtitle: connection.baseUrl,
+                icon: HIcons.terminal,
+              ),
+              design.HermesListRow(
+                title: s.sshSetupTitle,
+                icon: HIcons.vpn_key_outlined,
+                onTap: _probing || _saving
+                    ? null
+                    : () {
+                        Navigator.of(context).push<bool>(
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                SshCredentialsScreen(connection: connection),
+                          ),
+                        );
+                      },
+              ),
+              design.HermesListRow(
+                title: _probing ? s.ieChecking : s.sTestConnection,
+                icon: HIcons.wifi_tethering,
+                onTap: _probing || _saving
+                    ? null
+                    : () => _testSshGateway(connection),
+              ),
+            ],
+          ),
+          _field(controller: _nameCtrl, label: s.cnxNameLabel),
+          _field(controller: _notesCtrl, label: s.ieNote, maxLines: null),
+          HermesSwitchTile(
+            title: s.ieReadOnly,
+            subtitle: s.ieReadOnlySub,
+            value: _readOnly,
+            onChanged: _saving
+                ? null
+                : (value) => setState(() => _readOnly = value),
+          ),
+          HermesPrimaryButton(
+            key: const ValueKey('instance-save'),
+            label: _saving ? s.ieSaving : s.commonSave,
+            icon: HIcons.save_outlined,
+            onTap: _saving || _probing
+                ? null
+                : () => _saveSshGateway(connection),
+          ),
+          design.HermesListGroup(
+            children: [
+              design.HermesListRow(
+                title: s.sRemoveTitle,
+                destructive: true,
+                icon: HIcons.delete_outline,
+                key: const ValueKey('instance-delete'),
+                onTap: _saving || _probing ? null : _delete,
+              ),
+            ],
+          ),
+        ],
+      );
 }
 
 enum _DiagnosticScope { all, dashboard }

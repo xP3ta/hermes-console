@@ -21,7 +21,38 @@ const Set<String> fileEditToolNames = {'edit_file', 'patch', 'write_file'};
 /// Desktop `fallback-model` `rendersAnsi`.
 const Set<String> terminalOutputToolNames = {'terminal', 'execute_code'};
 
+/// Tool names whose result carries structured web search entries.
+const Set<String> webSearchToolNames = {'web_search'};
+
 bool isFileEditToolName(String name) => fileEditToolNames.contains(name);
+
+bool isWebSearchToolName(String name) => webSearchToolNames.contains(name);
+
+/// One hit from a `web_search` tool result (`data.web[]`).
+final class WebSearchResult {
+  const WebSearchResult({
+    required this.title,
+    required this.url,
+    this.description = '',
+    this.position,
+  });
+
+  final String title;
+  final String url;
+  final String description;
+  final int? position;
+
+  @override
+  bool operator ==(Object other) =>
+      other is WebSearchResult &&
+      other.title == title &&
+      other.url == url &&
+      other.description == description &&
+      other.position == position;
+
+  @override
+  int get hashCode => Object.hash(title, url, description, position);
+}
 
 const int _maxDiffChars = 200 * 1024;
 const int _maxOutputChars = 64 * 1024;
@@ -39,22 +70,42 @@ final class ToolOutputRecord {
   final String? output;
   final int? exitCode;
 
+  /// Structured hits returned by a `web_search` call.
+  final List<WebSearchResult> searchResults;
+
   const ToolOutputRecord({
     required this.toolId,
     required this.name,
     this.files = const [],
     this.output,
     this.exitCode,
+    this.searchResults = const [],
   });
 
   bool get hasDiff => files.isNotEmpty;
   bool get hasOutput => output != null && output!.trim().isNotEmpty;
+  bool get hasSearchResults => searchResults.isNotEmpty;
 
   /// Live `tool.complete` payload.
   static ToolOutputRecord? fromCompletePayload(Map<String, dynamic> payload) {
-    final id = _string(payload['tool_id']);
-    final name = _string(payload['name']);
-    if (id == null || name == null) return null;
+    final explicitName = _string(payload['name']);
+    final fallbackName = explicitName == null
+        ? _string(payload['tool_name']) ?? _string(payload['tool'])
+        : null;
+    final name =
+        explicitName ??
+        (fallbackName != null && isWebSearchToolName(fallbackName)
+            ? fallbackName
+            : null);
+    if (name == null) return null;
+    final id =
+        _string(payload['tool_id']) ??
+        (isWebSearchToolName(name)
+            ? _string(payload['tool_call_id']) ??
+                  _string(payload['call_id']) ??
+                  _string(payload['id'])
+            : null);
+    if (id == null) return null;
     if (payload['error'] != null || payload['status'] == 'error') {
       return null;
     }
@@ -74,11 +125,14 @@ final class ToolOutputRecord {
     final id = _string(row['tool_call_id']);
     final name = _string(row['tool_name']) ?? _string(row['name']);
     if (id == null || name == null) return null;
+    final rawResult = isWebSearchToolName(name)
+        ? _untrustedPayload(row['content'] ?? row['result'] ?? row['output'])
+        : row['content'];
     return _build(
       id: id,
       name: name,
       args: const {},
-      result: _decode(row['content']),
+      result: _decode(rawResult),
       inlineDiff: _storedInlineDiff(row['display_metadata']),
     );
   }
@@ -90,7 +144,9 @@ final class ToolOutputRecord {
     required Object? result,
     String? inlineDiff,
   }) {
-    final record = result is Map<String, dynamic> ? result : const {};
+    final record = result is Map<String, dynamic>
+        ? result
+        : const <String, dynamic>{};
     if (isFileEditToolName(name)) {
       if (record['success'] == false || record['error'] is String) return null;
       final raw =
@@ -140,6 +196,16 @@ final class ToolOutputRecord {
         exitCode: exit,
       );
     }
+    if (isWebSearchToolName(name)) {
+      if (record['success'] == false || record['error'] is String) return null;
+      final hits = _parseWebSearchResults(record);
+      if (hits.isEmpty) return null;
+      return ToolOutputRecord(
+        toolId: id,
+        name: name,
+        searchResults: List<WebSearchResult>.unmodifiable(hits),
+      );
+    }
     return null;
   }
 }
@@ -187,17 +253,62 @@ Map<String, ToolOutputRecord> indexDurableToolOutputs(
   required String toolResultsKey,
 }) {
   final index = <String, ToolOutputRecord>{};
+  final callNames = <String, String>{};
+  void collectCallNames(Map<String, dynamic> row) {
+    final calls = row['tool_calls'];
+    if (calls is List) {
+      for (final raw in calls) {
+        if (raw is! Map) continue;
+        final id = _string(raw['id']) ?? _string(raw['tool_call_id']);
+        final fn = raw['function'];
+        final name =
+            _string(fn is Map ? fn['name'] : null) ??
+            _string(raw['name']) ??
+            _string(raw['tool_name']);
+        if (id != null && name != null) callNames[id] = name;
+      }
+    }
+    final trace = row['_activity_trace'];
+    if (trace is List) {
+      for (final raw in trace) {
+        if (raw is! Map || raw['kind'] != 'tool') continue;
+        final id = _string(raw['id']);
+        final label = _string(raw['label']);
+        if (id != null && label != null) {
+          callNames.putIfAbsent(id, () => label);
+        }
+      }
+    }
+  }
+
   void absorb(Object? raw) {
     if (raw is! Map) return;
     final row = Map<String, dynamic>.from(raw);
-    final name = _string(row['tool_name']) ?? _string(row['name']) ?? '';
-    if (!isFileEditToolName(name) && !terminalOutputToolNames.contains(name)) {
+    final id = _string(row['tool_call_id']);
+    final explicitName = _string(row['tool_name']) ?? _string(row['name']);
+    final inferredName = explicitName == null && id != null
+        ? callNames[id]
+        : null;
+    final name =
+        explicitName ??
+        (inferredName != null && isWebSearchToolName(inferredName)
+            ? inferredName
+            : '');
+    if (!isFileEditToolName(name) &&
+        !terminalOutputToolNames.contains(name) &&
+        !isWebSearchToolName(name)) {
       return;
     }
-    final record = ToolOutputRecord.fromToolRow(row);
+    final normalized = explicitName != null
+        ? row
+        : <String, dynamic>{...row, 'tool_name': name};
+    final record = ToolOutputRecord.fromToolRow(normalized);
     if (record != null) index[record.toolId] = record;
   }
 
+  for (final row in rows) {
+    if (row['role'] == 'assistant') collectCallNames(row);
+  }
   for (final row in rows) {
     final role = row['role'];
     if (role == 'tool') {
@@ -208,6 +319,51 @@ Map<String, ToolOutputRecord> indexDurableToolOutputs(
     }
   }
   return index;
+}
+
+List<WebSearchResult> _parseWebSearchResults(Map<String, dynamic> record) {
+  final data = _map(record['data']);
+  final rawList =
+      data['web'] ??
+      record['web'] ??
+      data['news'] ??
+      data['results'] ??
+      record['results'];
+  if (rawList is! List || rawList.isEmpty) return const [];
+  final hits = <WebSearchResult>[];
+  for (final raw in rawList) {
+    if (raw is! Map) continue;
+    final url = _httpUrl(raw['url']);
+    if (url == null) continue;
+    final title = _string(raw['title'])?.trim() ?? '';
+    final description =
+        _string(raw['description'])?.trim() ??
+        _string(raw['snippet'])?.trim() ??
+        '';
+    final rawPosition = raw['position'];
+    final position = rawPosition is int
+        ? rawPosition
+        : (rawPosition is num ? rawPosition.toInt() : null);
+    hits.add(
+      WebSearchResult(
+        title: title,
+        url: url,
+        description: description,
+        position: position,
+      ),
+    );
+  }
+  return hits;
+}
+
+String? _httpUrl(Object? value) {
+  final raw = _string(value)?.trim();
+  if (raw == null) return null;
+  final uri = Uri.tryParse(raw);
+  if (uri == null) return null;
+  final scheme = uri.scheme.toLowerCase();
+  if ((scheme != 'http' && scheme != 'https') || uri.host.isEmpty) return null;
+  return raw;
 }
 
 String? _string(Object? value) {
@@ -224,6 +380,23 @@ Map<String, dynamic> _map(Object? value) {
     if (decoded is Map<String, dynamic>) return decoded;
   }
   return const {};
+}
+
+final RegExp _untrustedOpen = RegExp(r'^\s*<untrusted_tool_result\b[^>]*>');
+const String _untrustedClose = '</untrusted_tool_result>';
+
+/// A durable `web_search` row as the agent stores it: `<untrusted_tool_result
+/// …>`, a notice, a blank line, the result, then the closing tag (the same
+/// reading as `chat_content_extractor`). Anything else is returned as is.
+Object? _untrustedPayload(Object? value) {
+  if (value is! String) return value;
+  final open = _untrustedOpen.firstMatch(value);
+  if (open == null) return value;
+  final close = value.lastIndexOf(_untrustedClose);
+  if (close <= open.end) return value;
+  final wrapped = value.substring(open.end, close).trim();
+  final start = wrapped.indexOf('\n\n');
+  return start == -1 ? wrapped : wrapped.substring(start + 2);
 }
 
 Object? _decode(Object? value) {

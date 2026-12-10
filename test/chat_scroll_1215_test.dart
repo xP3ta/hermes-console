@@ -1,30 +1,26 @@
 import 'support/live_chat_v4.dart';
 
-import 'package:hermes_android/core/widgets/chat/chat_pinned_prompt_header.dart';
-import 'package:hermes_android/core/design/floating.dart';
-
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:hermes_android/core/widgets/chat/chat_notch.dart';
+import 'package:hermes_android/core/widgets/chat/chat_message_frame.dart'
+    show ChatMessageTimestampReserve;
 import 'package:hermes_android/core/widgets/chat/console_composer.dart';
 import 'package:hermes_android/core/widgets/chat/live_reply_reveal.dart';
-import 'package:hermes_android/core/design/tokens.dart' show HermesChrome;
-import 'package:hermes_android/core/design/glass_strip.dart'
-    show HermesGlassStrip;
+import 'package:hermes_android/core/widgets/chat/message_reaction_bar.dart';
 import 'package:hermes_android/core/widgets/frosted_backdrop.dart'
-    show FrostedBackdrop, FrostedBackdropPolicy, FrostedZone;
+    show FrostedBackdropPolicy;
 import 'package:hermes_android/core/models/desktop_session_snapshot.dart';
+import 'package:hermes_android/core/models/message_reaction.dart';
 import 'package:hermes_android/core/screens/chat_screen.dart';
 import 'package:hermes_android/core/services/active_chat_service.dart';
 import 'package:hermes_android/core/services/app_lock.dart';
@@ -35,10 +31,8 @@ import 'package:hermes_android/core/models/attachment_draft.dart';
 import 'package:hermes_android/core/services/connection_manager.dart';
 import 'package:hermes_android/core/services/font_size_service.dart';
 import 'package:hermes_android/core/services/notifications/notification_service.dart';
-import 'package:hermes_android/core/services/pinned_prompt_prefs.dart';
-import 'package:hermes_android/core/services/reasoning_disclosure_prefs.dart';
+import 'package:hermes_android/core/services/message_reaction_prefs.dart';
 import 'package:hermes_android/core/widgets/generated_image_card.dart';
-import 'package:hermes_android/core/widgets/hermes_notice.dart';
 import 'package:hermes_android/core/services/secure_storage.dart';
 import 'package:hermes_android/core/services/sftp_transfer_service.dart';
 import 'package:hermes_android/core/services/ssh_manager.dart';
@@ -46,20 +40,12 @@ import 'package:hermes_android/core/services/ssh_session_service.dart';
 import 'package:hermes_android/core/services/tui_gateway_client.dart';
 import 'package:hermes_android/core/services/turn_outbox_store.dart';
 import 'package:hermes_android/core/utils/unread_rules.dart';
-import 'package:hermes_android/core/widgets/attachment_card.dart';
 import 'package:hermes_android/main.dart';
 import 'package:hermes_android/core/widgets/floating_chat_header.dart';
-import 'package:hermes_android/core/widgets/island.dart';
-import 'package:hermes_android/core/widgets/workspace/chat_workspace.dart'
-    show chatWorkspaceSplitFits;
 import 'package:hermes_android/core/theme/app_theme.dart';
 
-import 'package:webview_flutter_platform_interface/webview_flutter_platform_interface.dart';
-
 import 'support/bottom_transparency.dart';
-import 'support/fake_webview_platform.dart';
 import 'support/test_api_client.dart';
-import 'package:hermes_android/core/design/hicons.dart';
 
 // ignore: unused_element
 ScrollPosition _primaryVerticalScrollPosition(
@@ -161,6 +147,147 @@ class _StreamingGateway
     if (!_events.isClosed) await _events.close();
   }
 }
+
+/// QA 14039: a legacy viewer (hermes serve v0.23.4 shape) of a live reply with
+/// the next prompt queued behind it. Snapshots follow the real wire: marked
+/// stand-in row + `queued`; once drained the second prompt is a stored row.
+class _ViewerGateway extends _StreamingGateway {
+  /// 0: first turn live, second queued. 1: first sealed, second running.
+  /// 2: both sealed (the successor's end, QA 14047 done2).
+  int phase = 0;
+  bool queuedAtOpen = true;
+
+  /// A new chat: no earlier turns above the first prompt.
+  bool fresh = false;
+
+  static String reply() => [
+    for (var i = 0; i < 12; i++)
+      'PXQ-LIVE-${i.toString().padLeft(2, '0')} ${List.filled(12, 'texto de lectura').join(' ')}.',
+  ].join('\n\n');
+
+  /// The queued turn's reply: two short paragraphs, about 500 dp with its
+  /// header at the Pixel's geometry (QA 14046 trace on the Pixel: h=410).
+  static String successorReply() => [
+    for (var i = 0; i < 2; i++)
+      'PXQ-NEXT-${i.toString().padLeft(2, '0')} ${List.filled(6, 'segunda respuesta').join(' ')}.',
+  ].join('\n\n');
+
+  List<Map<String, dynamic>> old() => [
+    for (var turn = 0; turn < (fresh ? 0 : 30); turn++) ...[
+      {
+        'role': 'user',
+        'text': 'Pregunta histórica $turn con contexto adicional.',
+        'row_id': 100 + turn * 2,
+        'timestamp': 1795000000.0 + turn,
+      },
+      {
+        'role': 'assistant',
+        'text':
+            'Respuesta histórica $turn. Este texto ocupa varias líneas para que '
+            'el historial tenga suficiente recorrido y el lector pueda quedarse a mitad.',
+        'row_id': 101 + turn * 2,
+        'timestamp': 1795000000.5 + turn,
+      },
+    ],
+  ];
+
+  @override
+  Future<DesktopSessionSnapshot> resumeExisting(
+    String storedSessionId, {
+    String profile = '',
+    bool omitMessages = false,
+    bool deferHistory = false,
+  }) async {
+    final drained = phase >= 1;
+    final sealed = phase == 2;
+    return DesktopSessionSnapshot.fromJson(
+      {
+        'session_id': 'runtime-scroll-stress',
+        'session_key': storedSessionId,
+        'messages': [
+          ...old(),
+          {
+            'role': 'user',
+            'text': 'PXQ-FIRST LEGACY',
+            'row_id': 1,
+            'timestamp': 1795563130.2,
+          },
+          if (!drained && queuedAtOpen)
+            {
+              'role': 'user',
+              'text': 'PXQ-SECOND LEGACY',
+              'row_id': 2,
+              'timestamp': 1795563134.5,
+              'display_metadata': {'_queued_prompt': true},
+            },
+          if (drained) ...[
+            {
+              'role': 'assistant',
+              'text': reply(),
+              'row_id': 3,
+              'timestamp': 1795563150.0,
+            },
+            {
+              'role': 'user',
+              'text': 'PXQ-SECOND LEGACY',
+              'row_id': 4,
+              'timestamp': 1795563150.5,
+            },
+            if (sealed)
+              {
+                'role': 'assistant',
+                'text': successorReply(),
+                'row_id': 5,
+                'timestamp': 1795563170.0,
+              },
+          ],
+        ],
+        if (!sealed)
+          'inflight': drained
+              ? {
+                  'user': 'PXQ-SECOND LEGACY',
+                  'assistant': '',
+                  'streaming': true,
+                }
+              : {
+                  'user': 'PXQ-FIRST LEGACY',
+                  'assistant': reply(),
+                  'streaming': true,
+                },
+        if (!drained && queuedAtOpen) 'queued': {'user': 'PXQ-SECOND LEGACY'},
+        if (!sealed) 'turn_started_at': drained ? 1795563150.4 : 1795563130.15,
+        'running': !sealed,
+        'status': sealed ? 'idle' : 'working',
+      },
+      requestedStoredSessionId: storedSessionId,
+      created: false,
+      method: 'session.resume',
+    );
+  }
+}
+
+/// A server that stores reactions (`message.react` confirmed): with the
+/// setting on, every row with a transcript id shows its reaction bar.
+mixin _Reacts on _StreamingGateway implements HermesMessageReactionGateway {
+  @override
+  bool get messageReactionsAvailable => true;
+
+  @override
+  Future<bool> confirmMessageReactions(String runtimeSessionId) async => true;
+
+  @override
+  Future<({int rowId, List<MessageReaction> reactions})> reactToMessage(
+    String runtimeSessionId, {
+    int? rowId,
+    String? newestRole,
+    String? emoji,
+    String? profile,
+  }) async => (rowId: rowId ?? 0, reactions: const <MessageReaction>[]);
+}
+
+class _ReactingViewerGateway extends _ViewerGateway with _Reacts {}
+
+class _ReactingStreamingGateway extends _StreamingGateway with _Reacts {}
 
 /// A draft store that always restores [draft]: the composer opens with it.
 class _OneDraftStore extends ChatDraftStore {
@@ -290,8 +417,6 @@ void main() {
       'onboarding_done': true,
     });
     final prefs = await SharedPreferences.getInstance();
-    await PinnedPromptPrefs.load(prefs);
-    addTearDown(() => PinnedPromptPrefs.debugUse(null));
     final connectionManager = await ConnectionManager.create(prefs);
     final secureStorage = SecureStorage();
     final activeChats = ActiveChatService();
@@ -354,10 +479,13 @@ void main() {
   );
 
   /// fh1215: the transcript runs under the floating header; what the reader
-  /// can see starts below the header's inset.
+  /// can see starts where the transcript keeps clear above its first row.
+  /// L14 (the owner, 05-dic): that is the header's row at rest, and the row and
+  /// its notice lane only while the lane says something; it was always
+  /// [FloatingChatHeader.insetFor] (the lane kept even when empty).
   double readableTop(WidgetTester tester) =>
       tester.getRect(transcript()).top +
-      FloatingChatHeader.insetFor(tester.element(transcript()));
+      (tester.widget<ListView>(transcript()).padding! as EdgeInsets).top;
 
   ScrollController controllerOf(WidgetTester tester) =>
       tester.widget<ListView>(transcript()).controller!;
@@ -397,6 +525,20 @@ void main() {
     await g.close();
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 20));
+  }
+
+  // The side column of ticks (ChatScrubber) is gone from the chat.
+  Finder scrubber() => find.byKey(const ValueKey('chat-scrubber'));
+
+  /// The messages counted while the reader is away from the end.
+  int newCount(WidgetTester tester) =>
+      (tester.state(find.byType(ChatScreen)) as dynamic).debugNewWhileAway.value
+          as int;
+
+  /// The way to the end: a tap on the ↓.
+  Future<void> tapScrollToEnd(WidgetTester tester) async {
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byKey(const ValueKey('console-scroll-to-end')));
   }
 
   List<Map<String, dynamic>> remoteTurn(String id) => [
@@ -482,8 +624,6 @@ void main() {
   // The chat follows only a reader who is pegado al final: one who went up is
   // never carried back by anything but his own «ir al final» or his own send.
   group('scroll-follow: only a reader at the bottom is followed', () {
-    Finder jump() => find.byKey(const ValueKey('chat-scroll-to-bottom'));
-
     Future<void> finishTurn(
       WidgetTester tester,
       _StreamingGateway gateway,
@@ -514,9 +654,7 @@ void main() {
         history: chat.buildHistory(),
       );
       gateway.emit('message.start');
-      gateway.emit('message.delta', {
-        'text': 'Primera línea de la respuesta.',
-      });
+      gateway.emit('message.delta', {'text': 'Primera línea de la respuesta.'});
       await settle(tester);
       return chat;
     }
@@ -553,8 +691,9 @@ void main() {
       // tail, never towards it): what must not happen is being carried down.
       expect(controller.position.pixels, greaterThan(before - 1.5));
       expect(
-        find.byKey(const ValueKey('scroll-to-bottom-visible')),
-        findsOneWidget,
+        controller.position.pixels,
+        greaterThan(150),
+        reason: 'the reader is still far from the end',
       );
       await tearDownChat(tester, gateway);
     });
@@ -578,11 +717,17 @@ void main() {
       await tester.pump(const Duration(seconds: 6));
       expect(tester.getTopLeft(marker).dy, closeTo(markerTop, 1.5));
       expect(controller.position.pixels, greaterThan(150));
-      expect(jump(), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('scroll-to-bottom-visible')),
-        findsOneWidget,
-      );
+      // The way back down is on offer: the ↓ takes the reader back to the
+      // end.
+      await tapScrollToEnd(tester);
+      for (
+        var frame = 0;
+        frame < 60 && controller.position.pixels > 0;
+        frame++
+      ) {
+        await tester.pump(const Duration(milliseconds: 40));
+      }
+      expect(controller.position.pixels, closeTo(0, 0.5));
       await tearDownChat(tester, gateway);
     });
 
@@ -607,10 +752,7 @@ void main() {
           reason: 'back at the bottom the turn is followed again',
         );
       }
-      expect(
-        find.byKey(const ValueKey('scroll-to-bottom-hidden')),
-        findsOneWidget,
-      );
+      expect(newCount(tester), 0, reason: 'at the end nothing is new');
       await finishTurn(tester, gateway, chat);
       expect(controller.position.pixels, closeTo(0, 1.5));
       await tearDownChat(tester, gateway);
@@ -626,10 +768,7 @@ void main() {
       await bounceSettle(tester);
       final controller = controllerOf(tester);
       expect(controller.position.pixels, closeTo(0, 1.5));
-      expect(
-        find.byKey(const ValueKey('scroll-to-bottom-hidden')),
-        findsOneWidget,
-      );
+      expect(newCount(tester), 0, reason: 'at the end nothing is new');
       await chat.send(
         fullText: 'Otro turno',
         model: 'hermes-agent',
@@ -651,7 +790,7 @@ void main() {
       await scrollUp(tester, 300);
       final controller = controllerOf(tester);
       expect(controller.position.pixels, greaterThan(150));
-      await tester.tap(jump());
+      await tapScrollToEnd(tester);
       for (var frame = 0; frame < 30; frame++) {
         await tester.pump(const Duration(milliseconds: 33));
       }
@@ -780,13 +919,8 @@ void main() {
   // ct1215: the live turn tells itself in the transcript (status, thought,
   // tool in hand, plan), so its row grows before the reply has any text.
   group('ct1215 the live turn grows without moving the reader', () {
-    // Mock 137 A: by default the thought is one 48 dp line and the live
-    // turn hardly grows. This group needs a turn that grows, so the thought
-    // opens at six lines while it thinks (the setting off, Console before
-    // 1.4.0) and stays open once a tool follows it (Desktop's latch,
-    // message-parts.tsx:242-255): the stress on the anchor is the same.
-    setUp(() => ReasoningDisclosurePrefs.shared.setCollapsedByDefault(false));
-    tearDown(() => ReasoningDisclosurePrefs.debugUse(null));
+    // Mock 137 A, and since vivo-1458 always (no setting): the thought is
+    // one 48 dp line; the turn still grows by its tools and plan.
 
     Map<String, dynamic> plan() => {
       'revision': 1,
@@ -951,6 +1085,1117 @@ void main() {
       await tearDownChat(tester, gateway);
     });
 
+    /// Scrolls up in short pulls until an older answer is in the view; that
+    /// line is the text being read.
+    Future<Finder> scrollToHistory(WidgetTester tester) async {
+      for (var pull = 0; pull < 30; pull++) {
+        await scrollUp(tester, 260);
+        try {
+          final marker = visibleMarker(tester);
+          if (tester.getTopLeft(marker).dy > readableTop(tester) + 40) {
+            return marker;
+          }
+        } on StateError {
+          // Not there yet.
+        }
+      }
+      return visibleMarker(tester);
+    }
+
+    /// The durable rows Hermes 0.23.4 names for a turn this device sent
+    /// (`message.complete.persisted_turn`, QA 14044 fixture shape).
+    Map<String, dynamic> persistedTurn(int user, int reply) => {
+      'row_ids': [user, reply],
+      'complete': true,
+      'user_row_id': user,
+      'user_row_ids': [user],
+      'final_assistant_row_id': reply,
+    };
+
+    // Known issue (b) of 1.5.0, a turn sent from this device: with reactions
+    // on, the reply's bar appears when the turn ends (its sealed copy gets
+    // the row id from `persisted_turn`), under the reply. A reader scrolled
+    // up to older rows saw them go up by the bar's height.
+    testWidgets(
+      'known issue (b): with reactions on, the bar that appears under the ended reply does not move a reader scrolled up',
+      (tester) async {
+        final store = MessageReactionPrefs.forTesting(null);
+        await store.setEnabled(true);
+        MessageReactionPrefs.debugUse(store);
+        addTearDown(() => MessageReactionPrefs.debugUse(null));
+        final gateway = _ReactingStreamingGateway();
+        final chat = await startTurn(tester, gateway);
+        gateway.emit('message.delta', {
+          'text': List.filled(12, 'Respuesta que crece.').join(' '),
+        });
+        await settle(tester);
+        final marker = await scrollToHistory(tester);
+        final controller = controllerOf(tester);
+        expect(controller.position.pixels, greaterThan(150));
+        final before = tester.getTopLeft(marker).dy;
+        final bars = find.byType(MessageReactionBar, skipOffstage: false);
+        final barsBefore = bars.evaluate().length;
+
+        gateway.emit('message.complete', {
+          'text': chat.assistantContent,
+          'status': 'complete',
+          'persisted_turn': persistedTurn(901, 902),
+        });
+        for (var frame = 0; frame < 60 && chat.isStreaming; frame++) {
+          await tester.pump(const Duration(milliseconds: 33));
+        }
+        await settle(tester);
+        final log =
+            'bars=$barsBefore->${bars.evaluate().length} '
+            'moved=${(tester.getTopLeft(marker).dy - before).round()} '
+            'px=${controller.position.pixels.round()}';
+        expect(chat.isStreaming, isFalse, reason: log);
+        expect(
+          bars.evaluate().length,
+          greaterThan(barsBefore),
+          reason: 'precondition: the ended reply shows its bar: $log',
+        );
+        expect(
+          tester.getTopLeft(marker).dy,
+          closeTo(before, 1.5),
+          reason: 'the reaction bar moved the text being read: $log',
+        );
+        expect(tester.takeException(), isNull);
+        await tearDownChat(tester, gateway);
+      },
+    );
+
+    // Known issue (b), the reader on the reply itself: the turn end holds
+    // the reply's body (QA 14042) in the same frame the bar reports its
+    // height. The bar's growth must not be applied on top of the hold, then
+    // or in a later frame.
+    testWidgets(
+      'known issue (b): with reactions on, a reader on the ended reply keeps its line while the bar appears and after',
+      (tester) async {
+        tester.view.physicalSize = const Size(960, 2142);
+        tester.view.devicePixelRatio = 2.25;
+        addTearDown(tester.view.reset);
+        final store = MessageReactionPrefs.forTesting(null);
+        await store.setEnabled(true);
+        MessageReactionPrefs.debugUse(store);
+        addTearDown(() => MessageReactionPrefs.debugUse(null));
+        final gateway = _ReactingStreamingGateway();
+        final chat = await startTurn(tester, gateway);
+        gateway.emit('message.delta', {
+          'text': [
+            for (var i = 0; i < 10; i++)
+              'BODY-$i ${List.filled(16, 'texto de la respuesta').join(' ')}.',
+          ].join('\n\n'),
+        });
+        await settle(tester);
+        // The reader goes up into the reply: one of its paragraphs on the
+        // view's centre line, its body starting above it.
+        final controller = controllerOf(tester);
+        final view = tester.getRect(transcript());
+        final centre = view.top + view.height / 2;
+        final line = find.textContaining('BODY-3', findRichText: true);
+        for (var pull = 0; pull < 8; pull++) {
+          if (line.evaluate().isNotEmpty &&
+              tester.getTopLeft(line.first).dy > readableTop(tester)) {
+            break;
+          }
+          await scrollUp(tester, 300);
+        }
+        expect(line, findsWidgets);
+        await scrollUp(tester, centre - tester.getTopLeft(line.first).dy - 20);
+        await settle(tester);
+        final top = find.textContaining('BODY-0', findRichText: true);
+        expect(
+          top.evaluate().isEmpty || tester.getTopLeft(top.first).dy < centre,
+          isTrue,
+          reason: 'precondition: the reply body starts above the centre',
+        );
+        expect(controller.position.pixels, greaterThan(150));
+        final before = tester.getTopLeft(line.first).dy;
+        final bars = find.byType(MessageReactionBar, skipOffstage: false);
+        final barsBefore = bars.evaluate().length;
+
+        gateway.emit('message.complete', {
+          'text': chat.assistantContent,
+          'status': 'complete',
+          'persisted_turn': persistedTurn(901, 902),
+        });
+        final trace = <int>[];
+        for (var frame = 0; frame < 40; frame++) {
+          await tester.pump(const Duration(milliseconds: 33));
+          final dy = (tester.getTopLeft(line.first).dy - before).round();
+          if (trace.isEmpty || trace.last != dy) trace.add(dy);
+        }
+        // Something else that changes the extents afterwards (a pill, the
+        // next layout): a growth left pending would be applied here.
+        gateway.emit('session.info', const {});
+        await settle(tester);
+        final moved = tester.getTopLeft(line.first).dy - before;
+        final log =
+            'bars=$barsBefore->${bars.evaluate().length} trace=$trace '
+            'moved=${moved.round()} px=${controller.position.pixels.round()}';
+        expect(chat.isStreaming, isFalse, reason: log);
+        expect(
+          bars.evaluate().length,
+          greaterThan(barsBefore),
+          reason: 'precondition: the ended reply shows its bar: $log',
+        );
+        for (final dy in trace) {
+          expect(dy.abs(), lessThan(6), reason: log);
+        }
+        expect(moved.abs(), lessThan(6), reason: log);
+        expect(tester.takeException(), isNull);
+        await tearDownChat(tester, gateway);
+      },
+    );
+
+    // Known issue (c) of 1.5.0: the reply switches between text and tool
+    // steps more than once in one turn (text, tool, text, tool, text; the
+    // producer seals each text before its tool with `message.interim`). The
+    // reader is scrolled up when the turn ends.
+    for (final (readsReply, readTag) in [
+      (false, ''),
+      (true, 'SEG-UNO-1'),
+      (true, 'SEG-DOS-1'),
+    ]) {
+      testWidgets(
+        readsReply
+            ? 'known issue (c): text and tools alternating twice, the turn end does not move $readTag of the reply being read'
+            : 'known issue (c): text and tools alternating twice, the turn end does not move older rows being read',
+        (tester) async {
+          tester.view.physicalSize = const Size(960, 2142);
+          tester.view.devicePixelRatio = 2.25;
+          addTearDown(tester.view.reset);
+          final gateway = _StreamingGateway();
+          final chat = await startTurn(tester, gateway);
+          String segment(String tag) => [
+            for (var i = 0; i < 3; i++)
+              '$tag-$i ${List.filled(14, 'tramo de respuesta').join(' ')}.',
+          ].join('\n\n');
+          final one = segment('SEG-UNO');
+          final two = segment('SEG-DOS');
+          final three = segment('SEG-TRES');
+          Future<void> tool(String id, String command) async {
+            gateway.emit('tool.start', {
+              'tool_id': id,
+              'name': 'terminal',
+              'args': {'command': command},
+            });
+            await settle(tester);
+            gateway.emit('tool.complete', {'tool_id': id, 'name': 'terminal'});
+            await settle(tester);
+          }
+
+          gateway.emit('message.delta', {'text': one});
+          await settle(tester);
+          gateway.emit('message.interim', {'text': one});
+          await tool('call-a', 'ls');
+          gateway.emit('message.delta', {'text': two});
+          await settle(tester);
+          gateway.emit('message.interim', {'text': two});
+          await tool('call-b', 'df -h');
+          gateway.emit('message.delta', {'text': three});
+          await settle(tester);
+
+          final controller = controllerOf(tester);
+          Finder marker;
+          if (readsReply) {
+            // The reader goes up to the reply's first text, a little under
+            // the top of the view.
+            final first = find.textContaining(readTag, findRichText: true);
+            for (var pull = 0; pull < 6; pull++) {
+              if (first.evaluate().isNotEmpty &&
+                  tester.getTopLeft(first.first).dy > readableTop(tester)) {
+                break;
+              }
+              await scrollUp(tester, 250);
+            }
+            expect(first, findsWidgets);
+            final target = readableTop(tester) + 120;
+            await scrollUp(
+              tester,
+              target - tester.getTopLeft(first.first).dy - 20,
+            );
+            marker = find.textContaining(readTag, findRichText: true);
+          } else {
+            marker = await scrollToHistory(tester);
+          }
+          await settle(tester);
+          expect(marker, findsWidgets);
+          expect(controller.position.pixels, greaterThan(150));
+          final before = tester.getTopLeft(marker.first).dy;
+          final viewport = tester.getRect(transcript());
+          expect(before, greaterThan(readableTop(tester)));
+          expect(before, lessThan(viewport.bottom - 60));
+
+          gateway.emit('message.complete', {
+            'text': three,
+            'status': 'complete',
+            'persisted_turn': persistedTurn(901, 906),
+          });
+          final trace = <String>[];
+          for (var frame = 0; frame < 60; frame++) {
+            await tester.pump(const Duration(milliseconds: 33));
+            final dy = tester.getTopLeft(marker.first).dy - before;
+            if (trace.isEmpty || trace.last != dy.round().toString()) {
+              trace.add(dy.round().toString());
+            }
+          }
+          await settle(tester);
+          final moved = tester.getTopLeft(marker.first).dy - before;
+          final log =
+              'moved=${moved.round()} trace=$trace '
+              'px=${controller.position.pixels.round()} '
+              'streaming=${chat.isStreaming}';
+          expect(chat.isStreaming, isFalse, reason: log);
+          expect(
+            find.textContaining(
+              'SEG-TRES-0',
+              findRichText: true,
+              skipOffstage: false,
+            ),
+            findsWidgets,
+            reason: 'precondition: the last text is in the reply: $log',
+          );
+          expect(moved.abs(), lessThan(6), reason: log);
+          for (final step in trace) {
+            expect(
+              double.parse(step).abs(),
+              lessThan(6),
+              reason: 'the text read moved during the end: $log',
+            );
+          }
+          expect(tester.takeException(), isNull);
+          await tearDownChat(tester, gateway);
+        },
+      );
+    }
+
+    // QA 14039: a legacy viewer reads a long live reply scrolled up; the
+    // first turn seals and the server drains the queued prompt (complete ->
+    // session.info -> message.start, no echo). The text being read must not
+    // leave the screen.
+    for (final readerUp in [true, false]) {
+      testWidgets(
+        readerUp
+            ? 'QA 14039: a queued prompt draining behind a sealed turn keeps '
+                  'the text the reader is on'
+            : 'QA 14039 control: at the bottom the drained turn is followed',
+        (tester) async {
+          tester.view.physicalSize = const Size(960, 2142);
+          tester.view.devicePixelRatio = 1.0;
+          addTearDown(tester.view.reset);
+          final gateway = _ViewerGateway();
+          final chat = await pumpChat(
+            tester,
+            gateway,
+            beforeOpen: (chat) async {
+              chat.messagesLoaded = false;
+              await chat.loadMessages();
+            },
+          );
+          for (var i = 0; i < 40; i++) {
+            await tester.pump(const Duration(milliseconds: 100));
+          }
+          final controller = controllerOf(tester);
+          expect(chat.isStreaming, isTrue);
+          Finder? marker;
+          var before = 0.0;
+          if (readerUp) {
+            await scrollUp(tester, 700);
+            for (var i = 0; i < 20; i++) {
+              await tester.pump(const Duration(milliseconds: 100));
+            }
+            final all = find.textContaining('PXQ-LIVE-', findRichText: true);
+            final viewport = tester.getRect(transcript());
+            for (var i = 0; i < all.evaluate().length; i++) {
+              final dy = tester.getTopLeft(all.at(i)).dy;
+              if (dy > readableTop(tester) + 150 &&
+                  dy < viewport.bottom - 400) {
+                marker = all.at(i);
+                break;
+              }
+            }
+            expect(marker, isNotNull, reason: 'a reply paragraph is on screen');
+            expect(controller.position.pixels, greaterThan(400));
+            before = tester.getTopLeft(marker!).dy;
+          }
+          final trace = <String>[];
+          Future<void> step(String name, void Function() act) async {
+            act();
+            for (var i = 0; i < 14; i++) {
+              await tester.pump(const Duration(milliseconds: 50));
+            }
+            final dy = marker == null
+                ? 0.0
+                : tester.getTopLeft(marker).dy - before;
+            trace.add(
+              '$name delta=${dy.round()} pixels=${controller.position.pixels.round()} '
+              'max=${controller.position.maxScrollExtent.round()}',
+            );
+            if (readerUp) {
+              expect(
+                dy.abs(),
+                lessThan(64),
+                reason: 'the read text moved at "$name": $trace',
+              );
+              expect(controller.position.pixels, greaterThan(400));
+            }
+          }
+
+          gateway.phase = 1;
+          await step(
+            'complete',
+            () => gateway.emit('message.complete', {
+              'text': _ViewerGateway.reply(),
+            }),
+          );
+          await step(
+            'session.info',
+            () => gateway.emit('session.info', const {}),
+          );
+          await step(
+            'message.start',
+            () => gateway.emit('message.start', const {'turn_id': 't2'}),
+          );
+          await step(
+            'delta',
+            () => gateway.emit('message.delta', const {
+              'text': 'Segunda respuesta en curso.',
+            }),
+          );
+          await step('settled', () {});
+          // ignore: avoid_print
+          print('QA14039 readerUp=$readerUp ${trace.join(' | ')}');
+          if (!readerUp) {
+            expect(controller.position.pixels, lessThan(100));
+          }
+          await tearDownChat(tester, gateway);
+          // A resumed session stays a lifecycle observer (and keeps its
+          // probe timers) until released: later lifecycle tests must not
+          // wake it.
+          chat.dispose();
+          await tester.pump(const Duration(milliseconds: 20));
+        },
+      );
+    }
+
+    // QA 14041 (Pixel trace): the same text is measured before the first turn
+    // ends, after the successor starts, after the successor ends (retained
+    // host) and after the final hydration replaced the rows with their
+    // durable copies. No jump to the end, no virtual max. Durable assistant
+    // rows carry the stored time the sealed local ones lack: without a
+    // reserved footer each grew +19 and the text read moved -38.
+    Future<({List<double> deltas, List<int> reserves, String log})> qa14041(
+      WidgetTester tester, {
+      required bool durableTime,
+    }) async {
+      tester.view.physicalSize = const Size(960, 2142);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final gateway = _ViewerGateway();
+      final chat = await pumpChat(
+        tester,
+        gateway,
+        beforeOpen: (chat) async {
+          chat.messagesLoaded = false;
+          await chat.loadMessages();
+        },
+      );
+      for (var i = 0; i < 40; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      final controller = controllerOf(tester);
+      // The Pixel run received tokens on this screen after attaching: the
+      // live host is materialized and is retained when the turn ends.
+      gateway.emit('message.delta', const {'text': ' Continúa.'});
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await scrollUp(tester, 700);
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      final all = find.textContaining('PXQ-LIVE-', findRichText: true);
+      final viewport = tester.getRect(transcript());
+      Finder? marker;
+      for (var i = 0; i < all.evaluate().length; i++) {
+        final dy = tester.getTopLeft(all.at(i)).dy;
+        if (dy > readableTop(tester) + 150 && dy < viewport.bottom - 400) {
+          marker = all.at(i);
+          break;
+        }
+      }
+      expect(marker, isNotNull);
+      final reserve = find.byType(ChatMessageTimestampReserve);
+      final reserves = <int>[reserve.evaluate().length];
+      final before = tester.getTopLeft(marker!).dy;
+      final out = <String>[];
+      final deltas = <double>[];
+      Future<void> step(String name, void Function() act) async {
+        act();
+        for (var i = 0; i < 30; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        final dy = tester.getTopLeft(marker!).dy - before;
+        deltas.add(dy);
+        reserves.add(reserve.evaluate().length);
+        out.add(
+          '$name delta=${dy.round()} px=${controller.position.pixels.round()} '
+          'max=${controller.position.maxScrollExtent.round()} '
+          'reserved=${reserves.last}',
+        );
+      }
+
+      gateway.phase = 1;
+      await step(
+        'done1',
+        () =>
+            gateway.emit('message.complete', {'text': _ViewerGateway.reply()}),
+      );
+      await step(
+        'started2',
+        () => gateway.emit('message.start', const {'turn_id': 't2'}),
+      );
+      await step(
+        'delta2',
+        () =>
+            gateway.emit('message.delta', const {'text': 'Segunda respuesta.'}),
+      );
+      await step(
+        'done2',
+        () => gateway.emit('message.complete', const {
+          'text': 'Segunda respuesta.',
+        }),
+      );
+      await step('hydrated-copies', () {
+        chat.internalMessagesForTesting = [
+          // New instances of every row. With [durableTime] an assistant row
+          // now carries the stored timestamp that a sealed local row lacks
+          // (and loses the local pipeline marker, like the server's copy).
+          for (final m in chat.internalMessagesForTesting)
+            if (durableTime &&
+                m['role'] == 'assistant' &&
+                m['timestamp'] == null)
+              {
+                for (final e in m.entries)
+                  if (e.key != '_pipeline') e.key: e.value,
+                'timestamp': 1795563200.0,
+              }
+            else
+              {...m},
+        ];
+        chat.debugEmitMessagesHydrated();
+      });
+      final log = out.join(' | ');
+      // ignore: avoid_print
+      print('QA14041 durableTime=$durableTime reserves=$reserves $log');
+      await tearDownChat(tester, gateway);
+      chat.dispose();
+      await tester.pump(const Duration(milliseconds: 20));
+      return (deltas: deltas, reserves: reserves, log: log);
+    }
+
+    void expectReadTextHeld(List<double> deltas, String log) {
+      // done1 keeps the known residual of 6a54101 (QA 14039: +58, the live
+      // row entering under the reader); it must not change, or the footer
+      // growth only moved from the hydration to the turn's end. Every later
+      // step, the hydration included, holds the text where done1 left it.
+      expect((deltas.first - 58).abs(), lessThan(6), reason: log);
+      for (var i = 1; i < deltas.length; i++) {
+        expect(
+          (deltas[i] - deltas.first).abs(),
+          lessThan(6),
+          reason: 'step $i moved the text read: $log',
+        );
+      }
+    }
+
+    testWidgets(
+      'QA 14041: hydrating the sealed rows does not move the text read',
+      (tester) async {
+        final run = await qa14041(tester, durableTime: true);
+        expectReadTextHeld(run.deltas, run.log);
+        // The local replies reserve the footer from their first text, while
+        // they stream, until the stored copy brings the time: none is left.
+        expect(run.reserves.first, greaterThan(0), reason: run.log);
+        expect(run.reserves[4], greaterThan(0), reason: run.log);
+        expect(run.reserves.last, 0, reason: run.log);
+      },
+    );
+
+    testWidgets(
+      'QA 14041 control: new row instances without a stored time move nothing',
+      (tester) async {
+        final run = await qa14041(tester, durableTime: false);
+        expectReadTextHeld(run.deltas, run.log);
+      },
+    );
+
+    // QA 14042 (Pixel, fotogramas 330/331 y traza QA 14044): al asentarse el
+    // turno, la tarjeta «Escribiendo» (69 dp) se pliega fuera de la cabecera
+    // de la respuesta, encima del texto que se lee. El bloqueo compensaba solo
+    // el crecimiento reportado (+3 dp: cabeza fija) y el texto subía 45 dp
+    // (−101 px a dpr 2,25) con la fila de encima quieta. En el Pixel la
+    // pantalla se monta ANTES de que el resume informe del turno vivo (abrir
+    // el chat desde la lista mientras corre): no hay `_beginSurfaceTurn` y la
+    // fila se remonta bajo la copia sellada en ese mismo fotograma, así que la
+    // caja leída antes ya no está. [preloaded] repite el arnés anterior (chat
+    // ya en streaming al montar), [drain] cierra el turno y arranca el de la
+    // cola en el mismo fotograma (como los emite el servidor al drenar) y
+    // [readAbove] deja el centro de la vista encima del cuerpo: ahí se
+    // conserva la cabeza, como antes.
+    //
+    // [pixel]: the Pixel 9 Pro's geometry (960x2142 at dpr 2.25, a 952 dp
+    // view): the reply is far taller than the view and the short request
+    // above it is the bubble whose centre is nearest the view's (QA 14045:
+    // the hold must follow the row under the centre line, not that one).
+    //
+    // [successorEnd] (QA 14047 done2, needs [drain]): the reader stays on the
+    // first reply while the queued turn streams its reply under it and ends.
+    // The successor's whole height was reported as growth at its end
+    // (QA 14046 trace: reported:410 = its h) and the text read went down
+    // +407 dp (+916 px on the Pixel).
+    Future<
+      ({
+        double? movedLeavingTop,
+        double? scrolledLeavingTop,
+        double? userBackAtTop,
+        double? userBefore,
+        int barsBefore,
+        int barsAtEnd,
+        int barsAfter,
+        double moved,
+        double? userMoved,
+        double? movedAtSuccessorEnd,
+        double? movedAfterSuccessorSettled,
+        String log,
+      })
+    >
+    qa14042CardFold(
+      WidgetTester tester, {
+      bool preloaded = false,
+      bool drain = false,
+      bool readAbove = false,
+      bool pixel = true,
+      bool successorEnd = false,
+      bool fresh = false,
+      bool topEdge = false,
+      bool reactions = false,
+      bool alternate = false,
+    }) async {
+      tester.view.physicalSize = const Size(960, 2142);
+      tester.view.devicePixelRatio = pixel ? 2.25 : 1.0;
+      addTearDown(tester.view.reset);
+      if (reactions) {
+        // The setting is off by default; the person turned it on.
+        final store = MessageReactionPrefs.forTesting(null);
+        await store.setEnabled(true);
+        MessageReactionPrefs.debugUse(store);
+        addTearDown(() => MessageReactionPrefs.debugUse(null));
+      }
+      final gateway = (reactions ? _ReactingViewerGateway() : _ViewerGateway())
+        ..queuedAtOpen = drain
+        ..fresh = fresh;
+      final chat = await pumpChat(
+        tester,
+        gateway,
+        beforeOpen: (chat) async {
+          chat.messagesLoaded = false;
+          if (preloaded) await chat.loadMessages();
+        },
+      );
+      for (var i = 0; i < 40; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(chat.isStreaming, isTrue);
+      gateway.emit('message.delta', const {'text': ' Continúa.'});
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      if (alternate) {
+        Future<void> pumpABit() async {
+          for (var i = 0; i < 6; i++) {
+            await tester.pump(const Duration(milliseconds: 100));
+          }
+        }
+
+        Future<void> tool(String id) async {
+          gateway.emit('tool.start', {
+            'tool_id': id,
+            'name': 'terminal',
+            'args': const {'command': 'ls'},
+          });
+          await pumpABit();
+          gateway.emit('tool.complete', {'tool_id': id, 'name': 'terminal'});
+          await pumpABit();
+        }
+
+        gateway.emit('message.interim', {
+          'text': '${_ViewerGateway.reply()} Continúa.',
+        });
+        await tool('alt-1');
+        gateway.emit('message.delta', const {
+          'text': 'ALT-DOS segundo tramo de texto tras la herramienta.',
+        });
+        await pumpABit();
+        gateway.emit('message.interim', const {
+          'text': 'ALT-DOS segundo tramo de texto tras la herramienta.',
+        });
+        await tool('alt-2');
+        gateway.emit('message.delta', const {
+          'text': 'ALT-TRES tercer tramo de texto tras la segunda herramienta.',
+        });
+        await pumpABit();
+      }
+      final card = find.byKey(const ValueKey('assistant-activity-trace'));
+      final view = tester.getRect(transcript());
+      // The card a little under the header (the body above the view's
+      // centre), or at 60 % of the view with [readAbove] (the body below).
+      final cardTarget = readAbove
+          ? view.top + view.height * 0.6
+          : readableTop(tester) + 40;
+      final cardNow = card.evaluate().isEmpty
+          ? null
+          : tester.getTopLeft(card.first).dy;
+      // While following, the card may be above the cache: one long pull
+      // first, then the measured one.
+      for (var pull = 0; cardNow == null && pull < 6; pull++) {
+        if (card.evaluate().isNotEmpty) break;
+        await scrollUp(tester, view.height * 0.7);
+        for (var i = 0; i < 10; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+      }
+      expect(card, findsWidgets);
+      if (topEdge) {
+        // The reader went up to the very top of the chat: nothing is left
+        // above to scroll to.
+        final position = controllerOf(tester).position;
+        for (
+          var pull = 0;
+          pull < 8 && position.pixels < position.maxScrollExtent - 0.5;
+          pull++
+        ) {
+          await scrollUp(tester, view.height);
+          for (var i = 0; i < 10; i++) {
+            await tester.pump(const Duration(milliseconds: 100));
+          }
+        }
+      } else {
+        final cardFrom = tester.getTopLeft(card.first).dy;
+        // scrollUp drags 20 more before the move.
+        await scrollUp(tester, cardTarget - cardFrom - 20);
+      }
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      final atTopEdge =
+          controllerOf(tester).position.pixels >=
+          controllerOf(tester).position.maxScrollExtent - 0.5;
+      // The bars under rows with a transcript id (the prompt's, row 1): the
+      // reply's own appears when its turn ends with its durable id.
+      final reactionBars = find.byType(MessageReactionBar, skipOffstage: false);
+      final barsBefore = reactionBars.evaluate().length;
+      final cardHeight = card.evaluate().isEmpty
+          ? null
+          : tester.getSize(card.first).height;
+      final cardTop = card.evaluate().isEmpty
+          ? null
+          : tester.getTopLeft(card.first).dy;
+      final viewport = tester.getRect(transcript());
+      final user = find.text('PXQ-FIRST LEGACY', findRichText: true);
+      double? userY() =>
+          user.evaluate().isEmpty ? null : tester.getTopLeft(user.first).dy;
+      // The text read: the first reply line inside the view, under the card.
+      final all = find.textContaining('PXQ-LIVE-', findRichText: true);
+      Finder? marker;
+      for (var i = 0; i < all.evaluate().length; i++) {
+        final dy = tester.getTopLeft(all.at(i)).dy;
+        if (dy > (cardTop ?? readableTop(tester)) &&
+            dy > readableTop(tester) &&
+            dy < viewport.bottom - 200) {
+          marker = all.at(i);
+          break;
+        }
+      }
+      String plain(Widget w) => w is RichText
+          ? w.text.toPlainText()
+          : w is Text
+          ? (w.data ?? w.textSpan?.toPlainText() ?? '')
+          : '';
+      // The paragraph's own tag (PXQ-LIVE-NN), unique in the reply.
+      final markerText = marker == null
+          ? null
+          : RegExp(
+              r'PXQ-LIVE-\d\d ',
+            ).firstMatch(plain(tester.widget(marker)))?[0];
+      final before = marker == null ? null : tester.getTopLeft(marker).dy;
+      final userBefore = userY();
+      gateway.phase = 1;
+      // The shape Hermes 0.23.4 sends (QA 14044 fixture): status, usage and
+      // the rows it stored for the turn (the prompt is row 1, the reply 3).
+      gateway.emit('message.complete', {
+        'text': _ViewerGateway.reply(),
+        'status': 'complete',
+        'usage': const {'input': 100, 'output': 20, 'total': 120, 'calls': 1},
+        'persisted_turn': const {
+          'row_ids': [1, 3],
+          'complete': true,
+          'user_row_id': 1,
+          'user_row_ids': [1],
+          'final_assistant_row_id': 3,
+        },
+      });
+      if (drain) {
+        gateway.emit('message.start', const {'turn_id': 't2'});
+      }
+      for (var i = 0; i < 30; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      // The same line, found again by its text (the row may be rebuilt).
+      double? after;
+      if (markerText != null) {
+        final again = find.textContaining(markerText, findRichText: true);
+        if (again.evaluate().isNotEmpty) {
+          after = tester.getTopLeft(again.first).dy;
+        }
+      }
+      final userAfter = userY();
+      final moved = before == null || after == null
+          ? double.nan
+          : after - before;
+      final userMoved = userBefore == null || userAfter == null
+          ? null
+          : userAfter - userBefore;
+      final folded = card.evaluate().isEmpty;
+      final barsAtEnd = reactionBars.evaluate().length;
+      // [topEdge]: the room kept above the top goes once the reader leaves
+      // it, without moving the text, and the top is the chat's top again.
+      var topEdgeLog = '';
+      double? movedLeavingTop;
+      double? scrolledLeavingTop;
+      double? userBackAtTop;
+      if (topEdge && markerText != null && after != null) {
+        final position = controllerOf(tester).position;
+        final maxHeld = position.maxScrollExtent;
+        final line = find.textContaining(markerText, findRichText: true);
+        final lineBefore = tester.getTopLeft(line.first).dy;
+        final pixelsBefore = position.pixels;
+        final drag = await tester.startGesture(tester.getCenter(transcript()));
+        for (var step = 0; step < 10; step++) {
+          await drag.moveBy(const Offset(0, -20));
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        await tester.pump(const Duration(milliseconds: 400));
+        await drag.up();
+        for (var i = 0; i < 20; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        // On screen the text follows the scroll exactly: what the reader's
+        // drag moved, and nothing more when the room above goes.
+        scrolledLeavingTop = pixelsBefore - position.pixels;
+        movedLeavingTop = tester.getTopLeft(line.first).dy - lineBefore;
+        final maxAfterLeaving = position.maxScrollExtent;
+        for (
+          var pull = 0;
+          pull < 6 && position.pixels < position.maxScrollExtent - 0.5;
+          pull++
+        ) {
+          await scrollUp(tester, view.height);
+          for (var i = 0; i < 10; i++) {
+            await tester.pump(const Duration(milliseconds: 100));
+          }
+        }
+        userBackAtTop = userY();
+        topEdgeLog =
+            ' maxHeld=${maxHeld.round()} maxLeft=${maxAfterLeaving.round()} '
+            'movedLeaving=${movedLeavingTop.round()} '
+            'scrolledLeaving=${scrolledLeavingTop.round()} '
+            'userBackAtTop=${userBackAtTop?.round()}';
+      }
+      double? movedAtSuccessorEnd;
+      double? movedAfterSuccessorSettled;
+      var successorLog = '';
+      String? marker2Text;
+      double? line2Y() {
+        final text = marker2Text;
+        if (text == null) return null;
+        final again = find.textContaining(text, findRichText: true);
+        return again.evaluate().isEmpty
+            ? null
+            : tester.getTopLeft(again.first).dy;
+      }
+
+      if (successorEnd) {
+        expect(drain, isTrue);
+        // As on the Pixel (QA 14046 trace at the successor's start: px 480,
+        // its row 300 dp under the view): the reader reads the end of the
+        // first reply, so the successor's row is laid out in the cache under
+        // the view while it streams. A slow drag, no fling.
+        final position = controllerOf(tester).position;
+        final drag = await tester.startGesture(tester.getCenter(transcript()));
+        var remaining = position.pixels - 480;
+        while (remaining.abs() > 1) {
+          final step = remaining.clamp(-60.0, 60.0);
+          await drag.moveBy(Offset(0, -step));
+          await tester.pump(const Duration(milliseconds: 16));
+          remaining -= step;
+        }
+        await tester.pump(const Duration(milliseconds: 400));
+        await drag.up();
+        for (var i = 0; i < 20; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        // The line read now: the first line of the first reply in the view.
+        final lines = find.textContaining('PXQ-LIVE-', findRichText: true);
+        final view2 = tester.getRect(transcript());
+        for (var i = 0; i < lines.evaluate().length; i++) {
+          final dy = tester.getTopLeft(lines.at(i)).dy;
+          if (dy > readableTop(tester) && dy < view2.bottom - 200) {
+            marker2Text = RegExp(
+              r'PXQ-LIVE-\d\d ',
+            ).firstMatch(plain(tester.widget(lines.at(i))))?[0];
+            break;
+          }
+        }
+        // The queued turn streams its reply under the one being read.
+        final text = _ViewerGateway.successorReply();
+        const parts = 10;
+        for (var p = 0; p < parts; p++) {
+          final from = text.length * p ~/ parts;
+          final to = text.length * (p + 1) ~/ parts;
+          gateway.emit('message.delta', {'text': text.substring(from, to)});
+          for (var i = 0; i < 3; i++) {
+            await tester.pump(const Duration(milliseconds: 100));
+          }
+        }
+        for (var i = 0; i < 20; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        // The successor's row is built (in the cache under the view): without
+        // it its end would lay nothing out and the case would hold nothing.
+        final next = find.textContaining(
+          'PXQ-NEXT-00',
+          findRichText: true,
+          skipOffstage: false,
+        );
+        final nextShown = next.evaluate().isNotEmpty;
+        expect(nextShown, isTrue, reason: 'successor row not built');
+        final before2 = line2Y();
+        final userBefore2 = userY();
+        gateway.phase = 2;
+        gateway.emit('message.complete', {
+          'text': text,
+          'status': 'complete',
+          'usage': const {'input': 120, 'output': 30, 'total': 150, 'calls': 1},
+          'persisted_turn': const {
+            'row_ids': [4, 5],
+            'complete': true,
+            'user_row_id': 4,
+            'user_row_ids': [4],
+            'final_assistant_row_id': 5,
+          },
+        });
+        for (var i = 0; i < 6; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        final atEnd = line2Y();
+        for (var i = 0; i < 40; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        final settled = line2Y();
+        final userSettled = userY();
+        movedAtSuccessorEnd = before2 == null || atEnd == null
+            ? null
+            : atEnd - before2;
+        movedAfterSuccessorSettled = before2 == null || settled == null
+            ? null
+            : settled - before2;
+        successorLog =
+            ' next=$nextShown line2=$marker2Text ${before2?.round()}'
+            '->${atEnd?.round()}->${settled?.round()} '
+            'user2=${userBefore2?.round()}->${userSettled?.round()} '
+            'streaming2=${chat.isStreaming}';
+      }
+      final log =
+          'card=${cardHeight?.round()} cardTop=${cardTop?.round()} '
+          'viewport=${viewport.height.round()} marker=${before?.round()} '
+          'moved=${moved.isNaN ? 'lost' : moved.round()} '
+          'user=${userBefore?.round()}->${userAfter?.round()} '
+          'cardAfter=${card.evaluate().length} streaming=${chat.isStreaming} '
+          'topEdge=$atTopEdge bars=$barsBefore->$barsAtEnd->'
+          '${reactionBars.evaluate().length}'
+          '$topEdgeLog$successorLog';
+      // ignore: avoid_print
+      print(
+        'QA14042 pixel=$pixel preloaded=$preloaded drain=$drain '
+        'readAbove=$readAbove successorEnd=$successorEnd fresh=$fresh '
+        'reactions=$reactions $log',
+      );
+      final barsAfter = reactionBars.evaluate().length;
+      await tearDownChat(tester, gateway);
+      chat.dispose();
+      await tester.pump(const Duration(milliseconds: 20));
+      // The card stood above the text and folded: without it the case would
+      // hold nothing.
+      expect(cardHeight, isNotNull, reason: log);
+      expect(folded, isTrue, reason: log);
+      expect(marker, isNotNull, reason: log);
+      expect(cardTop!, lessThan(before!), reason: log);
+      expect(moved.isNaN, isFalse, reason: log);
+      if (topEdge) expect(atTopEdge, isTrue, reason: log);
+      return (
+        movedLeavingTop: movedLeavingTop,
+        scrolledLeavingTop: scrolledLeavingTop,
+        userBackAtTop: userBackAtTop,
+        userBefore: userBefore,
+        barsBefore: barsBefore,
+        barsAtEnd: barsAtEnd,
+        barsAfter: barsAfter,
+        moved: moved,
+        userMoved: userMoved,
+        movedAtSuccessorEnd: movedAtSuccessorEnd,
+        movedAfterSuccessorSettled: movedAfterSuccessorSettled,
+        log: log,
+      );
+    }
+
+    testWidgets(
+      'QA 14042: opened before the resume reports the turn, the card folding at its end does not move the text read',
+      (tester) async {
+        final run = await qa14042CardFold(tester);
+        expect(run.moved.abs(), lessThan(6), reason: run.log);
+      },
+    );
+
+    testWidgets(
+      'QA 14042: the queued turn starting in the frame of the end holds the text read',
+      (tester) async {
+        final run = await qa14042CardFold(tester, drain: true);
+        expect(run.moved.abs(), lessThan(6), reason: run.log);
+      },
+    );
+
+    testWidgets(
+      'QA 14047: the queued turn ending under the reply being read does not move the text read',
+      (tester) async {
+        final run = await qa14042CardFold(
+          tester,
+          drain: true,
+          successorEnd: true,
+        );
+        expect(run.moved.abs(), lessThan(6), reason: run.log);
+        expect(run.movedAtSuccessorEnd, isNotNull, reason: run.log);
+        expect(run.movedAtSuccessorEnd!.abs(), lessThan(6), reason: run.log);
+        expect(run.movedAfterSuccessorSettled, isNotNull, reason: run.log);
+        expect(
+          run.movedAfterSuccessorSettled!.abs(),
+          lessThan(6),
+          reason: run.log,
+        );
+      },
+    );
+
+    testWidgets(
+      'QA 14042: a chat already streaming when opened holds the text read at the turn end',
+      (tester) async {
+        final run = await qa14042CardFold(
+          tester,
+          preloaded: true,
+          pixel: false,
+        );
+        expect(run.moved.abs(), lessThan(6), reason: run.log);
+      },
+    );
+
+    testWidgets(
+      'QA 14042: a reply shorter than the view (dpr 1) holds the text read at the turn end',
+      (tester) async {
+        final run = await qa14042CardFold(tester, pixel: false);
+        expect(run.moved.abs(), lessThan(6), reason: run.log);
+      },
+    );
+
+    testWidgets(
+      'QA 14042 control: a reader looking above the reply body keeps the row above in place',
+      (tester) async {
+        final run = await qa14042CardFold(tester, readAbove: true);
+        expect(run.userMoved, isNotNull, reason: run.log);
+        expect(run.userMoved!.abs(), lessThan(6), reason: run.log);
+      },
+    );
+
+    // Known issue (c) on a chat opened while the turn ran (legacy viewer):
+    // the reply alternates text and tools twice before it ends.
+    testWidgets(
+      'known issue (c): a chat opened mid-turn, text and tools alternating twice, the turn end does not move the text read',
+      (tester) async {
+        final run = await qa14042CardFold(tester, alternate: true);
+        expect(run.moved.abs(), lessThan(6), reason: run.log);
+      },
+    );
+
+    // Known issue (a) of 1.5.0: a new chat read from its very top. The card
+    // folds above the text read and the lock has no room above to scroll
+    // the body back (the list is at its top edge): the text went up by the
+    // card's fold (-101 px on the Pixel, drain-scroll-3 «guion original»).
+    testWidgets(
+      'known issue (a): a new chat read from its very top keeps the text read when the card folds',
+      (tester) async {
+        final run = await qa14042CardFold(tester, fresh: true, topEdge: true);
+        expect(run.moved.abs(), lessThan(6), reason: run.log);
+        // Leaving the top moves the text by what the drag scrolled, not by
+        // the room that goes, and back at the top the prompt is where it was
+        // before the turn ended: no band is left above it.
+        expect(run.movedLeavingTop, isNotNull, reason: run.log);
+        expect(run.scrolledLeavingTop!, greaterThan(100), reason: run.log);
+        expect(
+          (run.movedLeavingTop! + run.scrolledLeavingTop!).abs(),
+          lessThan(1.5),
+          reason: run.log,
+        );
+        expect(run.userBackAtTop, isNotNull, reason: run.log);
+        expect(
+          (run.userBackAtTop! - run.userBefore!).abs(),
+          lessThan(1.5),
+          reason: run.log,
+        );
+      },
+    );
+
+    // Known issue (b) of 1.5.0: with reactions on (off by default), the bar
+    // under a reply appears when its turn ends: the sealed copy brings the
+    // row id (`persisted_turn`). The bar is outside the live host's
+    // reporter, so the lock did not count it and the text read above moved
+    // up by its height. Here: the queued turn ends under the first reply,
+    // which the reader is on (QA 14047 done2 with reactions).
+    testWidgets(
+      'known issue (b): with reactions on, the bar of the queued reply ending under the reader does not move the text read',
+      (tester) async {
+        final run = await qa14042CardFold(
+          tester,
+          reactions: true,
+          drain: true,
+          successorEnd: true,
+        );
+        expect(
+          run.barsAfter,
+          greaterThan(run.barsBefore),
+          reason: 'precondition: a reply bar appeared: ${run.log}',
+        );
+        expect(run.moved.abs(), lessThan(6), reason: run.log);
+        expect(run.movedAtSuccessorEnd, isNotNull, reason: run.log);
+        expect(run.movedAtSuccessorEnd!.abs(), lessThan(6), reason: run.log);
+        expect(run.movedAfterSuccessorSettled, isNotNull, reason: run.log);
+        expect(
+          run.movedAfterSuccessorSettled!.abs(),
+          lessThan(6),
+          reason: run.log,
+        );
+      },
+    );
+
     testWidgets('at the bottom the growing turn stays in view and followed', (
       tester,
     ) async {
@@ -1006,8 +2251,8 @@ void main() {
       expect(thought.label, startsWith('Pens'));
       expect(thought.flagsCollection.isButton, isTrue);
       expect(
-        find.byKey(const ValueKey('scroll-to-bottom-hidden')),
-        findsOneWidget,
+        controllerOf(tester).position.pixels,
+        closeTo(0, 1.5),
         reason: 'the reader never left the bottom',
       );
       // The reply that grows under it is followed too, and each of its
@@ -1097,21 +2342,14 @@ void main() {
         step();
         await settle(tester);
       }
-      final jump = find.byKey(const ValueKey('chat-scroll-to-bottom'));
-      expect(
-        find.byKey(const ValueKey('scroll-to-bottom-visible')),
-        findsOneWidget,
-      );
-      await tester.tap(jump);
+      expect(controllerOf(tester).position.pixels, greaterThan(150));
+      await tapScrollToEnd(tester);
       for (var frame = 0; frame < 30; frame++) {
         await tester.pump(const Duration(milliseconds: 33));
       }
       final controller = controllerOf(tester);
       expect(controller.position.pixels, closeTo(0, 0.5));
-      expect(
-        find.byKey(const ValueKey('scroll-to-bottom-hidden')),
-        findsOneWidget,
-      );
+      expect(newCount(tester), 0);
       // Back at the bottom the turn is followed again as it grows.
       gateway.emit('reasoning.delta', {
         'text': '\n\n${List.filled(40, 'Sigo pensando.').join(' ')}',
@@ -1407,9 +2645,7 @@ void main() {
     await tearDownChat(tester, gateway);
   });
 
-  group('#1215 new messages on the jump button', () {
-    Finder jumpButton() => find.byKey(const ValueKey('chat-scroll-to-bottom'));
-
+  group('#1215 new messages while away', () {
     testWidgets('counts messages that arrive while the reader is away', (
       tester,
     ) async {
@@ -1417,15 +2653,9 @@ void main() {
       final chat = await pumpChat(tester, gateway, history: _history());
       await tester.pump(const Duration(seconds: 1));
       await scrollUp(tester, 300);
-      expect(
-        find.byKey(const ValueKey('scroll-to-bottom-visible')),
-        findsOneWidget,
-      );
-      expect(
-        find.textContaining('nuevo'),
-        findsNothing,
-        reason: 'nothing arrived yet',
-      );
+      expect(controllerOf(tester).position.pixels, greaterThan(150));
+      expect(newCount(tester), 0, reason: 'nothing arrived yet');
+      expect(scrubber(), findsNothing);
 
       chat.internalMessagesForTesting = [
         ...remoteTurn('away-1'),
@@ -1435,10 +2665,7 @@ void main() {
       await settle(tester);
       // QA 9489: the owner's own question (from another surface) is not
       // news; only the reply counts.
-      expect(
-        find.descendant(of: jumpButton(), matching: find.text('1 nuevo')),
-        findsOneWidget,
-      );
+      expect(newCount(tester), 1);
 
       chat.internalMessagesForTesting = [
         {'id': 'away-2-a', 'role': 'assistant', 'content': 'Otra respuesta.'},
@@ -1446,23 +2673,16 @@ void main() {
       ];
       chat.debugEmitMessagesHydrated();
       await settle(tester);
-      expect(
-        find.descendant(of: jumpButton(), matching: find.text('2 nuevos')),
-        findsOneWidget,
-      );
-      expect(
-        find.bySemanticsLabel('Ir al final de la conversación, 2 nuevos'),
-        findsOneWidget,
-      );
+      expect(newCount(tester), 2);
 
-      await tester.tap(jumpButton());
+      await tapScrollToEnd(tester);
       for (var frame = 0; frame < 30; frame++) {
         await tester.pump(const Duration(milliseconds: 16));
       }
       expect(controllerOf(tester).position.pixels, closeTo(0, 0.5));
       expect(
-        find.textContaining('nuevos'),
-        findsNothing,
+        newCount(tester),
+        0,
         reason: 'reaching the bottom reads everything',
       );
 
@@ -1474,10 +2694,7 @@ void main() {
       ];
       chat.debugEmitMessagesHydrated();
       await settle(tester);
-      expect(
-        find.descendant(of: jumpButton(), matching: find.text('1 nuevo')),
-        findsOneWidget,
-      );
+      expect(newCount(tester), 1);
       expect(tester.takeException(), isNull);
       await tearDownChat(tester, gateway);
     });
@@ -1498,19 +2715,13 @@ void main() {
         gateway.emit('message.delta', {'text': 'Fragmento $delta. '});
         await settle(tester);
       }
-      expect(
-        find.descendant(of: jumpButton(), matching: find.text('1 nuevo')),
-        findsOneWidget,
-      );
+      expect(newCount(tester), 1);
       gateway.emit('message.complete', {'text': chat.assistantContent});
       for (var frame = 0; frame < 60 && chat.isStreaming; frame++) {
         await tester.pump(const Duration(milliseconds: 33));
       }
       await settle(tester);
-      expect(
-        find.descendant(of: jumpButton(), matching: find.text('1 nuevo')),
-        findsOneWidget,
-      );
+      expect(newCount(tester), 1);
       expect(tester.takeException(), isNull);
       await tearDownChat(tester, gateway);
     });
@@ -1574,11 +2785,8 @@ void main() {
       expect(tester.getTopLeft(firstUnread).dy, greaterThan(dividerTop));
       expect(controllerOf(tester).position.pixels, greaterThan(0));
       expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('chat-scroll-to-bottom')),
-          matching: find.textContaining('nuevo'),
-        ),
-        findsNothing,
+        newCount(tester),
+        0,
         reason: 'no pill count for news from while away',
       );
       expect(tester.takeException(), isNull);
@@ -1662,11 +2870,8 @@ void main() {
         );
         expect(find.textContaining('Respuesta histórica 5.'), findsOneWidget);
         expect(
-          find.descendant(
-            of: find.byKey(const ValueKey('chat-scroll-to-bottom')),
-            matching: find.textContaining('nuevo'),
-          ),
-          findsNothing,
+          newCount(tester),
+          0,
           reason: 'QA 9489: no pill count for news from while away',
         );
         // Stillness after landing.
@@ -2010,11 +3215,8 @@ void main() {
       await settle(tester);
       expect(divider(), findsOneWidget);
       expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('chat-scroll-to-bottom')),
-          matching: find.textContaining('nuevo'),
-        ),
-        findsNothing,
+        newCount(tester),
+        0,
         reason: 'QA 9489: no pill count for news from while away',
       );
       final dividerTop = tester.getTopLeft(divider()).dy;
@@ -2123,12 +3325,35 @@ void main() {
         );
         // Vistas v3: nothing on the composer's top edge (no notch).
         final bottomTop = composer.top;
-        final island = tester.getRect(find.byKey(const ValueKey('island')));
+        // Tramo 11 (the owner): no island at rest; the header is the title
+        // between two capsules. All of it stays in the thin row.
         expect(
-          island.bottom,
-          lessThanOrEqualTo(headerBottom),
-          reason: 'the island stays in the header',
+          find.byKey(const ValueKey('chat-header-title-hidden')),
+          findsNothing,
+          reason: 'the title is drawn',
         );
+        for (final key in const [
+          'chat-header-title',
+          'chat-header-title-target',
+          'floating-header-capsule-end',
+          'chat-views-button',
+          'chat-settings-button',
+        ]) {
+          final piece = find.byKey(ValueKey(key));
+          expect(piece, findsOneWidget, reason: key);
+          expect(
+            tester.getRect(piece).bottom,
+            lessThanOrEqualTo(headerBottom),
+            reason: '$key stays in the header',
+          );
+        }
+        // The left capsule, when the width gives it a button.
+        final start = find.byKey(
+          const ValueKey('floating-header-capsule-start'),
+        );
+        if (start.evaluate().isNotEmpty) {
+          expect(tester.getRect(start).bottom, lessThanOrEqualTo(headerBottom));
+        }
         expect(
           bottomTop,
           greaterThan(headerBottom),
@@ -2162,9 +3387,6 @@ void main() {
   });
 
   group('#114 prompts and sticky prompt', () {
-    Finder jumpButton() => find.byKey(const ValueKey('chat-scroll-to-bottom'));
-    Finder sticky() => find.byKey(const ValueKey('chat-sticky-prompt'));
-
     // Vistas v3: the header and the pinned chip are one strip of glass.
     // These tests guard the solid band, which is the glass' fallback
     // (reduced motion, high contrast, a device that does not blur): they run
@@ -2172,19 +3394,6 @@ void main() {
     // header's glass» below.
     setUp(() => FrostedBackdropPolicy.blurAllowed.value = false);
     tearDown(() => FrostedBackdropPolicy.blurAllowed.value = true);
-
-    List<Map<String, dynamic>> longReplyHistory() => [
-      {
-        'id': 'long-a',
-        'role': 'assistant',
-        'content': List.filled(
-          90,
-          'Texto de una respuesta muy larga que ocupa varias pantallas.',
-        ).join('\n\n'),
-      },
-      {'id': 'long-u', 'role': 'user', 'content': 'Pregunta larga del turno'},
-      ..._history(turns: 6, prefix: 'older'),
-    ];
 
     Future<void> openPrompts(WidgetTester tester) async {
       await tester.tap(find.byKey(const ValueKey('chat-settings-button')));
@@ -2225,396 +3434,6 @@ void main() {
       }
     }
 
-    testWidgets('the sticky prompt shows while its reply spans the top', (
-      tester,
-    ) async {
-      final gateway = _StreamingGateway();
-      await pumpChat(tester, gateway, history: longReplyHistory());
-      await settle(tester);
-      expect(sticky(), findsOneWidget);
-      expect(
-        tester.getSemantics(sticky()).label,
-        contains('Pregunta larga del turno'),
-      );
-      expect(tester.takeException(), isNull);
-      await tearDownChat(tester, gateway);
-    });
-
-    // the owner (video del Fold): al entrar, el chip «Tú:» aparecía, se iba y
-    // volvía. Se decide una vez, con el primer diseño asentado.
-    testWidgets('opening the chat shows the sticky prompt once and never '
-        'takes it back', (tester) async {
-      final gateway = _StreamingGateway();
-      final visibility = <bool>[];
-      var recording = true;
-      tester.binding.addPersistentFrameCallback((_) {
-        if (!recording) return;
-        final shown = sticky().evaluate().isNotEmpty;
-        if (visibility.isEmpty || visibility.last != shown) {
-          visibility.add(shown);
-        }
-      });
-      addTearDown(() => recording = false);
-      await pumpChat(tester, gateway, history: longReplyHistory());
-      await settle(tester);
-      for (var i = 0; i < 20; i++) {
-        await tester.pump(const Duration(milliseconds: 50));
-      }
-      expect(sticky(), findsOneWidget);
-      // Hidden until the first settled layout, then shown: one change, and
-      // it never goes away and comes back.
-      expect(visibility.last, isTrue);
-      expect(
-        visibility.length,
-        lessThanOrEqualTo(2),
-        reason: 'visibility changes: $visibility',
-      );
-      expect(tester.takeException(), isNull);
-      await tearDownChat(tester, gateway);
-    });
-
-    // the owner, Fold horizontal (APK 9708): «Tú: El guardar…» floated over the
-    // reply and cut «Pensando». It is a band of the header now, the whole
-    // width: the header's solid band runs down under it, so it never floats
-    // over the text. Gate gint37: it takes that room only while it shows;
-    // the transcript keeps no band of its own for it.
-    testWidgets('the sticky prompt has its own solid band under the header', (
-      tester,
-    ) async {
-      final gateway = _StreamingGateway();
-      await pumpChat(tester, gateway, history: longReplyHistory());
-      await settle(tester);
-      expect(sticky(), findsOneWidget);
-      final band = find.byKey(const ValueKey('chat-pinned-prompt-band'));
-      expect(band, findsOneWidget);
-      final bandRect = tester.getRect(band);
-      expect(bandRect.width, closeTo(tester.getRect(transcript()).width, 1));
-      // QA 9709 (ORDEN-Q9-CHAT 1): the band sits right under the island,
-      // whatever its shape (here at rest, shorter than the header's extent),
-      // and never below the header's extent.
-      expect(
-        bandRect.top,
-        closeTo(tester.getRect(find.byType(ChatIsland)).bottom + 16, 1),
-      );
-      expect(bandRect.top, lessThanOrEqualTo(readableTop(tester) + 0.5));
-      expect(bandRect.height, 48);
-      expect(bandRect.contains(tester.getRect(sticky()).center), isTrue);
-      // The header's band continued: opaque from the header's extent (over
-      // the header's own fade) down to the band's bottom edge, then the
-      // same fade.
-      final backdrop = find.byKey(
-        const ValueKey('chat-pinned-prompt-backdrop'),
-      );
-      final backdropBox = tester.widget<DecoratedBox>(backdrop);
-      final gradient =
-          (backdropBox.decoration as BoxDecoration).gradient! as LinearGradient;
-      final backdropRect = tester.getRect(backdrop);
-      expect(gradient.colors[1].a, 1);
-      expect(backdropRect.top, closeTo(bandRect.top, 0.5));
-      expect(
-        backdropRect.top + gradient.stops![1] * backdropRect.height,
-        closeTo(bandRect.bottom, 0.5),
-      );
-      expect(
-        backdropRect.bottom - bandRect.bottom,
-        FloatingChatHeader.scrimTail,
-      );
-      // Gate gint38: in a layer of its own, not inside the header, which
-      // must not rebuild or repaint as turns scroll under it.
-      expect(
-        find.descendant(
-          of: find.byType(FloatingChatHeader),
-          matching: sticky(),
-        ),
-        findsNothing,
-      );
-      // No room kept for it in the transcript: the rows under it scroll
-      // under the header, as they do with no prompt pinned.
-      final list = tester.widget<ListView>(transcript());
-      expect(
-        (list.padding! as EdgeInsets).top,
-        closeTo(readableTop(tester) - tester.getRect(transcript()).top, 0.5),
-      );
-      expect(tester.takeException(), isNull);
-      await tearDownChat(tester, gateway);
-    });
-
-    // QA 9709 (the owner, captures 1247, 1248, 1254): on the open Fold, a panel
-    // beside the chat, the band sat a status bar below the island (a pane
-    // gives the chat no system padding, and the header's extent was read
-    // above the pane), and with the keyboard up it fell on the composer and
-    // the model pill. Two windows, with the Fold's status bar: the open Fold
-    // (a panel beside the chat) and upright (no panel fits beside it). The
-    // keyboard as an inset, and as the owner's Fold gave it in 1247: the window
-    // ends above it (the panes ended above the keyboard and the header kept
-    // its face, so the chat saw no inset).
-    for (final window in const [Size(933, 704), Size(657, 870)]) {
-      for (final keyboard in _Keyboard.values) {
-        final name = '${window.width.toInt()}x${window.height.toInt()}';
-        testWidgets('the band sits under the island and never over the '
-            'composer: $name, keyboard ${keyboard.name}', (tester) async {
-          tester.view.physicalSize = window;
-          tester.view.devicePixelRatio = 1;
-          tester.view.padding = const FakeViewPadding(top: 45);
-          tester.view.viewPadding = const FakeViewPadding(top: 45);
-          addTearDown(tester.view.reset);
-          WebViewPlatform.instance = FakeWebViewPlatform();
-          final gateway = _StreamingGateway();
-          await pumpChat(tester, gateway, history: longReplyHistory());
-          await settle(tester);
-          if (chatWorkspaceSplitFits(window.width)) {
-            // The browser panel on the right, as in 1248 (the owner's final
-            // windows: a row of Ajustes' «Paneles»).
-            await tester.tap(
-              find.byKey(const ValueKey('chat-settings-button')),
-            );
-            await tester.pump();
-            await tester.pump(
-              kChatNotchSheetOpen + const Duration(milliseconds: 80),
-            );
-            await tester.tap(
-              find.byKey(const ValueKey('chat-control-workspace-browser')),
-            );
-            await tester.pump();
-            await tester.pump(const Duration(milliseconds: 600));
-            expect(
-              find.byKey(const ValueKey('chat-workspace-divider')),
-              findsOneWidget,
-              reason: 'precondition: the panel beside the chat',
-            );
-          }
-          await settle(tester);
-          expect(sticky(), findsOneWidget, reason: 'precondition: pinned');
-          switch (keyboard) {
-            case _Keyboard.none:
-              break;
-            case _Keyboard.inset:
-              tester.view.viewInsets = const FakeViewPadding(bottom: 330);
-            case _Keyboard.resized:
-              tester.view.physicalSize = Size(
-                window.width,
-                window.height - 330,
-              );
-          }
-          await settle(tester);
-          await tester.pump(const Duration(milliseconds: 300));
-          await settle(tester);
-
-          final island = tester.getRect(find.byType(ChatIsland).first);
-          final bars = tester.getRect(
-            find.byKey(const ValueKey('chat-bottom-bars')),
-          );
-          final composer = tester.getRect(
-            find.byKey(const ValueKey('chat-composer-host')),
-          );
-          final band = find.byKey(const ValueKey('chat-pinned-prompt-band'));
-          if (keyboard == _Keyboard.none) {
-            expect(band, findsOneWidget, reason: 'room for it');
-          }
-          if (band.evaluate().isNotEmpty) {
-            final bandRect = tester.getRect(band);
-            final backdrop = tester.getRect(
-              find.byKey(const ValueKey('chat-pinned-prompt-backdrop')),
-            );
-            expect(
-              bandRect.top - island.bottom,
-              inInclusiveRange(0, 20),
-              reason: 'right under the island ($island, band $bandRect)',
-            );
-            // Never over the composer or the model pill (both in the
-            // bottom bars), and the transcript keeps rows between them.
-            expect(backdrop.overlaps(composer), isFalse);
-            expect(backdrop.bottom, lessThanOrEqualTo(bars.top + 0.5));
-            expect(bars.top - backdrop.bottom, greaterThanOrEqualTo(48));
-            final list = tester.getRect(transcript());
-            expect(list.top, lessThanOrEqualTo(backdrop.bottom));
-            expect(list.bottom, greaterThanOrEqualTo(bars.top - 0.5));
-          } else {
-            expect(sticky(), findsNothing);
-          }
-          expect(tester.takeException(), isNull);
-          await tearDownChat(tester, gateway);
-        });
-      }
-    }
-
-    testWidgets('the pinned chip is a piece of the header\'s glass: one '
-        'strip, one blur, the transcript behind it', (tester) async {
-      FrostedBackdropPolicy.blurAllowed.value = true;
-      final gateway = _StreamingGateway();
-      await pumpChat(tester, gateway, history: longReplyHistory());
-      await settle(tester);
-      expect(sticky(), findsOneWidget);
-      final strip = find.byWidgetPredicate(
-        (widget) =>
-            widget is HermesGlassStrip && widget.zone == FrostedZone.top,
-      );
-      expect(strip, findsOneWidget);
-      expect(
-        find.descendant(of: strip, matching: find.byType(HermesGlassStrip)),
-        findsNothing,
-      );
-      final foot = find.byWidgetPredicate(
-        (widget) =>
-            widget is HermesGlassStrip && widget.zone == FrostedZone.bottom,
-      );
-      expect(foot, findsOneWidget);
-      expect(
-        tester.widget<HermesGlassStrip>(foot).key,
-        const ValueKey('chat-foot-glass'),
-      );
-      expect(find.ancestor(of: foot, matching: strip), findsNothing);
-      for (final piece in [
-        find.byKey(const ValueKey('chat-header')),
-        sticky(),
-      ]) {
-        expect(
-          find.ancestor(of: piece, matching: strip),
-          findsOneWidget,
-          reason: '$piece in the strip',
-        );
-      }
-      // The transcript is behind every strip, inside neither header nor foot.
-      expect(
-        find.ancestor(
-          of: transcript(),
-          matching: find.byType(HermesGlassStrip),
-        ),
-        findsNothing,
-      );
-      // No solid band under the chip: the reply shows around it.
-      expect(
-        find.byKey(const ValueKey('chat-pinned-prompt-backdrop')),
-        findsNothing,
-      );
-      final colors = Theme.of(tester.element(sticky())).hermes;
-      final piece = find.descendant(
-        of: sticky(),
-        matching: find.byType(HermesFloatingSurface),
-      );
-      final face = tester.widget<Material>(
-        find.descendant(of: piece, matching: find.byType(Material)).first,
-      );
-      expect(face.color, FrostedBackdrop.glassVeil(colors));
-      final shadow =
-          tester
-                  .widget<DecoratedBox>(
-                    find
-                        .descendant(
-                          of: piece,
-                          matching: find.byType(DecoratedBox),
-                        )
-                        .first,
-                  )
-                  .decoration
-              as ShapeDecoration;
-      expect(
-        shadow.shadows,
-        isEmpty,
-        reason: 'the shared strip owns the surface',
-      );
-      // The strip builds its own render boundary directly below its scope.
-      // Resolve that actual render object, check its owning widget, then
-      // count the filters in its painted layer subtree (not by coordinates).
-      ContainerLayer stripLayer(Finder finder) {
-        final render = tester.renderObject<RenderObject>(finder);
-        final creator = render.debugCreator;
-        expect(creator, isA<DebugCreator>());
-        expect(
-          (creator as DebugCreator).element
-              .findAncestorWidgetOfExactType<HermesGlassStrip>(),
-          same(tester.widget<HermesGlassStrip>(finder)),
-        );
-        expect(render.attached, isTrue);
-        expect(render.isRepaintBoundary, isTrue);
-        final layer = render.debugLayer;
-        expect(layer, isNotNull);
-        return layer!;
-      }
-
-      List<BackdropFilterLayer> filtersIn(Layer layer) {
-        final filters = <BackdropFilterLayer>[];
-        void walk(Layer layer) {
-          if (layer is BackdropFilterLayer) filters.add(layer);
-          if (layer is ContainerLayer) {
-            for (var c = layer.firstChild; c != null; c = c.nextSibling) {
-              walk(c);
-            }
-          }
-        }
-
-        walk(layer);
-        return filters;
-      }
-
-      // Exactly one blur for the header and pinned chip together. The foot
-      // is the grey chrome (the owner): its strip holds no glass piece and so
-      // owns no blur; nothing else in the scene filters.
-      final headerFilters = filtersIn(stripLayer(strip));
-      final footFilters = filtersIn(stripLayer(foot));
-      expect(headerFilters, hasLength(1));
-      expect(footFilters, isEmpty);
-      final rootLayer = tester.binding.renderViews.first.debugLayer;
-      expect(rootLayer, isNotNull);
-      expect(filtersIn(rootLayer!), [headerFilters.single]);
-      expect(tester.takeException(), isNull);
-      await tearDownChat(tester, gateway);
-    });
-
-    testWidgets('the sticky prompt stays hidden when its bubble is on screen', (
-      tester,
-    ) async {
-      final gateway = _StreamingGateway();
-      await pumpChat(
-        tester,
-        gateway,
-        history: [
-          {'id': 'short-a', 'role': 'assistant', 'content': 'Respuesta corta'},
-          {'id': 'short-u', 'role': 'user', 'content': 'Pregunta corta'},
-        ],
-      );
-      await settle(tester);
-      expect(sticky(), findsNothing);
-      await tearDownChat(tester, gateway);
-    });
-
-    testWidgets('tapping the sticky prompt reveals the prompt', (tester) async {
-      final gateway = _StreamingGateway();
-      await pumpChat(tester, gateway, history: longReplyHistory());
-      await settle(tester);
-      await tester.tap(sticky());
-      for (var frame = 0; frame < 60; frame++) {
-        await tester.pump(const Duration(milliseconds: 16));
-      }
-      await settle(tester);
-      expect(
-        find.descendant(
-          of: transcript(),
-          matching: find.text('Pregunta larga del turno'),
-        ),
-        findsOneWidget,
-      );
-      expect(sticky(), findsNothing);
-      // Gate gint37: with nothing pinned the band is gone and takes no room;
-      // the header is solid down to its own extent.
-      expect(
-        tester
-            .getSize(find.byKey(const ValueKey('chat-pinned-prompt-room')))
-            .height,
-        0,
-      );
-      final scrim = find.byKey(const ValueKey('floating-header-scrim'));
-      final scrimBox = tester.widget<DecoratedBox>(scrim);
-      final gradient =
-          (scrimBox.decoration as BoxDecoration).gradient! as LinearGradient;
-      final scrimRect = tester.getRect(scrim);
-      expect(
-        scrimRect.top + gradient.stops![1] * scrimRect.height,
-        closeTo(readableTop(tester), 0.5),
-      );
-      await tearDownChat(tester, gateway);
-    });
-
     testWidgets('Prompts lists the loaded prompts and reveals the chosen one', (
       tester,
     ) async {
@@ -2647,35 +3466,6 @@ void main() {
           matching: find.text('Pregunta histórica 20 con contexto adicional.'),
         ),
         findsOneWidget,
-      );
-      await tearDownChat(tester, gateway);
-    });
-
-    testWidgets('the sticky prompt skips a process-notification carrier', (
-      tester,
-    ) async {
-      final gateway = _StreamingGateway();
-      final history = longReplyHistory()
-        ..insert(1, {
-          'id': 'carrier-u',
-          'role': 'user',
-          'content':
-              '[IMPORTANT: Background process proc_0b5fab8a4839 exited '
-              '(exit code 1).\nCommand: echo hi\nOutput:\nhi\n]',
-        });
-      await pumpChat(tester, gateway, history: history);
-      await settle(tester);
-      expect(sticky(), findsOneWidget);
-      expect(
-        tester.getSemantics(sticky()).label,
-        contains('Pregunta larga del turno'),
-      );
-      expect(
-        find.descendant(
-          of: sticky(),
-          matching: find.textContaining('Background process'),
-        ),
-        findsNothing,
       );
       await tearDownChat(tester, gateway);
     });
@@ -2714,121 +3504,6 @@ void main() {
       await tearDownChat(tester, gateway);
     });
 
-    // Owner report: with a terminal tool running, opening the activity pill
-    // left the pinned prompt as a see-through bubble over the reply text.
-    // Like Desktop (which clips the transcript behind its sticky prompt), the
-    // pinned prompt must sit on an opaque field. QA 9493: that field is the
-    // floating chip's own surface; since Ola 3 the solid chrome every
-    // floating piece shares.
-    void expectOpaqueStickyBackdrop(WidgetTester tester) {
-      final stickyRect = tester.getRect(sticky());
-      final colors = Theme.of(tester.element(sticky())).hermes;
-      final face = tester.widget<Material>(
-        find.descendant(of: sticky(), matching: find.byType(Material)).first,
-      );
-      expect(face.color, HermesChrome.of(colors).fill);
-      final backdrop = find.byKey(
-        const ValueKey('chat-pinned-prompt-backdrop'),
-      );
-      final rect = tester.getRect(backdrop);
-      final gradient =
-          (tester.widget<DecoratedBox>(backdrop).decoration as BoxDecoration)
-                  .gradient!
-              as LinearGradient;
-      expect(gradient.colors[1].a, 1);
-      expect(rect.left, lessThanOrEqualTo(stickyRect.left));
-      expect(rect.right, greaterThanOrEqualTo(stickyRect.right));
-      expect(rect.top, lessThanOrEqualTo(stickyRect.top));
-      expect(
-        rect.top + gradient.stops![1] * rect.height,
-        greaterThanOrEqualTo(stickyRect.bottom),
-      );
-      expect(
-        tester.getRect(
-          find.descendant(of: sticky(), matching: find.byType(Material)).first,
-        ),
-        stickyRect,
-      );
-      for (final element
-          in find
-              .ancestor(of: sticky(), matching: find.byType(Opacity))
-              .evaluate()) {
-        expect((element.widget as Opacity).opacity, 1);
-      }
-    }
-
-    testWidgets('opening the activity pill keeps the pinned prompt opaque', (
-      tester,
-    ) async {
-      final gateway = _StreamingGateway();
-      var wallMs = DateTime(2026, 10, 5, 12).millisecondsSinceEpoch;
-      final chat = await pumpChat(
-        tester,
-        gateway,
-        wallClockMs: () => wallMs,
-        history: [
-          {'id': 'short-a', 'role': 'assistant', 'content': 'Respuesta corta'},
-          {'id': 'short-u', 'role': 'user', 'content': 'Pregunta corta'},
-        ],
-      );
-      await settle(tester);
-      expect(sticky(), findsNothing, reason: 'precondition: nothing pinned');
-      await chat.send(
-        fullText: 'Revisa el perfil de la oficina operativa',
-        model: 'hermes-agent',
-        history: chat.buildHistory(),
-      );
-      gateway.emit('message.start');
-      await tester.pump();
-      for (var delta = 0; delta < 12; delta++) {
-        gateway.emit('message.delta', {
-          'text':
-              '${List.filled(12, 'Voy a revisar el perfil paso a paso.').join(' ')}'
-              '\n\n',
-        });
-        await tester.pump(const Duration(milliseconds: 33));
-      }
-      gateway.emit('tool.start', const {
-        'tool_id': 'call-pill-sticky',
-        'name': 'terminal',
-        'args': {'command': 'sleep 300'},
-      });
-      for (var frame = 0; frame < 120; frame++) {
-        wallMs += 33;
-        await tester.pump(const Duration(milliseconds: 33));
-      }
-      // Queue management is supplemental activity; ordinary tool work
-      // remains in the conversation and does not create this footer.
-      expect(chat.enqueue('PUBLIC_QUEUED_STICKY'), isTrue);
-      await settle(tester);
-      final pill = find.byKey(const ValueKey('chat-queue-chip'));
-      expect(pill, findsOneWidget, reason: 'precondition: queued input pill');
-
-      await tester.tap(find.byKey(const ValueKey('chat-queue-open')));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 300));
-      for (var frame = 0; frame < 10; frame++) {
-        await tester.pump(const Duration(milliseconds: 33));
-      }
-      expect(
-        sticky(),
-        findsOneWidget,
-        reason: 'precondition: the reply spans the top, its prompt is pinned',
-      );
-      expect(tester.getSemantics(sticky()).label, contains('Revisa el perfil'));
-      expectOpaqueStickyBackdrop(tester);
-
-      await chat.cancelQueuedByIdentity(chat.queuedEntries.single.id);
-      gateway.emit('tool.complete', const {
-        'tool_id': 'call-pill-sticky',
-        'name': 'terminal',
-      });
-      gateway.emit('message.complete', {'text': chat.assistantContent});
-      await tester.pump();
-      await tester.pump(const Duration(minutes: 2));
-      await tearDownChat(tester, gateway);
-    });
-
     testWidgets('a jump starts an away period with no new messages', (
       tester,
     ) async {
@@ -2842,11 +3517,8 @@ void main() {
       for (var frame = 0; frame < 80; frame++) {
         await tester.pump(const Duration(milliseconds: 16));
       }
-      expect(
-        find.byKey(const ValueKey('scroll-to-bottom-visible')),
-        findsOneWidget,
-      );
-      expect(find.textContaining('nuevo'), findsNothing);
+      expect(controllerOf(tester).position.pixels, greaterThan(150));
+      expect(newCount(tester), 0);
 
       chat.internalMessagesForTesting = [
         {'id': 'after-jump', 'role': 'assistant', 'content': 'Llega ahora.'},
@@ -2854,526 +3526,13 @@ void main() {
       ];
       chat.debugEmitMessagesHydrated();
       await settle(tester);
-      expect(
-        find.descendant(of: jumpButton(), matching: find.text('1 nuevo')),
-        findsOneWidget,
-      );
-      await tearDownChat(tester, gateway);
-    });
-  });
-
-  // Owner redesign: the pinned prompt is a slim one-line header that
-  // follows the scroll, can be hidden per chat and switched off in Settings.
-  group('#1215 slim pinned prompt', () {
-    Finder header() => find.byKey(const ValueKey('chat-sticky-prompt'));
-    Finder dismiss() => find.byKey(const ValueKey('chat-jump-to-prompt'));
-
-    // Vistas v3: the header and the pinned chip are one strip of glass.
-    // These tests guard the solid band, which is the glass' fallback
-    // (reduced motion, high contrast, a device that does not blur): they run
-    // without blur. The glass case: «the pinned chip is a piece of the
-    // header's glass» below.
-    setUp(() => FrostedBackdropPolicy.blurAllowed.value = false);
-    tearDown(() => FrostedBackdropPolicy.blurAllowed.value = true);
-
-    const sessionKey = 'conn-scroll-stress.sess-scroll-stress';
-    String longReply(String tag) => List.filled(
-      40,
-      'Texto de la respuesta $tag que ocupa varias pantallas.',
-    ).join('\n\n');
-
-    List<Map<String, dynamic>> twoLongTurns() => [
-      {'id': 'turn-b-a', 'role': 'assistant', 'content': longReply('B')},
-      {'id': 'turn-b-u', 'role': 'user', 'content': 'Pregunta B del turno'},
-      {'id': 'turn-a-a', 'role': 'assistant', 'content': longReply('A')},
-      {'id': 'turn-a-u', 'role': 'user', 'content': 'Pregunta A del turno'},
-      ..._history(turns: 3, prefix: 'older'),
-    ];
-
-    /// 'A', 'B' or '' (no header) as painted after the fade settles.
-    String headerState(WidgetTester tester) {
-      if (header().evaluate().isEmpty) return '';
-      final prompt = tester.widget<ChatPinnedPromptHeader>(header().last);
-      for (final tag in ['A', 'B']) {
-        if (prompt.text.contains('Pregunta $tag del turno')) return tag;
-      }
-      return '?';
-    }
-
-    Future<void> settleHeader(WidgetTester tester) async {
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 200));
-    }
-
-    /// Walks up the transcript and returns the header states it went
-    /// through, with repeats collapsed.
-    Future<List<String>> walkUp(WidgetTester tester) async {
-      final controller = controllerOf(tester);
-      final states = <String>[headerState(tester)];
-      for (var step = 0; step < 400; step++) {
-        final position = controller.position;
-        if (position.pixels >= position.maxScrollExtent) break;
-        controller.jumpTo(
-          (position.pixels + 40).clamp(0, position.maxScrollExtent),
-        );
-        await settleHeader(tester);
-        final state = headerState(tester);
-        if (state != states.last) states.add(state);
-        if (state == 'A') break;
-      }
-      return states;
-    }
-
-    testWidgets('the header follows the turn at the top and hides when the '
-        'prompt bubble is on screen', (tester) async {
-      final gateway = _StreamingGateway();
-      await pumpChat(tester, gateway, history: twoLongTurns());
-      await settle(tester);
-      await settleHeader(tester);
-      expect(headerState(tester), 'B');
-
-      final states = await walkUp(tester);
-      expect(states.first, 'B');
-      expect(states.last, 'A', reason: 'states: $states');
-      final hiddenAt = states.indexOf('');
-      expect(
-        hiddenAt,
-        inInclusiveRange(1, states.length - 2),
-        reason: 'the header hides while prompt B is on screen: $states',
-      );
-      expect(states, isNot(contains('?')));
-
-      // A fling straight from one turn into the other switches the header
-      // directly, without passing over the prompt bubble.
-      final controller = controllerOf(tester);
-      final insideA = controller.position.pixels + 240;
-      controller.jumpTo(40);
-      await settle(tester);
-      await settleHeader(tester);
-      expect(headerState(tester), 'B');
-      controller.jumpTo(insideA);
-      await settleHeader(tester);
-      expect(headerState(tester), 'A');
-      expect(tester.takeException(), isNull);
-      await tearDownChat(tester, gateway);
-    });
-
-    testWidgets('the header is one slim opaque line', (tester) async {
-      tester.view
-        ..physicalSize = const Size(1280, 2856)
-        ..devicePixelRatio = 3.1;
-      addTearDown(tester.view.reset);
-      final gateway = _StreamingGateway();
-      await pumpChat(
-        tester,
-        gateway,
-        history: [
-          {'id': 'slim-a', 'role': 'assistant', 'content': longReply('B')},
-          {
-            'id': 'slim-u',
-            'role': 'user',
-            'content': List.filled(20, 'Pregunta B del turno larga').join(' '),
-          },
-          ..._history(turns: 3, prefix: 'older'),
-        ],
-      );
-      await settle(tester);
-      await settleHeader(tester);
-      expect(header(), findsOneWidget);
-      final box = tester.getRect(header());
-      expect(box.size, const Size(48, 48));
-      expect(
-        find.descendant(
-          of: header(),
-          matching: find.byIcon(HIcons.arrow_upward_rounded),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        tester.getSemantics(header()).label,
-        contains('Pregunta B del turno larga'),
-      );
-      // The destination is revealed without wrapping when activated.
-      expect(
-        find.byKey(const ValueKey('chat-load-earlier')),
-        findsNothing,
-        reason: 'nothing else sits on the header',
-      );
-      await tearDownChat(tester, gateway);
-    });
-
-    // QA 9493 (owner): the full-width band under the floating header looked
-    // bolted on. The pinned prompt is a small floating chip centred under
-    // the header pill, on the header buttons' surface; the transcript keeps
-    // scrolling under it at both sides.
-    testWidgets('QA 9493: the pinned prompt is a floating chip under the '
-        'header, not a band', (tester) async {
-      final gateway = _StreamingGateway();
-      await pumpChat(
-        tester,
-        gateway,
-        history: [
-          {'id': 'chip-a', 'role': 'assistant', 'content': longReply('B')},
-          {'id': 'chip-u', 'role': 'user', 'content': 'Vale'},
-          ..._history(turns: 3, prefix: 'older'),
-        ],
-      );
-      await settle(tester);
-      await settleHeader(tester);
-      expect(header(), findsOneWidget);
-      final screen = tester.getRect(find.byType(ChatScreen));
-      final chip = tester.getRect(header());
-      final island = tester.getRect(find.byType(ChatIsland).first);
-      expect(chip.size, const Size(48, 48));
-      expect(chip.right, inInclusiveRange(screen.right - 24, screen.right));
-      expect(chip.top, greaterThanOrEqualTo(island.bottom));
-      expect(chip.top - island.bottom, lessThanOrEqualTo(20));
-      // Never over the composer or the bottom bars, and the reply keeps
-      // rows to read between them.
-      final bars = tester.getRect(
-        find.byKey(const ValueKey('chat-bottom-bars')),
-      );
-      final composer = tester.getRect(
-        find.byKey(const ValueKey('chat-composer-host')),
-      );
-      final backdrop = tester.getRect(
-        find.byKey(const ValueKey('chat-pinned-prompt-backdrop')),
-      );
-      expect(chip.overlaps(composer), isFalse);
-      expect(backdrop.overlaps(composer), isFalse);
-      expect(backdrop.bottom, lessThanOrEqualTo(bars.top + 0.5));
-      expect(bars.top - backdrop.bottom, greaterThanOrEqualTo(48));
-      final floating = find.descendant(
-        of: header(),
-        matching: find.byType(HermesFloatingSurface),
-      );
-      expect(floating, findsOneWidget);
-      final face = tester.widget<Material>(
-        find.descendant(of: floating, matching: find.byType(Material)).first,
-      );
-      final colors = Theme.of(tester.element(header())).hermes;
-      expect(face.color, HermesChrome.of(colors).fill);
-      expect(face.shape, isA<StadiumBorder>());
-      expect(tester.getSemantics(header()).label, contains('Vale'));
-      expect(chip.contains(tester.getCenter(dismiss())), isTrue);
-      await tearDownChat(tester, gateway);
-    });
-
-    testWidgets('the header does not overflow with 2.0x text', (tester) async {
-      tester.platformDispatcher.textScaleFactorTestValue = 2.0;
-      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-      tester.view
-        ..physicalSize = const Size(1280, 2856)
-        ..devicePixelRatio = 3.1;
-      addTearDown(tester.view.reset);
-      final gateway = _StreamingGateway();
-      await pumpChat(tester, gateway, history: twoLongTurns());
-      await settle(tester);
-      await settleHeader(tester);
-      expect(header(), findsOneWidget);
-      final box = tester.getRect(header());
-      for (final element
-          in find
-              .descendant(of: header(), matching: find.byType(RichText))
-              .evaluate()) {
-        final rendered = element.renderObject! as RenderBox;
-        final rect = rendered.localToGlobal(Offset.zero) & rendered.size;
-        expect(rect.top, greaterThanOrEqualTo(box.top - 0.5));
-        expect(rect.bottom, lessThanOrEqualTo(box.bottom + 0.5));
-      }
-      expect(tester.takeException(), isNull);
-      await tearDownChat(tester, gateway);
-    });
-
-    testWidgets('attachments show as a paperclip with their count', (
-      tester,
-    ) async {
-      final gateway = _StreamingGateway();
-      await pumpChat(
-        tester,
-        gateway,
-        history: [
-          {'id': 'att-a', 'role': 'assistant', 'content': longReply('B')},
-          {
-            'id': 'att-u',
-            'role': 'user',
-            'content': [
-              '[📎 una.png · 1 KB]',
-              '[📎 dos.png · 2 KB]',
-              'Pregunta B del turno con capturas',
-              '⟦adjunto⟧',
-              'payload para el modelo',
-            ].join('\n'),
-          },
-          ..._history(turns: 3, prefix: 'older'),
-        ],
-      );
-      await settle(tester);
-      await settleHeader(tester);
-      expect(header(), findsOneWidget);
-      expect(tester.getSemantics(header()).label, contains('📎 2'));
-      expect(
-        tester.widget<ChatPinnedPromptHeader>(header()).attachmentCount,
-        2,
-      );
-      expect(
-        find.descendant(of: header(), matching: find.byType(RawImage)),
-        findsNothing,
-      );
-      expect(
-        find.descendant(of: header(), matching: find.byType(AttachmentCard)),
-        findsNothing,
-      );
-      await tearDownChat(tester, gateway);
-    });
-
-    testWidgets(
-      'long press hides the arrow for this chat only, and it stays hidden',
-      (tester) async {
-        final gateway = _StreamingGateway();
-        await pumpChat(tester, gateway, history: twoLongTurns());
-        await settle(tester);
-        await settleHeader(tester);
-        expect(headerState(tester), 'B');
-
-        await tester.longPress(dismiss());
-        await settleHeader(tester);
-        expect(header(), findsNothing);
-        expect(PinnedPromptPrefs.shared.isHiddenFor(sessionKey), isTrue);
-        expect(PinnedPromptPrefs.shared.isHiddenFor('conn-x.other'), isFalse);
-        expect(PinnedPromptPrefs.shared.enabled, isTrue);
-
-        // Scrolling into another turn does not bring it back.
-        final states = await walkUp(tester);
-        expect(states.toSet(), {''});
-
-        // Reopening the chat keeps it hidden.
-        final prefs = await SharedPreferences.getInstance();
-        final stored = {
-          for (final key in prefs.getKeys()) key: prefs.get(key)!,
-        };
-        await tearDownChat(tester, gateway);
-        final again = _StreamingGateway();
-        await pumpChat(
-          tester,
-          again,
-          history: twoLongTurns(),
-          initialPrefs: stored.cast<String, Object>(),
-        );
-        await settle(tester);
-        await settleHeader(tester);
-        expect(header(), findsNothing);
-        await tearDownChat(tester, again);
-      },
-    );
-
-    testWidgets('the Settings switch turns the header off everywhere', (
-      tester,
-    ) async {
-      final gateway = _StreamingGateway();
-      await pumpChat(
-        tester,
-        gateway,
-        history: twoLongTurns(),
-        initialPrefs: const {'chat_pinned_prompt_enabled': false},
-      );
-      await settle(tester);
-      await settleHeader(tester);
-      expect(header(), findsNothing);
-
-      await PinnedPromptPrefs.shared.setEnabled(true);
-      await settleHeader(tester);
-      expect(headerState(tester), 'B');
-      await PinnedPromptPrefs.shared.setEnabled(false);
-      await settleHeader(tester);
-      expect(header(), findsNothing);
-      await tearDownChat(tester, gateway);
-    });
-
-    // QA 9490: once hidden with ×, the pinned prompt could never come back:
-    // the Settings switch off/on kept the per-chat hide.
-    testWidgets('long press offers Undo in a notice, which shows it again', (
-      tester,
-    ) async {
-      final gateway = _StreamingGateway();
-      await pumpChat(tester, gateway, history: twoLongTurns());
-      await settle(tester);
-      await settleHeader(tester);
-      expect(headerState(tester), 'B');
-
-      await tester.longPress(dismiss());
-      await settleHeader(tester);
-      expect(header(), findsNothing);
-      // The app's notice lane (HermesNotice) stands in for a SnackBar.
-      expect(find.text('Oculta en este chat'), findsOneWidget);
-      await tester.tap(find.text('Deshacer'));
-      await settleHeader(tester);
-      expect(PinnedPromptPrefs.shared.isHiddenFor(sessionKey), isFalse);
-      expect(headerState(tester), 'B');
-      await tearDownChat(tester, gateway);
-    });
-
-    // QA 9491: the Undo notice vanished after 2-4 s on device: any other
-    // notice arriving behind it made it yield after the 2.5 s minimum. An
-    // undo stays readable and tappable for about 6 s even with a queue.
-    testWidgets('the Undo notice holds ~6 s even with another notice queued', (
-      tester,
-    ) async {
-      final gateway = _StreamingGateway();
-      await pumpChat(tester, gateway, history: twoLongTurns());
-      await settle(tester);
-      await settleHeader(tester);
-      expect(headerState(tester), 'B');
-
-      await tester.longPress(dismiss());
-      await settleHeader(tester);
-      expect(find.text('Oculta en este chat'), findsOneWidget);
-      // A routine status notice lands right behind it.
-      HermesNotice.of(tester.element(find.byType(ChatScreen)))
-          .show(message: 'Aviso de fondo');
-      // Stepped frames so a close animation could actually run.
-      for (var t = 0; t < 55; t++) {
-        await tester.pump(const Duration(milliseconds: 100));
-        expect(
-          find.text('Oculta en este chat'),
-          findsOneWidget,
-          reason: 'Undo notice gone after ${(t + 1) * 100} ms',
-        );
-      }
-      expect(find.text('Oculta en este chat'), findsOneWidget);
-      expect(find.text('Deshacer'), findsOneWidget);
-      expect(find.text('Aviso de fondo'), findsNothing);
-
-      await tester.tap(find.text('Deshacer'));
-      await settleHeader(tester);
-      expect(PinnedPromptPrefs.shared.isHiddenFor(sessionKey), isFalse);
-      // Then the queued notice gets its turn.
-      for (var i = 0; i < 20; i++) {
-        await tester.pump(const Duration(milliseconds: 100));
-      }
-      expect(find.text('Aviso de fondo'), findsOneWidget);
-      await tearDownChat(tester, gateway);
-    });
-
-    testWidgets('the chat menu shows it again only while it is hidden', (
-      tester,
-    ) async {
-      final gateway = _StreamingGateway();
-      await pumpChat(tester, gateway, history: twoLongTurns());
-      await settle(tester);
-      await settleHeader(tester);
-      expect(headerState(tester), 'B');
-      final show = find.byKey(
-        const ValueKey('chat-control-show-pinned-prompt'),
-      );
-
-      Future<void> openMenu() async {
-        await tester.tap(find.byKey(const ValueKey('chat-settings-button')));
-        await settleHeader(tester);
-        expect(find.byKey(const ValueKey('chat-control-dialog')), findsOne);
-      }
-
-      await openMenu();
-      expect(show, findsNothing);
-      await tester.binding.handlePopRoute();
-      await settleHeader(tester);
-
-      await tester.longPress(dismiss());
-      await settleHeader(tester);
-      HermesNotice.of(tester.element(find.byType(Scaffold).last))
-          .removeCurrentSnackBar();
-      await settleHeader(tester);
-      expect(header(), findsNothing);
-
-      await openMenu();
-      expect(
-        find.descendant(
-          of: show,
-          matching: find.text('Mostrar tu pregunta fijada'),
-        ),
-        findsOneWidget,
-      );
-      // On a compact viewport the action may sit low in the sheet: scroll
-      // its own list to it. Ajustes hangs from the header, so a finger
-      // pulling it up takes it away (the way it came): no drag here.
-      await tester.ensureVisible(show);
-      await tester.pump();
-      await tester.tap(show);
-      await tester.pump();
-      await tester.pump(
-        kChatNotchSheetClose + const Duration(milliseconds: 120),
-      );
-      await settleHeader(tester);
-      await settleHeader(tester);
-      expect(find.byKey(const ValueKey('chat-control-dialog')), findsNothing);
-      expect(PinnedPromptPrefs.shared.isHiddenFor(sessionKey), isFalse);
-      expect(headerState(tester), 'B');
-      await tearDownChat(tester, gateway);
-    });
-
-    testWidgets('switching the Settings toggle back on clears every per-chat '
-        'hide', (tester) async {
-      final gateway = _StreamingGateway();
-      await pumpChat(tester, gateway, history: twoLongTurns());
-      await settle(tester);
-      await settleHeader(tester);
-      await PinnedPromptPrefs.shared.hideFor('conn-x.other');
-      await tester.longPress(dismiss());
-      await settleHeader(tester);
-      expect(header(), findsNothing);
-
-      await PinnedPromptPrefs.shared.setEnabled(false);
-      await settleHeader(tester);
-      expect(PinnedPromptPrefs.shared.isHiddenFor(sessionKey), isTrue);
-      await PinnedPromptPrefs.shared.setEnabled(true);
-      await settleHeader(tester);
-      expect(PinnedPromptPrefs.shared.isHiddenFor(sessionKey), isFalse);
-      expect(PinnedPromptPrefs.shared.isHiddenFor('conn-x.other'), isFalse);
-      expect(headerState(tester), 'B');
-      final prefs = await SharedPreferences.getInstance();
-      expect(prefs.getStringList(PinnedPromptPrefs.hiddenKey), isNull);
-      await tearDownChat(tester, gateway);
-    });
-
-    testWidgets('following the scroll rebuilds no transcript row', (
-      tester,
-    ) async {
-      final gateway = _StreamingGateway();
-      await pumpChat(tester, gateway, history: twoLongTurns());
-      await settle(tester);
-      await settleHeader(tester);
-      expect(headerState(tester), 'B');
-      // Leave the bottom first: showing the jump arrow is not under test.
-      controllerOf(tester).jumpTo(40);
-      await settle(tester);
-      await settleHeader(tester);
-      final list = tester.element(
-        find.descendant(of: transcript(), matching: find.byType(SliverList)),
-      );
-      final existing = <Element>{};
-      void collect(Element element) {
-        existing.add(element);
-        element.visitChildren(collect);
-      }
-
-      list.visitChildren(collect);
-      var rebuilds = 0;
-      debugOnRebuildDirtyWidget = (element, _) {
-        if (existing.contains(element)) rebuilds++;
-      };
-      addTearDown(() => debugOnRebuildDirtyWidget = null);
-
-      final states = await walkUp(tester);
-      debugOnRebuildDirtyWidget = null;
-      expect(states.last, 'A', reason: 'precondition: the header switched');
-      expect(rebuilds, 0, reason: 'scrolling rebuilt transcript rows');
+      expect(newCount(tester), 1);
       await tearDownChat(tester, gateway);
     });
   });
 
   group('QA 9489 one unread model', () {
     Finder divider() => find.byKey(const ValueKey('chat-new-since-divider'));
-    Finder jumpButton() => find.byKey(const ValueKey('chat-scroll-to-bottom'));
     var now = DateTime(2026, 10, 6, 12);
     setUp(() {
       now = DateTime(2026, 10, 6, 12);
@@ -3447,13 +3606,7 @@ void main() {
         greaterThan(0),
         reason: 'opens at the first new reply, not at the last',
       );
-      expect(
-        find.descendant(
-          of: jumpButton(),
-          matching: find.textContaining('nuevo'),
-        ),
-        findsNothing,
-      );
+      expect(newCount(tester), 0);
       await tearDownChat(tester, gateway);
     });
 
@@ -3493,11 +3646,8 @@ void main() {
       await foreground(tester);
       await settle(tester);
       expect(
-        find.descendant(
-          of: jumpButton(),
-          matching: find.textContaining('nuevo'),
-        ),
-        findsNothing,
+        newCount(tester),
+        0,
         reason: 'the pill only counts while the reader is in the chat',
       );
       chat.internalMessagesForTesting = [
@@ -3506,10 +3656,7 @@ void main() {
       ];
       chat.debugEmitMessagesHydrated();
       await settle(tester);
-      expect(
-        find.descendant(of: jumpButton(), matching: find.text('1 nuevo')),
-        findsOneWidget,
-      );
+      expect(newCount(tester), 1);
       await tearDownChat(tester, gateway);
     });
   });
@@ -3783,8 +3930,10 @@ void main() {
         'Mensaje propio',
       );
       // The primary action lives in the control row that opens (200 ms) while
-      // the field has focus.
+      // the field has focus; since v30's flat send it settles one frame
+      // later (same final height).
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
       await tester.pump(const Duration(milliseconds: 300));
       await tester.tap(find.byKey(const ValueKey('send')));
       // The ACK crosses real async work (outbox, storage): give it real time.
@@ -3809,6 +3958,3 @@ void main() {
     });
   });
 }
-
-/// How the keyboard reaches the chat (QA 9709 band tests).
-enum _Keyboard { none, inset, resized }

@@ -1,0 +1,35 @@
+{
+  "method": "hosts.list",
+  "request": {
+    "jsonrpc": "2.0",
+    "id": 27,
+    "method": "hosts.list",
+    "params": {}
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 27,
+    "result": {
+      "hosts": [
+        {
+          "id": "local",
+          "kind": "local",
+          "label": "Mi servidor",
+          "trusted": true,
+          "last_ok_at": 1795800000.0
+        },
+        {
+          "id": "ssh_Lab0AAAAAAAAAAAAAAAAAA",
+          "kind": "ssh",
+          "label": "Portátil del taller",
+          "host": "taller.example",
+          "user": "me",
+          "port": 22,
+          "fingerprint": "SHA256:Q2xhdmUgZGUgZWplbXBsbyBwYXJhIHByb2JhcjEyMw",
+          "trusted": true,
+          "last_ok_at": 1795800030.0
+        }
+      ]
+    }
+  }
+}

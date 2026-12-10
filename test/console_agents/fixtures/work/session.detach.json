@@ -1,0 +1,40 @@
+{
+  "method": "session.detach",
+  "request": {
+    "jsonrpc": "2.0",
+    "id": 98,
+    "method": "session.detach",
+    "params": {
+      "session": "cas_C0deAAAAAAAAAAAAAAAAAA",
+      "subscription": "sub_k2P9xQ0aB7vT1mZ4"
+    }
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 98,
+    "result": {
+      "detached": true
+    }
+  },
+  "examples": [
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 99,
+        "method": "session.detach",
+        "params": {
+          "session": "cas_C0deAAAAAAAAAAAAAAAAAA",
+          "subscription": "sub_0ldF0llowAAAAAAA"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 99,
+        "result": {
+          "detached": false
+        }
+      }
+    }
+  ],
+  "notes": "§3 + §10.19: with `subscription`, only that follow ends; an older follow's late detach answers detached:false and the newer follow keeps its events. Without it: as before (any follow of that session on this socket ends)."
+}

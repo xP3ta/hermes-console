@@ -264,6 +264,19 @@ abstract class HermesProjectFileWritesGateway {
   Future<void> deleteProjectEntry(String path);
 }
 
+/// The branch of a server folder that is a repository's root, for the
+/// folder picker's badge: Desktop's `desktopGitRoot` (`/api/fs/git-root`)
+/// and the status of that root (`/api/git/status`). Apart from
+/// [HermesProjectFilesGateway] so its implementations keep compiling.
+abstract interface class HermesProjectFolderGitGateway {
+  /// The current branch of [folder] when it is the root of a repository
+  /// (`HEAD` when detached); null for any other folder, a folder inside a
+  /// repository included, and when the server cannot say. Throws an
+  /// unsupported [DesktopControlFailure] when the server has no
+  /// `/api/fs/git-root`, so the caller stops asking.
+  Future<String?> projectFolderBranch(String folder);
+}
+
 /// A file browser and editor bound to the chat that owns its paths.
 abstract interface class HermesPinnedProjectFiles
     implements HermesProjectFilesGateway, HermesProjectFileWritesGateway {}
@@ -326,10 +339,13 @@ abstract class HermesDesktopTurnSideGateway {
 abstract class HermesDesktopSessionControlGateway {
   Future<SessionControlSnapshot> readSessionControl(String runtimeSessionId);
 
+  /// [args]: `subgoal.add` reads `text`, `subgoal.remove` the 1-based
+  /// `index`; the other actions take none.
   Future<void> sendSessionControlAction(
     String runtimeSessionId,
-    String action,
-  );
+    String action, {
+    Map<String, Object?>? args,
+  });
 }
 
 /// Optional authenticated Dashboard seam for installing and administering

@@ -1,0 +1,22 @@
+{
+  "method": "subagent.tail",
+  "request": {
+    "jsonrpc": "2.0",
+    "id": 75,
+    "method": "subagent.tail",
+    "params": {
+      "session_id": "cas_C0deAAAAAAAAAAAAAAAAAA",
+      "subagent_id": "sa-0-1a2b3c4d"
+    }
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 75,
+    "result": {
+      "subagent_id": "sa-0-1a2b3c4d",
+      "available": true,
+      "text": "$ npm test -- cierre\n2 passing\n",
+      "truncated": false
+    }
+  }
+}

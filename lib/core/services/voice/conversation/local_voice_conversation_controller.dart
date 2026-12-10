@@ -257,7 +257,7 @@ class LocalVoiceConversationController extends ChangeNotifier
   String get userTranscript => _userTranscript;
 
   @override
-  String get assistantResponse => _chat?.assistantContent ?? '';
+  String get assistantResponse => _chat?.visibleAssistantContent ?? '';
 
   @override
   String get publicCommentary {

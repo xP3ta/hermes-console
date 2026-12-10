@@ -1,0 +1,86 @@
+{
+  "method": "work.terminal",
+  "request": {
+    "jsonrpc": "2.0",
+    "id": 94,
+    "method": "work.terminal",
+    "params": {
+      "work": "wrk_SshW0rkAAAAAAAAAAAAAAA"
+    }
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 94,
+    "result": {
+      "ticket": "Tq3x_examplEticketAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "ttl_seconds": 30,
+      "path": "/api/plugins/console-agents/v1/terminal",
+      "query": {
+        "work": "wrk_SshW0rkAAAAAAAAAAAAAAA"
+      },
+      "header": "X-Console-Agents-Ticket",
+      "cwd": "/home/me/tienda/.worktrees/arreglar-sesion-4f2a"
+    }
+  },
+  "errors": [
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 95,
+        "method": "work.terminal",
+        "params": {
+          "work": "wrk_Und0neAAAAAAAAAAAAAAAA"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 95,
+        "error": {
+          "code": -32000,
+          "message": "no such thread",
+          "data": {
+            "reason": "not_found"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 96,
+        "method": "work.terminal",
+        "params": {
+          "work": "wrk_NewH0stAAAAAAAAAAAAAAA"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 96,
+        "error": {
+          "code": -32000,
+          "message": "confirm this host's key first",
+          "data": {
+            "reason": "host_untrusted"
+          }
+        }
+      }
+    }
+  ],
+  "socket": {
+    "open": "GET <dashboard>/api/plugins/console-agents/v1/terminal?work=<id>&cols=120&rows=32 (WebSocket), header X-Console-Agents-Ticket: <ticket>; no Origin. Re-attach: a NEW ticket and `&attach=<terminalId>`; end the shell: `&attach=<terminalId>&action=close`.",
+    "first_frame": "\u0000HERMES_TERMINAL_META:{\"shell\":\"bash\",\"terminalId\":\"<43 chars>\",\"cwd\":\"/home/me/tienda\",\"reconnected\":false,\"retentionSeconds\":900,\"truncated\":false}",
+    "input": "binary or text frames = keystrokes; resize = the bytes ESC[RESIZE:<cols>;<rows>]",
+    "output": "binary frames (the PTY's bytes); an empty binary frame is a liveness probe (ignore it)",
+    "close_codes": {
+      "4401": "no/used/expired ticket, a ticket of another thread, or the socket's 15 min ended (get a new ticket and re-attach)",
+      "4403": "an Origin header, or another thread's terminalId",
+      "4404": "terminals switched off in Hermes (embedded chat disabled) or service mode",
+      "4410": "the shell or its thread is gone (undone, host removed or its key changed): open a new one",
+      "4429": "too many sockets from this address",
+      "1013": "16 shells already open",
+      "1011": "the shell could not start",
+      "process_exited": "Hermes' WS_CLOSE_PROCESS_EXITED: the shell exited (exit, Ctrl-D)"
+    }
+  },
+  "notes": "§10.19 [owner only, feature `work_terminal`]: a terminal in the thread's folder for an app that reaches the dashboard only by URL. Local thread: a login shell on the dashboard's computer (Hermes' own host-terminal shell and scrubbed environment). SSH thread: the plugin's pinned `ssh -t` (the same command as work.shell `via_server`). The wire is Hermes' /api/host-terminal (port Hermes Desktop's terminal client: apps/desktop/src/app/right-sidebar/terminal/*). The shell survives a dropped socket for 15 min (re-attach)."
+}

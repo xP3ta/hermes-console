@@ -43,8 +43,12 @@ ROOMS = "gateway/hosted_rooms.py"
 ATTACHMENTS = ("session_rules/hosted_attachments.py", "gateway/hosted_room_attachments.py")
 # groups.* results whose fields Console reads (lib/core/models/hosted_groups.dart
 # and lib/core/services/tui_gateway_client.dart).
+# groups.discard answers a task receipt Console does not read (it reads the
+# room back with groups.state), so it is not listed.
 PARSED_METHODS = (
     "groups.capabilities",
+    "groups.context",
+    "groups.continue",
     "groups.create",
     "groups.list",
     "groups.log",

@@ -1,0 +1,267 @@
+{
+  "method": "usage.get",
+  "request": {
+    "jsonrpc": "2.0",
+    "id": 47,
+    "method": "usage.get",
+    "params": {
+      "work": "wrk_Lg1nF1xAAAAAAAAAAAAAAA"
+    }
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 47,
+    "result": {
+      "agents": [
+        {
+          "agent": "claude",
+          "sessions": 1,
+          "input_tokens": 182000,
+          "output_tokens": 9400,
+          "cached_tokens": 150000,
+          "cost_usd": null,
+          "windows": {
+            "five_hour": {
+              "used_percent": 38,
+              "resets_at": 1795809000.0
+            }
+          },
+          "reported": true
+        },
+        {
+          "agent": "codex",
+          "sessions": 1,
+          "input_tokens": null,
+          "output_tokens": null,
+          "cached_tokens": null,
+          "cost_usd": null,
+          "windows": null,
+          "reported": false
+        }
+      ],
+      "accounts": [
+        {
+          "agent": "claude",
+          "sessions": 1,
+          "input_tokens": 182000,
+          "output_tokens": 9400,
+          "cached_tokens": 150000,
+          "cost_usd": null,
+          "windows": {
+            "five_hour": {
+              "used_percent": 38,
+              "resets_at": 1795809000.0
+            }
+          },
+          "reported": true,
+          "account": "trabajo"
+        },
+        {
+          "agent": "codex",
+          "sessions": 1,
+          "input_tokens": null,
+          "output_tokens": null,
+          "cached_tokens": null,
+          "cost_usd": null,
+          "windows": null,
+          "reported": false,
+          "account": null
+        }
+      ]
+    }
+  },
+  "notes": "Fields an agent did not publish are null, never estimated [P2]. §10.20: `accounts` = the same sums split by the Console Code account each session ran as ({agent, account, sessions, …}; `account` null = the dashboard's own sign-in); `agents` stays one row per agent. Tree nodes carry `account` (null for native helpers).",
+  "examples": [
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 67,
+        "method": "usage.get",
+        "params": {
+          "work": "wrk_Lg1nF1xAAAAAAAAAAAAAAA",
+          "tree": true
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 67,
+        "result": {
+          "agents": [
+            {
+              "agent": "claude",
+              "sessions": 1,
+              "input_tokens": 182000,
+              "output_tokens": 9400,
+              "cached_tokens": 150000,
+              "cost_usd": null,
+              "windows": {
+                "five_hour": {
+                  "used_percent": 38,
+                  "resets_at": 1795809000.0
+                }
+              },
+              "reported": true
+            },
+            {
+              "agent": "codex",
+              "sessions": 2,
+              "input_tokens": 43436,
+              "output_tokens": 31,
+              "cached_tokens": 30592,
+              "cost_usd": null,
+              "windows": null,
+              "reported": true
+            }
+          ],
+          "tree": [
+            {
+              "subagent_id": null,
+              "session": "cas_C0deAAAAAAAAAAAAAAAAAA",
+              "parent_id": null,
+              "root_session": "cas_C0deAAAAAAAAAAAAAAAAAA",
+              "agent": "claude",
+              "origin": "team",
+              "input_tokens": 182000,
+              "output_tokens": 9400,
+              "cached_tokens": 150000,
+              "total_tokens": null,
+              "cost_usd": null,
+              "reported": true,
+              "counted": true,
+              "subtree": {
+                "input_tokens": 225436,
+                "output_tokens": 9431,
+                "cached_tokens": 180592,
+                "cost_usd": null,
+                "partial": true
+              },
+              "account": "trabajo"
+            },
+            {
+              "subagent_id": null,
+              "session": "cas_Rev1ewAAAAAAAAAAAAAAAA",
+              "parent_id": null,
+              "root_session": "cas_Rev1ewAAAAAAAAAAAAAAAA",
+              "agent": "codex",
+              "origin": "team",
+              "input_tokens": null,
+              "output_tokens": null,
+              "cached_tokens": null,
+              "total_tokens": null,
+              "cost_usd": null,
+              "reported": false,
+              "counted": true,
+              "subtree": {
+                "input_tokens": null,
+                "output_tokens": null,
+                "cached_tokens": null,
+                "cost_usd": null,
+                "partial": true
+              },
+              "account": null
+            },
+            {
+              "subagent_id": "toolu_01BuscarSesion00000001",
+              "session": null,
+              "parent_id": null,
+              "root_session": "cas_C0deAAAAAAAAAAAAAAAAAA",
+              "agent": "claude",
+              "origin": "native",
+              "input_tokens": null,
+              "output_tokens": null,
+              "cached_tokens": null,
+              "total_tokens": 34059,
+              "cost_usd": null,
+              "reported": true,
+              "counted": false,
+              "subtree": {
+                "input_tokens": null,
+                "output_tokens": null,
+                "cached_tokens": null,
+                "cost_usd": null,
+                "partial": true
+              },
+              "account": null
+            },
+            {
+              "subagent_id": "toolu_01EscribirPruebas0002",
+              "session": null,
+              "parent_id": null,
+              "root_session": "cas_C0deAAAAAAAAAAAAAAAAAA",
+              "agent": "claude",
+              "origin": "native",
+              "input_tokens": null,
+              "output_tokens": null,
+              "cached_tokens": null,
+              "total_tokens": 31024,
+              "cost_usd": null,
+              "reported": true,
+              "counted": false,
+              "subtree": {
+                "input_tokens": null,
+                "output_tokens": null,
+                "cached_tokens": null,
+                "cost_usd": null,
+                "partial": true
+              },
+              "account": null
+            },
+            {
+              "subagent_id": "sa-0-1a2b3c4d",
+              "session": "cas_He1perAAAAAAAAAAAAAAAA",
+              "parent_id": null,
+              "root_session": "cas_C0deAAAAAAAAAAAAAAAAAA",
+              "agent": "codex",
+              "origin": "requested",
+              "input_tokens": 43436,
+              "output_tokens": 31,
+              "cached_tokens": 30592,
+              "total_tokens": null,
+              "cost_usd": null,
+              "reported": true,
+              "counted": true,
+              "subtree": {
+                "input_tokens": 43436,
+                "output_tokens": 31,
+                "cached_tokens": 30592,
+                "cost_usd": null,
+                "partial": false
+              },
+              "account": null
+            }
+          ],
+          "partial": true,
+          "accounts": [
+            {
+              "agent": "claude",
+              "sessions": 1,
+              "input_tokens": 182000,
+              "output_tokens": 9400,
+              "cached_tokens": 150000,
+              "cost_usd": null,
+              "windows": {
+                "five_hour": {
+                  "used_percent": 38,
+                  "resets_at": 1795809000.0
+                }
+              },
+              "reported": true,
+              "account": "trabajo"
+            },
+            {
+              "agent": "codex",
+              "sessions": 2,
+              "input_tokens": 43436,
+              "output_tokens": 31,
+              "cached_tokens": 30592,
+              "cost_usd": null,
+              "windows": null,
+              "reported": true,
+              "account": null
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

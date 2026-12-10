@@ -1,0 +1,57 @@
+{
+  "method": "hello",
+  "request": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "hello"
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "result": {
+      "service": "console-agents",
+      "protocol": 1,
+      "version": "1.2.0",
+      "mode": "personal",
+      "features": [
+        "work",
+        "needs",
+        "bots",
+        "hosts",
+        "issues",
+        "forges",
+        "usage",
+        "external",
+        "session_permissions",
+        "helpers",
+        "work_add_agent",
+        "host_files",
+        "host_shell",
+        "work_attachments",
+        "clone",
+        "work_terminal",
+        "webhooks_update",
+        "subscriptions",
+        "changes_upstream",
+        "accounts",
+        "test_tally",
+        "issues_closed",
+        "pr_files",
+        "forges_work",
+        "work_retry",
+        "cards_full",
+        "cards_diff",
+        "hosts_rescan"
+      ],
+      "user": {
+        "id": "basic:me",
+        "provider": "basic"
+      },
+      "limits": {
+        "max_text_bytes": 262144,
+        "max_frame_bytes": 1048576
+      }
+    }
+  },
+  "notes": "§10.1: a plugin without `features` (≤ 1.1.0) hides Hilos. Round 3 (§10.19) adds `work_attachments`, `clone`, `work_terminal` (only where Hermes has PTY support), `webhooks_update`, `subscriptions`, `changes_upstream`. §10.20: `accounts` (Console Code accounts per agent on this server). §10.21: `test_tally` (test counts on tool.end and Work.tests). §10.22: `issues_closed`, `pr_files`, `forges_work`. §10.23: `work_retry` (work.retry)."
+}

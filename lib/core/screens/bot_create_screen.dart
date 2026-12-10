@@ -144,6 +144,7 @@ class BotCreateScreen extends StatefulWidget {
     required this.connection,
     required this.existing,
     this.initialCloneFrom,
+    this.onLegacyCreate,
     this.gateway,
     this.modelOptionsLoader,
     this.assetsGateway,
@@ -155,6 +156,10 @@ class BotCreateScreen extends StatefulWidget {
     this.dashboardForTesting,
     super.key,
   });
+
+  /// The bot was created through the Dashboard (a Gateway without
+  /// `profiles.create`), not by the New Bot RPC.
+  final VoidCallback? onLegacyCreate;
 
   @override
   State<BotCreateScreen> createState() => _BotCreateScreenState();
@@ -805,6 +810,7 @@ class _BotCreateScreenState extends State<BotCreateScreen> {
             wantsModel: model != null,
           );
           if (!mounted) return;
+          widget.onLegacyCreate?.call();
           _allowPop = true;
           Navigator.of(context).pop(slug);
           return;

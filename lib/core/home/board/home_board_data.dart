@@ -6,9 +6,11 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
+import '../../console_agents/console_agents_work_models.dart';
 import '../../models/account_usage_limits.dart';
 import '../../services/connection_status.dart';
 import '../../models/agent_profile.dart';
+import '../../models/connection.dart' show SavedConnection;
 import '../../models/mission_control.dart'
     show MissionBackendSnapshot, MissionCapabilityState;
 import '../../widgets/mission_profile_avatar.dart';
@@ -106,6 +108,10 @@ final class HomeBoardRoom {
   /// Members whose turn failed and the user has not seen it yet.
   final List<String> failed;
 
+  /// Members with a turn Hermes lost track of, waiting for the user's
+  /// Discard. Not a failure: it needs the user.
+  final List<String> discardPending;
+
   /// Profiles of the members replying now, parallel to [responding].
   final List<String> respondingProfiles;
 
@@ -128,6 +134,7 @@ final class HomeBoardRoom {
     this.memberProfiles = const [],
     this.mentions = 0,
     this.failed = const [],
+    this.discardPending = const [],
     this.respondingProfiles = const [],
     this.respondingSince,
     this.next,
@@ -203,6 +210,7 @@ enum HomeGlanceKind {
   question,
   botWaiting,
   pausedQueue,
+  roomDiscard,
   failedChat,
   failedRoom,
   failedAutomation,
@@ -217,7 +225,8 @@ enum HomeGlanceKind {
     approval ||
     question ||
     botWaiting ||
-    pausedQueue => HomeGlanceTier.needsYou,
+    pausedQueue ||
+    roomDiscard => HomeGlanceTier.needsYou,
     failedChat || failedRoom || failedAutomation => HomeGlanceTier.failure,
     finished => HomeGlanceTier.finished,
     roomReplies || roomNews => HomeGlanceTier.replies,
@@ -363,6 +372,16 @@ final class HomeGlance {
             profileName: chat.profileName,
             target: chat,
           ),
+      for (final room in rooms)
+        if (room.discardPending.isNotEmpty)
+          HomeGlanceItem(
+            key: 'discard-room:${room.key}',
+            kind: HomeGlanceKind.roomDiscard,
+            title: room.discardPending.join(', '),
+            subject: room.title,
+            profileName: room.memberProfiles.firstOrNull,
+            target: room,
+          ),
       // 2. Failures the user has not seen.
       for (final chat in chats)
         if (chat.failed && chat.unread && !chat.working)
@@ -485,7 +504,63 @@ final class HomeGlance {
 }
 
 /// Why an «Ahora» entry needs the user.
-enum HomeNowAskKind { approval, question, waiting, pausedQueue, failed }
+enum HomeNowAskKind { approval, question, waiting, pausedQueue, failed, thread }
+
+/// One thing a thread waits on the owner for (`needs.list`), so Home counts
+/// as every other place does.
+@immutable
+final class HomeThreadAsk {
+  const HomeThreadAsk({
+    required this.key,
+    required this.title,
+    required this.kind,
+    this.work,
+    this.who = '',
+    this.profileName,
+    this.connection,
+    this.server,
+  });
+
+  final String key;
+
+  /// The thread's title, or what the card says when it has no thread.
+  final String title;
+  final WorkNeedKind kind;
+
+  /// Null for a card that belongs to no thread.
+  final Work? work;
+
+  /// The bot that leads it; empty for the owner's own.
+  final String who;
+  final String? profileName;
+
+  /// Another server's need (desktop review finding 5): it opens there. Null
+  /// for the server Home shows.
+  final SavedConnection? connection;
+
+  /// That server's name, said beside the title.
+  final String? server;
+}
+
+/// Hilos as Home shows them, on a server that has them.
+@immutable
+final class HomeThreads {
+  const HomeThreads({
+    required this.connectionId,
+    this.works = const [],
+    this.asks = const [],
+    this.nameOf,
+  });
+
+  final String connectionId;
+
+  /// The ones that wait first, then the running ones, then the rest.
+  final List<Work> works;
+  final List<HomeThreadAsk> asks;
+
+  /// The name of an agent id.
+  final String Function(String agent)? nameOf;
+}
 
 /// Something that waits for the user: an approval, a question, a bot that
 /// waits, a paused queue, a turn that failed.
@@ -604,6 +679,7 @@ final class HomeNow {
     required List<HomeBoardRoom> rooms,
     required List<HomeApprovalItem> approvals,
     required List<HomeQuestionItem> questions,
+    List<HomeThreadAsk> threadAsks = const [],
   }) {
     final askedChats = <String>{
       for (final a in approvals) ?a.sessionKey,
@@ -633,6 +709,21 @@ final class HomeNow {
           where: q.where.isEmpty ? null : q.where,
           text: q.question.isEmpty ? null : q.question,
           target: q,
+        ),
+      for (final t in threadAsks)
+        HomeNowAsk(
+          key: 'thread:${t.key}',
+          kind: HomeNowAskKind.thread,
+          who: t.who,
+          profileName: t.profileName,
+          where: switch ([
+            if (t.title.isNotEmpty) t.title,
+            if (t.server case final server? when server.isNotEmpty) server,
+          ].join(' · ')) {
+            '' => null,
+            final where => where,
+          },
+          target: t,
         ),
       for (final chat in chats)
         if (chat.waitingForUser && !askedChats.contains(chat.key))
@@ -828,8 +919,15 @@ final class HomeBoardData {
   /// Questions Hermes waits on in attached chats.
   final List<HomeQuestionItem> questions;
 
-  /// Home recents, newest first, with their live state.
+  /// Home recents, newest first, with their live state. Hermes' chats only:
+  /// «Ahora», the Actividad summary and the widgets about a chat read these.
   final List<HomeChatItem> chats;
+
+  final List<HomeChatItem>? _recents;
+
+  /// The rows of the recents list: [chats], with any server agent's thread
+  /// dated among them.
+  List<HomeChatItem> get recents => _recents ?? chats;
   final List<HomeBoardBot> bots;
   final List<HomeBoardRoom> rooms;
 
@@ -843,6 +941,7 @@ final class HomeBoardData {
   /// Null: the Kanban board was not read (yet, or it failed).
   final HomeTasks? tasks;
   final bool tasksFailed;
+  final bool sshGateway;
   final AccountUsageLimits? limits;
   final HomeBoardServer? server;
   final HomeBoardToday? today;
@@ -872,6 +971,9 @@ final class HomeBoardData {
   /// chats.
   final String mainName;
 
+  /// Null: the server has no Hilos.
+  final HomeThreads? threads;
+
   const HomeBoardData({
     required this.now,
     this.profiles = const [],
@@ -879,12 +981,14 @@ final class HomeBoardData {
     this.approvals = const [],
     this.questions = const [],
     this.chats = const [],
+    List<HomeChatItem>? recents,
     this.bots = const [],
     this.rooms = const [],
     this.automations,
     this.automationsFailed = false,
     this.tasks,
     this.tasksFailed = false,
+    this.sshGateway = false,
     this.limits,
     this.server,
     this.today,
@@ -896,7 +1000,10 @@ final class HomeBoardData {
     this.roomsFailedReads = 0,
     this.chatsLoaded = true,
     this.mainName = '',
-  });
+    this.threads,
+    // The field is private; the parameter keeps the name the getter has.
+    // ignore: prefer_initializing_formals
+  }) : _recents = recents;
 
   /// The server does not answer (and is not being checked right now).
   bool get offline => server != null && !server!.online && !server!.checking;
@@ -921,12 +1028,14 @@ final class HomeBoardData {
       approvals: approvals,
       questions: questions,
       chats: chats,
+      recents: _recents,
       bots: seated,
       rooms: rooms,
       automations: automations,
       automationsFailed: automationsFailed,
       tasks: tasks,
       tasksFailed: tasksFailed,
+      sshGateway: sshGateway,
       limits: limits,
       server: server,
       today: today,
@@ -936,6 +1045,7 @@ final class HomeBoardData {
       roomsFailedReads: roomsFailedReads,
       chatsLoaded: chatsLoaded,
       mainName: mainName,
+      threads: threads,
       // The dock's summary keeps its own rows: a room that replies is the
       // room's row there, so the bots go in as they came.
       glance: HomeGlance.derive(
@@ -951,6 +1061,7 @@ final class HomeBoardData {
         rooms: rooms,
         approvals: approvals,
         questions: questions,
+        threadAsks: threads?.asks ?? const [],
       ),
     );
   }

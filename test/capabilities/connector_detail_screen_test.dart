@@ -151,9 +151,10 @@ void main() {
 
       expect(gateway.count('connectors.policy.get'), 1);
       expect(gateway.count('connectors.tools'), 1);
-      expect(find.text('LECTURA'), findsOneWidget);
-      expect(find.text('ESCRITURA'), findsOneWidget);
-      expect(find.text('DESTRUCTIVAS'), findsOneWidget);
+      // Mock v2 07: the sections read «Leer / Escribir / Peligroso».
+      expect(find.text('LEER'), findsOneWidget);
+      expect(find.text('ESCRIBIR'), findsOneWidget);
+      expect(find.text('PELIGROSO'), findsOneWidget);
       expect(find.byKey(const ValueKey('cph-tool-old_tool')), findsNothing);
 
       // Locked by the organisation: off and not toggleable.

@@ -47,6 +47,9 @@ class _Server {
   /// While set, no request is answered: the server is slow or unreachable.
   Completer<void>? hold;
 
+  /// While set, only the config schema waits.
+  Completer<void>? schemaHold;
+
   late final DashboardClient client = DashboardClient(
     host: 'hermes-demo.local',
     manualToken: 'test-token',
@@ -83,7 +86,10 @@ class _Server {
     if (request.method == 'GET' && path == '/api/config') {
       return _json(config);
     }
-    if (path == '/api/config/schema') return _json(const {'fields': {}});
+    if (path == '/api/config/schema') {
+      await schemaHold?.future;
+      return _json(const {'fields': {}});
+    }
     if (request.method == 'PUT' && path == '/api/config') {
       writes.add(request);
       if (writeFails) return _json(const {}, 500);
@@ -1315,5 +1321,31 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Seguir con la pantalla bloqueada'), findsOneWidget);
+  });
+
+  // Auditoría de lecturas (el propietario, 8 dic): Voz pedía `GET /api/config/schema`
+  // y solo cuando llegaba pedía `GET /api/config`. Desktop las pide como
+  // dos consultas independientes (apps/desktop/src/app/settings/
+  // config-settings.tsx:131-136 y :144-154).
+  testWidgets('the server config is asked beside its schema, not after it', (
+    tester,
+  ) async {
+    final server = _Server(config: openAiVoice())..schemaHold = Completer();
+    await open(tester, server, serverVoice: true, settle: false);
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    final asked = [
+      for (final r in server.requests)
+        if (r.method == 'GET') r.url.path,
+    ];
+    expect(asked, contains('/api/config/schema'));
+    expect(
+      asked,
+      contains('/api/config'),
+      reason: 'the config does not wait for its schema',
+    );
+    server.schemaHold!.complete();
+    await tester.pumpAndSettle();
   });
 }

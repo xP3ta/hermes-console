@@ -16,7 +16,6 @@ import 'package:hermes_android/core/services/global_activity_aggregate.dart';
 import 'package:hermes_android/core/services/session_repository.dart';
 import 'package:hermes_android/core/services/tui_gateway_client.dart';
 import 'package:hermes_android/core/theme/app_theme.dart';
-import 'package:hermes_android/core/widgets/session_row_stop_control.dart';
 import 'package:hermes_android/l10n/app_localizations.dart';
 import 'package:hermes_android/main.dart' show hermesRouteObserver;
 import 'package:http/http.dart' as http;
@@ -175,6 +174,14 @@ String? _subtitleText(WidgetTester tester) {
   return tester.widget<Text>(finder).data;
 }
 
+/// v3: a live row's mark (the still ring in front); the row's ■ is
+/// gone, so the ring is what says a row is live.
+final Finder _liveRings = find.byWidgetPredicate(
+  (w) =>
+      w.key is ValueKey<String> &&
+      (w.key! as ValueKey<String>).value.startsWith('session-working-ring-'),
+);
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -196,7 +203,7 @@ void main() {
   });
 
   testWidgets(
-    'two live chats clear row, stop button and header within 1 s of '
+    'two live chats clear row, ring and header within 1 s of '
     'sessions.changed even inside the 10 s REST refresh gap',
     (tester) async {
       final aggregate = GlobalActivityAggregate.inMemory(
@@ -223,7 +230,7 @@ void main() {
         find.byKey(const ValueKey('session-running-$_sessionB')),
         findsOneWidget,
       );
-      expect(find.byType(SessionRowStopControl), findsNWidgets(2));
+      expect(_liveRings, findsNWidgets(2));
 
       // First turn finishes: roster reports idle for session A, still working
       // for session B. One sessions.changed clears A immediately.
@@ -256,7 +263,7 @@ void main() {
         find.byKey(const ValueKey('session-running-$_sessionB')),
         findsOneWidget,
       );
-      expect(find.byType(SessionRowStopControl), findsOneWidget);
+      expect(_liveRings, findsOneWidget);
       expect(_subtitleText(tester), contains('1 en vivo'));
 
       // Only 2 s later (inside the 10 s REST gap), second turn finishes and
@@ -276,7 +283,7 @@ void main() {
         find.byKey(const ValueKey('session-running-$_sessionB')),
         findsNothing,
       );
-      expect(find.byType(SessionRowStopControl), findsNothing);
+      expect(_liveRings, findsNothing);
       expect(_subtitleText(tester) ?? '', isNot(contains('en vivo')));
 
       await _unmount(tester);
@@ -392,7 +399,7 @@ void main() {
       );
 
       expect(_subtitleText(tester), contains('1 en vivo'));
-      expect(find.byType(SessionRowStopControl), findsOneWidget);
+      expect(_liveRings, findsOneWidget);
       final readsBefore = probe.reads;
 
       events.add(
@@ -408,7 +415,7 @@ void main() {
         find.byKey(const ValueKey('session-running-$_sessionA')),
         findsNothing,
       );
-      expect(find.byType(SessionRowStopControl), findsNothing);
+      expect(_liveRings, findsNothing);
       expect(_subtitleText(tester) ?? '', isNot(contains('en vivo')));
       expect(probe.reads, readsBefore);
 
@@ -463,7 +470,7 @@ void main() {
             .data,
         'Esperando tu respuesta',
       );
-      expect(find.byType(SessionRowStopControl), findsNWidgets(2));
+      expect(_liveRings, findsNWidgets(2));
 
       events.add(
         const TuiGatewayEvent(
@@ -483,7 +490,7 @@ void main() {
         find.byKey(const ValueKey('session-running-$_sessionB')),
         findsOneWidget,
       );
-      expect(find.byType(SessionRowStopControl), findsNWidgets(2));
+      expect(_liveRings, findsNWidgets(2));
 
       await _unmount(tester);
     },
@@ -572,7 +579,7 @@ void main() {
         find.byKey(const ValueKey('session-running-$_sessionA')),
         findsNothing,
       );
-      expect(find.byType(SessionRowStopControl), findsNothing);
+      expect(_liveRings, findsNothing);
       expect(_subtitleText(tester) ?? '', isNot(contains('en vivo')));
 
       await _unmount(tester);

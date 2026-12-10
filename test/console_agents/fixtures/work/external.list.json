@@ -1,0 +1,36 @@
+{
+  "method": "external.list",
+  "request": {
+    "jsonrpc": "2.0",
+    "id": 48,
+    "method": "external.list",
+    "params": {
+      "cwd": "/home/me/work/tienda",
+      "limit": 50
+    }
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 48,
+    "result": {
+      "conversations": [
+        {
+          "agent": "claude",
+          "agent_session": "3f2b0c9e-0000-4000-8000-0000000000aa",
+          "cwd": "/home/me/work/tienda",
+          "title": "Revisar el carrito",
+          "updated_at": 1795713600.0,
+          "session": null
+        },
+        {
+          "agent": "codex",
+          "agent_session": "019a0000-0000-7000-8000-000000000bbb",
+          "cwd": "/home/me/work/tienda",
+          "title": "Migrar a Node 24",
+          "updated_at": 1795796400.0,
+          "session": "cas_Ad0ptedAAAAAAAAAAAAAAA"
+        }
+      ]
+    }
+  }
+}

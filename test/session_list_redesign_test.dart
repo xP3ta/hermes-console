@@ -6,9 +6,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/design/edges.dart';
-import 'package:hermes_android/core/design/tokens.dart'
-    show HermesGel, HermesRadius;
-import 'package:hermes_android/core/widgets/session_status_tone.dart';
+import 'package:hermes_android/core/design/hicons.dart';
 import 'package:hermes_android/core/models/desktop_active_session.dart';
 import 'package:hermes_android/core/models/desktop_control_center.dart';
 import 'package:hermes_android/core/models/agent_profile.dart';
@@ -23,17 +21,15 @@ import 'package:hermes_android/core/services/compression_restore_store.dart';
 import 'package:hermes_android/core/services/desktop_control_gateway.dart';
 import 'package:hermes_android/core/services/dock_preferences_store.dart';
 import 'package:hermes_android/core/services/session_archive.dart';
+import 'package:hermes_android/core/services/session_swipe_prefs.dart';
 import 'package:hermes_android/core/services/session_repository.dart';
 import 'package:hermes_android/core/services/tui_gateway_client.dart';
 import 'package:hermes_android/core/theme/app_theme.dart';
-import 'package:hermes_android/core/theme/theme_contrast.dart';
-import 'package:hermes_android/core/widgets/session_row_stop_control.dart';
 import 'package:hermes_android/l10n/app_localizations.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'support/box_edge_probe.dart';
 import 'support/in_memory_compression_restore_storage.dart';
 import 'support/home_chat_finders.dart';
 import 'support/test_api_client.dart';
@@ -243,6 +239,14 @@ Future<void> _pumpUntil(
   expect(finder, findsWidgets);
 }
 
+/// Fixed-frame pump: enough for the row animation, the write and the amber
+/// notice to land, without a settle that could wait on the notice's timer.
+Future<void> _settle(WidgetTester tester) async {
+  for (var i = 0; i < 16; i++) {
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+}
+
 void main() {
   useRecentsHomeBoard();
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -351,7 +355,8 @@ void main() {
     var reads = 0;
     await pump(
       tester,
-      [_row('fila-viva', title: 'Fila viva', lastActive: 1)],
+      // L11: a recent row (a chat closed in 1970 folds into «Terminados»).
+      [_row('fila-viva', title: 'Fila viva', lastActive: nowSeconds())],
       readGate: () async {
         reads++;
         await hold?.future;
@@ -389,7 +394,12 @@ void main() {
     final handle = tester.ensureSemantics();
     final gate = Completer<void>();
     await pump(tester, [
-      _row('tras-esqueleto', title: 'Tras el esqueleto', lastActive: 1),
+      // L11: a recent row (a chat closed in 1970 folds into «Terminados»).
+      _row(
+        'tras-esqueleto',
+        title: 'Tras el esqueleto',
+        lastActive: nowSeconds(),
+      ),
     ], sessionsGate: gate.future);
     const skeleton = ValueKey('session-list-skeleton');
     await _pumpUntil(tester, find.byKey(skeleton));
@@ -493,7 +503,7 @@ void main() {
     handle.dispose();
   });
 
-  testWidgets('el título lleva su subtítulo y cada fila el sprite de su bot', (
+  testWidgets('el título lleva su subtítulo y ninguna fila lleva sprite', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(1170, 2532);
@@ -520,11 +530,9 @@ void main() {
         tester.getRect(find.text('Conversaciones')).bottom - 1,
       ),
     );
-    // Every row starts with its bot's sprite (the default bot's, here).
-    expect(
-      find.byKey(const ValueKey('profile-face-default')),
-      findsNWidgets(3),
-    );
+    // m1472 (the owner, 06-dic): no row wears its bot's sprite; the profile is
+    // chosen above the list.
+    expect(find.byKey(const ValueKey('profile-face-default')), findsNothing);
   });
 
   testWidgets('la fila de bots cambia el perfil activo y se calla con uno', (
@@ -642,9 +650,7 @@ void main() {
     );
   });
 
-  testWidgets('las secciones llevan etiqueta en mayúsculas y su cuenta', (
-    tester,
-  ) async {
+  testWidgets('las secciones llevan su etiqueta y su cuenta', (tester) async {
     tester.view.physicalSize = const Size(1170, 2532);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.resetPhysicalSize);
@@ -663,24 +669,20 @@ void main() {
     await _pumpUntil(tester, find.text('Firma del keystore en CI'));
 
     final strings = Strings.of(tester.element(find.byType(SessionListScreen)));
-    expect(find.text(strings.sesDateToday.toUpperCase()), findsOneWidget);
-    expect(find.text(strings.sesDateYesterday.toUpperCase()), findsOneWidget);
+    expect(find.text(strings.sesDateToday), findsOneWidget);
+    expect(find.text(strings.sesDateYesterday), findsOneWidget);
     // Cuenta por sección: 2 hoy, 1 ayer.
     expect(find.text('2'), findsOneWidget);
     expect(find.text('1'), findsOneWidget);
-    // Section label in small caps on the left, its count on the right edge,
-    // in the quiet tone (no « · » joining them any more).
+    // Section label as it is written (v3, as T3) on the left, its count on
+    // the right edge, in the quiet tone (no « · » joining them any more).
     expect(find.text(' · '), findsNothing);
-    final label = tester.widget<Text>(
-      find.text(strings.sesDateToday.toUpperCase()),
-    );
+    final label = tester.widget<Text>(find.text(strings.sesDateToday));
     final colors = Theme.of(
       tester.element(find.byType(SessionListScreen)),
     ).hermes;
     expect(label.style!.color, colors.textTertiary);
-    final todayLabel = tester.getRect(
-      find.text(strings.sesDateToday.toUpperCase()),
-    );
+    final todayLabel = tester.getRect(find.text(strings.sesDateToday));
     expect(
       tester.getRect(find.text('2')).center.dy,
       closeTo(todayLabel.center.dy, 1),
@@ -751,8 +753,11 @@ void main() {
     },
   );
 
-  testWidgets('cada conversación es una píldora propia: radio, borde y aire '
-      'entre filas', (tester) async {
+  // The owner, 09-dic (maqueta aprobada) reverts L11 «calcar T3» on the main
+  // list: every conversation is a box of its own again, with a rim and air
+  // between rows, and no divider.
+  testWidgets('cada conversación es su propia cajita: borde y aire entre '
+      'filas, sin divisor', (tester) async {
     tester.view.physicalSize = const Size(1170, 2532);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.resetPhysicalSize);
@@ -765,78 +770,33 @@ void main() {
     ], clock: () => now);
     await _pumpUntil(tester, find.text('Firma del keystore en CI'));
 
-    BoxDecoration pillOf(String title) {
-      final box = find
-          .ancestor(
-            of: find.text(title),
-            matching: find.byWidgetPredicate(
-              (w) =>
-                  w is DecoratedBox &&
-                  w.decoration is BoxDecoration &&
-                  (w.decoration as BoxDecoration).borderRadius ==
-                      BorderRadius.circular(HermesRadius.card),
-            ),
-          )
-          .first;
-      return tester.widget<DecoratedBox>(box).decoration as BoxDecoration;
-    }
-
-    // Each row has its own rounded body and the finish of a box: a contour
-    // in two tones (lighter on top), the light of the top edge, the shade of
-    // the bottom one and the short compact shadow, all painted (no blur over
-    // the text).
     for (final title in ['Firma del keystore en CI', 'Notas de la release']) {
-      final decoration = pillOf(title);
-      expect(decoration.color, isNotNull, reason: title);
-      final boxes = boxEdgesAround(find.text(title));
-      expect(boxes, findsOneWidget, reason: title);
-      final edge = edgeOf(tester, boxes);
-      final under = ThemeContrast.composite(
-        decoration.color!,
-        const Color(0xFF202020),
-      );
-      expect(
-        ThemeContrast.luminance(ThemeContrast.composite(edge.top, under)),
-        greaterThan(
-          ThemeContrast.luminance(ThemeContrast.composite(edge.bottom, under)),
-        ),
-        reason: title,
-      );
-      final shadow = shadowOf(tester, boxes)!;
-      expect(shadow.blur, HermesGel.boxShadowCompactBlur, reason: title);
-      expect(shadow.drop, HermesGel.boxShadowCompactDrop, reason: title);
-      expect(shadow.color.a, greaterThan(0), reason: title);
+      // Nothing decorated between the row's title and the list's sliver.
+      var boxes = 0;
+      tester.element(find.text(title)).visitAncestorElements((ancestor) {
+        final widget = ancestor.widget;
+        if (widget is SliverMultiBoxAdaptorWidget) return false;
+        if (widget is DecoratedBox &&
+            widget.decoration is BoxDecoration &&
+            ((widget.decoration as BoxDecoration).color != null ||
+                (widget.decoration as BoxDecoration).border != null ||
+                (widget.decoration as BoxDecoration).boxShadow != null)) {
+          boxes++;
+        }
+        return true;
+      });
+      expect(boxes, 1, reason: title);
     }
-    // Two pills, not one joined card: the air between them.
-    final first = tester.getRect(
+    Rect rowOf(String title) => tester.getRect(
       find
-          .ancestor(
-            of: find.text('Firma del keystore en CI'),
-            matching: find.byWidgetPredicate(
-              (w) =>
-                  w is DecoratedBox &&
-                  w.decoration is BoxDecoration &&
-                  (w.decoration as BoxDecoration).borderRadius ==
-                      BorderRadius.circular(HermesRadius.card),
-            ),
-          )
+          .ancestor(of: find.text(title), matching: find.byType(InkWell))
           .first,
     );
-    final second = tester.getRect(
-      find
-          .ancestor(
-            of: find.text('Notas de la release'),
-            matching: find.byWidgetPredicate(
-              (w) =>
-                  w is DecoratedBox &&
-                  w.decoration is BoxDecoration &&
-                  (w.decoration as BoxDecoration).borderRadius ==
-                      BorderRadius.circular(HermesRadius.card),
-            ),
-          )
-          .first,
+    expect(
+      rowOf('Notas de la release').top -
+          rowOf('Firma del keystore en CI').bottom,
+      greaterThanOrEqualTo(8),
     );
-    expect(second.top - first.bottom, greaterThanOrEqualTo(6));
     expect(find.byType(Divider), findsNothing);
   });
 
@@ -856,19 +816,15 @@ void main() {
     await _pumpUntil(tester, find.text('Migrar tests de pagos'));
 
     final strings = Strings.of(tester.element(find.byType(SessionListScreen)));
-    expect(find.text(strings.sesPinned.toUpperCase()), findsNothing);
+    expect(find.text(strings.sesPinned), findsNothing);
 
     // Deslizar hacia la derecha fija la conversación (acción del mockup).
     await tester.drag(find.text('Migrar tests de pagos'), const Offset(400, 0));
     await tester.pumpAndSettle();
 
-    expect(find.text(strings.sesPinned.toUpperCase()), findsOneWidget);
-    final pinnedHeader = tester.getTopLeft(
-      find.text(strings.sesPinned.toUpperCase()),
-    );
-    final todayHeader = tester.getTopLeft(
-      find.text(strings.sesDateToday.toUpperCase()),
-    );
+    expect(find.text(strings.sesPinned), findsOneWidget);
+    final pinnedHeader = tester.getTopLeft(find.text(strings.sesPinned));
+    final todayHeader = tester.getTopLeft(find.text(strings.sesDateToday));
     expect(pinnedHeader.dy, lessThan(todayHeader.dy));
   });
 
@@ -904,7 +860,7 @@ void main() {
         const Offset(400, 0),
       );
       await tester.pumpAndSettle();
-      expect(find.text(strings.sesPinned.toUpperCase()), findsOneWidget);
+      expect(find.text(strings.sesPinned), findsOneWidget);
       expect(SessionListScreen.debugFilterPasses, greaterThan(passes));
 
       await tester.drag(
@@ -912,7 +868,7 @@ void main() {
         const Offset(400, 0),
       );
       await tester.pumpAndSettle();
-      expect(find.text(strings.sesPinned.toUpperCase()), findsNothing);
+      expect(find.text(strings.sesPinned), findsNothing);
     },
   );
 
@@ -993,6 +949,80 @@ void main() {
     },
   );
 
+  // el propietario (Fold, vídeo del 07-dic): al deslizar una fila, una gota de borde
+  // irregular asomaba por la derecha; al soltar, la fila volvía con un salto
+  // (el muelle pasaba de largo y asomaba la chincheta del otro lado). Ahora
+  // la acción revelada es un círculo entero dentro del hueco, y la fila
+  // vuelve a su sitio sin pasarse. El gesto no cambia.
+  testWidgets('deslizar una fila: la acción cabe entera en el hueco y la '
+      'fila vuelve sin pasarse ni enseñar la acción contraria', (tester) async {
+    tester.view.physicalSize = const Size(1170, 2532);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await pump(tester, [
+      _row(
+        'chat-1',
+        title: 'Investigar Dune: Oasis Ultra',
+        lastActive: nowSeconds(),
+      ),
+    ]);
+    final title = find.text('Investigar Dune: Oasis Ultra');
+    await _pumpUntil(tester, title);
+    await tester.pumpAndSettle();
+    final swipe = find.ancestor(
+      of: title,
+      matching: find.byKey(const ValueKey('gum-swipe')),
+    );
+    final rowRect = tester.getRect(swipe);
+    final rest = tester.getTopLeft(title).dx;
+    final faults = <String>[];
+
+    void look(String when) {
+      final dx = tester.getTopLeft(title).dx - rest;
+      final icons = find.descendant(
+        of: swipe,
+        matching: find.byKey(const ValueKey('gum-swipe-icon')),
+      );
+      for (final element in icons.evaluate()) {
+        final icon = element.widget as Icon;
+        if (icon.icon != HIcons.tune_rounded) {
+          faults.add('$when: asoma la acción contraria (dx $dx)');
+        }
+        final box = tester.getRect(find.byWidget(icon));
+        // The gap the row leaves on its right: [right + dx, right].
+        final gap = Rect.fromLTRB(
+          rowRect.right + dx,
+          rowRect.top,
+          rowRect.right,
+          rowRect.bottom,
+        );
+        if (box.left < gap.left - 0.5 || box.right > gap.right + 0.5) {
+          faults.add('$when: el icono $box no cabe en el hueco $gap');
+        }
+      }
+      if (dx > 0.5) faults.add('$when: la fila se pasa de su sitio (dx $dx)');
+    }
+
+    final gesture = await tester.startGesture(tester.getCenter(title));
+    for (var i = 0; i < 14; i++) {
+      await gesture.moveBy(const Offset(-5, 0));
+      await tester.pump(const Duration(milliseconds: 16));
+      look('arrastre ${(i + 1) * 5}');
+    }
+    await gesture.up();
+    for (var i = 0; i < 90; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      look('vuelta ${i * 16} ms');
+    }
+    await tester.pumpAndSettle();
+    expect(faults, isEmpty, reason: faults.take(8).join('\n'));
+    expect(tester.getTopLeft(title).dx, moreOrLessEquals(rest));
+    // Below the threshold nothing runs: the menu is not open.
+    expect(find.byKey(const ValueKey('session-actions-surface')), findsNothing);
+  });
+
   testWidgets('deslizar a la izquierda sigue abriendo el menú de acciones', (
     tester,
   ) async {
@@ -1018,6 +1048,131 @@ void main() {
     expect(find.text(strings.slMenuDelete), findsOneWidget);
     expect(find.text(strings.slMenuArchive), findsOneWidget);
     expect(find.text(strings.slMenuRename), findsOneWidget);
+  });
+
+  testWidgets('con «Deslizar para archivar» el gesto va a Archivo y no fija', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1170, 2532);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await pump(tester, [
+      _row('chat-1', title: 'Deploy a staging', lastActive: nowSeconds()),
+      _row('chat-2', title: 'Informe de costes', lastActive: nowSeconds() - 60),
+    ]);
+    await _pumpUntil(tester, find.text('Deploy a staging'));
+    final strings = Strings.of(tester.element(find.byType(SessionListScreen)));
+
+    // La preferencia es del aparato y la fila la escucha: encenderla con la
+    // lista ya montada basta, sin volver a abrir la pantalla.
+    await SessionSwipePrefs.load(await SharedPreferences.getInstance());
+    addTearDown(() => SessionSwipePrefs.debugUse(null));
+    await SessionSwipePrefs.shared.setArchivesOnSwipe(true);
+    await tester.pump();
+
+    // La fila arrastrada a la derecha ofrece «Archivar», no «Fijar»: en el
+    // deslizador de 1.5.0 (GumSwipe) es el icono del botón redondo y la
+    // acción que oye el lector de pantalla. El primer tramo es el slop que
+    // el reconocedor consume al aceptar.
+    final swipe = find.ancestor(
+      of: find.text('Deploy a staging'),
+      matching: find.byKey(const ValueKey('gum-swipe')),
+    );
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.text('Deploy a staging')),
+    );
+    await gesture.moveBy(const Offset(24, 0));
+    await gesture.moveBy(const Offset(140, 0));
+    await tester.pump();
+    final revealed = tester.widget<Icon>(
+      find.descendant(
+        of: swipe,
+        matching: find.byKey(const ValueKey('gum-swipe-icon')),
+      ),
+    );
+    expect(revealed.icon, HIcons.archive_outlined);
+    final actions = tester
+        .getSemantics(swipe)
+        .getSemanticsData()
+        .customSemanticsActionIds!
+        .map((id) => CustomSemanticsAction.getAction(id)!.label)
+        .toList();
+    expect(actions, contains(strings.slMenuArchive));
+    expect(actions, isNot(contains(strings.slMenuPin)));
+
+    await gesture.moveBy(const Offset(300, 0));
+    await gesture.up();
+    await _settle(tester);
+
+    // Sale de la lista activa sin pasar por «Fijadas», y sigue existiendo.
+    expect(find.text('Deploy a staging'), findsNothing);
+    expect(find.text('Informe de costes'), findsOneWidget);
+    expect(find.text(strings.sesPinned), findsNothing);
+    final prefs = await SharedPreferences.getInstance();
+    final archive = await SessionArchive.load(prefs, _connectionId);
+    await archive.remoteStateSettled;
+    expect(archive.isArchived('chat-1'), isTrue);
+    expect(archive.isPinned('chat-1'), isFalse);
+  });
+
+  testWidgets('con «Deslizar para archivar», dentro de Archivo el mismo '
+      'gesto la devuelve a la lista; nunca borra', (tester) async {
+    tester.view.physicalSize = const Size(1170, 2532);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await SessionSwipePrefs.load(await SharedPreferences.getInstance());
+    addTearDown(() => SessionSwipePrefs.debugUse(null));
+    await SessionSwipePrefs.shared.setArchivesOnSwipe(true);
+
+    await pump(tester, [
+      _row('chat-1', title: 'Deploy a staging', lastActive: nowSeconds()),
+      _row('chat-2', title: 'Informe de costes', lastActive: nowSeconds() - 60),
+    ]);
+    await _pumpUntil(tester, find.text('Deploy a staging'));
+    final strings = Strings.of(tester.element(find.byType(SessionListScreen)));
+    final prefs = await SharedPreferences.getInstance();
+
+    await tester.drag(find.text('Deploy a staging'), const Offset(400, 0));
+    await _settle(tester);
+    expect(find.text('Deploy a staging'), findsNothing);
+
+    // En Archivo la fila ofrece «Desarchivar» y el gesto la devuelve.
+    await tester.tap(find.byKey(const ValueKey('session-filter-archived')));
+    await _settle(tester);
+    expect(find.text('Deploy a staging'), findsOneWidget);
+    expect(find.text('Informe de costes'), findsNothing);
+    final swipe = find.ancestor(
+      of: find.text('Deploy a staging'),
+      matching: find.byKey(const ValueKey('gum-swipe')),
+    );
+    final actions = tester
+        .getSemantics(swipe)
+        .getSemanticsData()
+        .customSemanticsActionIds!
+        .map((id) => CustomSemanticsAction.getAction(id)!.label)
+        .toList();
+    expect(actions, contains(strings.slMenuUnarchive));
+    await tester.drag(find.text('Deploy a staging'), const Offset(400, 0));
+    await _settle(tester);
+    expect(find.text('Deploy a staging'), findsNothing);
+
+    var archive = await SessionArchive.load(prefs, _connectionId);
+    await archive.remoteStateSettled;
+    expect(archive.isArchived('chat-1'), isFalse);
+    expect(archive.isPinned('chat-1'), isFalse);
+
+    // De vuelta en la lista activa, la conversación sigue ahí: el gesto
+    // archiva y restaura, no borra.
+    await tester.tap(find.byKey(const ValueKey('session-filter-archived')));
+    await _settle(tester);
+    expect(find.text('Deploy a staging'), findsOneWidget);
+    expect(find.text('Informe de costes'), findsOneWidget);
+    archive = await SessionArchive.load(prefs, _connectionId);
+    expect(archive.isArchived('chat-1'), isFalse);
   });
 
   testWidgets('la lista reserva hueco inferior para el dock flotante', (
@@ -1185,8 +1340,8 @@ void main() {
         findsOneWidget,
       );
       expect(find.text(strings.liveCompacting), findsOneWidget);
-      // The status line has its own semantic colour, smaller and lighter
-      // than the title (it used to be the same white as the title).
+      // The status line, smaller and lighter than the title (v3: in the
+      // grey line's ink; the state's mark is the ring on the right).
       final colors = Theme.of(
         tester.element(find.byType(SessionListScreen)),
       ).hermes;
@@ -1194,27 +1349,32 @@ void main() {
         find.byKey(const ValueKey('session-running-compacting-1')),
       );
       final title = tester.widget<Text>(find.text('Sesión compactando'));
-      expect(
-        status.style!.color,
-        sessionStatusColor(colors, SessionStatusTone.compacting),
-      );
+      expect(status.style!.color, colors.textSecondary);
       expect(status.style!.color, isNot(title.style!.color));
       expect(status.style!.fontSize, lessThan(title.style!.fontSize!));
+      // The title first; under it the live state, on the grey line.
+      expect(title.style!.fontWeight, FontWeight.w500);
       expect(
-        status.style!.fontWeight!.value,
-        lessThan(title.style!.fontWeight!.value),
+        tester.getRect(find.text('Sesión compactando')).bottom,
+        lessThanOrEqualTo(
+          tester
+              .getRect(
+                find.byKey(const ValueKey('session-running-compacting-1')),
+              )
+              .top,
+        ),
       );
-      // The live state is a ring beside its own text, no longer a dot
-      // before the title.
+      // v3: the live mark is T3's ring, in front (no dot of its own, no
+      // block of its own); a compaction is no turn to stop.
       expect(
-        find.byKey(const ValueKey('session-live-ring-compacting-1')),
+        find.byKey(const ValueKey('session-working-ring-compacting-1')),
         findsOneWidget,
       );
       expect(
         find.byKey(const ValueKey('session-live-dot-compacting-1')),
         findsNothing,
       );
-      expect(find.byType(SessionRowStopControl), findsNothing);
+      expect(find.byKey(const ValueKey('session-row-stop')), findsNothing);
       activeChats.dispose();
       await tester.pump(const Duration(seconds: 10));
     },
@@ -1599,91 +1759,93 @@ void main() {
     await tester.pump(const Duration(seconds: 10));
   });
 
-  testWidgets(
-    'el anillo del punto en vivo repinta solo el punto, no la fila entera',
-    (tester) async {
-      tester.view.physicalSize = const Size(320, 800);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+  testWidgets('el punto en vivo no repinta la fila mientras trabaja', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
 
-      final prefs = await SharedPreferences.getInstance();
-      final manager = await ConnectionManager.create(prefs);
-      final aggregate = GlobalActivityAggregate.inMemory();
-      addTearDown(aggregate.dispose);
-      final dashboard = DashboardClient(
-        host: '127.0.0.1',
-        port: 9119,
-        manualToken: 'dashboard-token',
-        httpClientOverride: MockClient((request) async {
-          if (request.method == 'GET' && request.url.path == '/api/sessions') {
-            return _page([
-              _row('live-1', title: 'Migrar tests de pagos', lastActive: 2),
-            ]);
-          }
-          return http.Response('{}', 404);
-        }),
-      );
-      final gateway = _gateway();
-      final repository = SessionRepository(dashboard, gateway);
-      addTearDown(() {
-        repository.close();
-        dashboard.close();
-      });
+    final prefs = await SharedPreferences.getInstance();
+    final manager = await ConnectionManager.create(prefs);
+    final aggregate = GlobalActivityAggregate.inMemory();
+    addTearDown(aggregate.dispose);
+    final dashboard = DashboardClient(
+      host: '127.0.0.1',
+      port: 9119,
+      manualToken: 'dashboard-token',
+      httpClientOverride: MockClient((request) async {
+        if (request.method == 'GET' && request.url.path == '/api/sessions') {
+          return _page([
+            _row('live-1', title: 'Migrar tests de pagos', lastActive: 2),
+          ]);
+        }
+        return http.Response('{}', 404);
+      }),
+    );
+    final gateway = _gateway();
+    final repository = SessionRepository(dashboard, gateway);
+    addTearDown(() {
+      repository.close();
+      dashboard.close();
+    });
 
-      await tester.pumpWidget(
-        MaterialApp(
-          locale: const Locale('es'),
-          theme: AppTheme.fromId('dark'),
-          localizationsDelegates: Strings.localizationsDelegates,
-          supportedLocales: Strings.supportedLocales,
-          home: SessionListScreen(
-            connection: _connection(),
-            connManager: manager,
-            clientOverride: gateway,
-            repositoryOverride: repository,
-            globalActivityOverride: aggregate,
-            activeSessionListLoader: () async => const DesktopActiveSessionList(
-              sessions: [
-                DesktopActiveSession(
-                  runtimeSessionId: 'runtime-live-1',
-                  storedSessionId: 'live-1',
-                  status: 'working',
-                ),
-              ],
-            ),
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('es'),
+        theme: AppTheme.fromId('dark'),
+        localizationsDelegates: Strings.localizationsDelegates,
+        supportedLocales: Strings.supportedLocales,
+        home: SessionListScreen(
+          connection: _connection(),
+          connManager: manager,
+          clientOverride: gateway,
+          repositoryOverride: repository,
+          globalActivityOverride: aggregate,
+          activeSessionListLoader: () async => const DesktopActiveSessionList(
+            sessions: [
+              DesktopActiveSession(
+                runtimeSessionId: 'runtime-live-1',
+                storedSessionId: 'live-1',
+                status: 'working',
+              ),
+            ],
           ),
         ),
-      );
-      await _pumpUntil(
-        tester,
-        find.byKey(const ValueKey('session-running-live-1')),
-      );
-      await tester.pump(const Duration(seconds: 1));
+      ),
+    );
+    await _pumpUntil(
+      tester,
+      find.byKey(const ValueKey('session-running-live-1')),
+    );
+    await tester.pump(const Duration(seconds: 1));
 
-      // The 1.8 s ring ticks every frame while the row is live. Each tick
-      // must repaint the dot's own layer, never the title, preview or card.
-      final painted = <RenderObject>{};
-      debugOnProfilePaint = painted.add;
-      addTearDown(() => debugOnProfilePaint = null);
-      for (var frame = 0; frame < 10; frame++) {
-        await tester.pump(const Duration(milliseconds: 16));
-      }
-      debugOnProfilePaint = null;
-      final paragraphs = painted.whereType<RenderParagraph>().length;
-      expect(
-        paragraphs,
-        0,
-        reason: 'the row text must not be repainted by the ring animation',
-      );
-      expect(painted, isNotEmpty, reason: 'the ring itself keeps animating');
-      // Leaving the screen (opaque route on top) stops the ticker.
-      Navigator.of(
-        tester.element(find.byType(SessionListScreen)),
-      ).push(MaterialPageRoute<void>(builder: (_) => const SizedBox()));
-      await tester.pumpAndSettle();
-    },
-  );
+    // m1472: the live mark is a still dot in front of the row (no 1.8 s
+    // ring any more): frames while the row is live repaint no text.
+    expect(
+      find.byKey(const ValueKey('session-live-ring-live-1')),
+      findsNothing,
+    );
+    final painted = <RenderObject>{};
+    debugOnProfilePaint = painted.add;
+    addTearDown(() => debugOnProfilePaint = null);
+    for (var frame = 0; frame < 10; frame++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    debugOnProfilePaint = null;
+    final paragraphs = painted.whereType<RenderParagraph>().length;
+    expect(
+      paragraphs,
+      0,
+      reason: 'the row text must not be repainted while it is live',
+    );
+    // Leaving the screen (opaque route on top) stops the ticker.
+    Navigator.of(
+      tester.element(find.byType(SessionListScreen)),
+    ).push(MaterialPageRoute<void>(builder: (_) => const SizedBox()));
+    await tester.pumpAndSettle();
+  });
   testWidgets(
     'el punto en vivo no deja una animación colgada con movimiento reducido',
     (tester) async {
@@ -1761,7 +1923,11 @@ void main() {
       // La actividad ocupa la línea de vista previa (estructura del mockup) y
       // se anuncia como un único nodo accesible.
       expect(find.bySemanticsLabel('Trabajando…'), findsOneWidget);
-      expect(find.byKey(const ValueKey('session-row-stop')), findsOneWidget);
+      // v3: the live mark is the still ring, in front (no ■ on the row).
+      expect(
+        find.byKey(const ValueKey('session-working-ring-live-1')),
+        findsOneWidget,
+      );
       expect(
         find.byKey(const ValueKey('session-running-live-2')),
         findsNothing,

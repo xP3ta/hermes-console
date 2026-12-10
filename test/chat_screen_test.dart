@@ -1,9 +1,12 @@
 import 'package:hermes_android/core/services/connection_status.dart' show ConnectionLinkSource;
-import 'package:hermes_android/core/widgets/chat/chat_queue_chip.dart';
 
 import 'support/live_chat_v4.dart';
 import 'support/memory_sealed_files.dart';
 import 'support/legacy_tui_gateway_server.dart';
+import 'console_agents/support/work_fake_client.dart' show FakeWork;
+import 'package:hermes_android/core/console_agents/console_agents_directory.dart';
+import 'package:hermes_android/core/console_agents/console_agents_models.dart'
+    show ConsoleAgent;
 import 'package:hermes_android/core/services/turn_keepalive_hold.dart';
 import 'package:hermes_android/core/bots/data/gateway_socket_meter.dart';
 
@@ -31,6 +34,8 @@ import 'package:hermes_android/core/services/bot_mention_roster.dart';
 import 'dart:async';
 
 import 'package:hermes_android/core/widgets/console_loader.dart';
+import 'package:hermes_android/core/widgets/chat_row_boundary.dart'
+    show ChatRowFaults;
 import 'package:hermes_android/core/widgets/provider_logo.dart';
 import 'package:hermes_android/core/widgets/session_model_sheet.dart'
     show kReasoningTrackInset;
@@ -85,7 +90,6 @@ import 'package:hermes_android/core/config/feature_flags.dart';
 import 'package:hermes_android/core/config/flavor.dart';
 import 'package:hermes_android/core/companion/models/companion.dart';
 import 'package:hermes_android/core/companion/models/companion_animation_state.dart';
-import 'package:hermes_android/core/companion/models/companion_mood.dart';
 import 'package:hermes_android/core/theme/app_theme.dart';
 import 'package:hermes_android/core/theme/hermes_tokens.dart'
     show HermesChrome, HermesSpace;
@@ -117,6 +121,7 @@ import 'support/fake_git_review_gateway.dart';
 import 'support/pf1215_fake_files_gateway.dart';
 import 'package:hermes_android/core/models/git_review.dart';
 import 'package:hermes_android/core/services/git_review_gateway.dart';
+import 'package:hermes_android/core/services/git_turn_baselines.dart';
 import 'package:hermes_android/core/screens/git_hub_screen.dart';
 import 'package:hermes_android/core/widgets/hermes_app_bar.dart';
 import 'package:hermes_android/core/widgets/workspace/chat_workspace_host.dart'
@@ -154,6 +159,8 @@ import 'package:hermes_android/core/bots/ui/profile/profile_model_picker.dart'
 import 'package:hermes_android/core/bots/ui/roster/living_bot_face.dart';
 import 'package:hermes_android/core/widgets/chat/chat_message_frame.dart'
     show ChatMessageHeader;
+import 'package:hermes_android/core/widgets/chat/chat_empty_greeting.dart'
+    show ChatDraftChip;
 import 'package:hermes_android/core/widgets/chat/console_composer.dart';
 import 'package:hermes_android/core/screens/lock_screen.dart';
 import 'package:hermes_android/core/screens/session_list_screen.dart';
@@ -197,6 +204,7 @@ import 'package:hermes_android/core/services/sftp_transfer_service.dart';
 import 'package:hermes_android/core/services/ssh_manager.dart';
 import 'package:hermes_android/core/services/ssh_session_service.dart';
 import 'package:hermes_android/core/services/tui_gateway_client.dart';
+import 'package:hermes_android/core/services/session_workspace_gateway.dart';
 import 'package:hermes_android/core/services/session_reconciler.dart'
     show assistantActivityTraceKey, DesktopSessionReconciler;
 import 'package:hermes_android/core/services/shared_gateway_pool.dart';
@@ -213,7 +221,19 @@ import 'package:hermes_android/core/services/voice/stt_remote.dart';
 import 'package:hermes_android/core/services/voice/conversation/native_voice.dart';
 import 'package:hermes_android/core/services/voice/voice_phase.dart';
 import 'package:hermes_android/core/services/voice/voice_stop_phrases.dart';
+import 'package:hermes_android/core/console_agents/ui/work/work_wake_line.dart'
+    show WorkWakeNotice;
+import 'package:hermes_android/core/console_agents/ui/work/work_changes_panel.dart'
+    show WorkChatCambiosPanel;
 import 'package:hermes_android/core/widgets/attachment_card.dart';
+import 'package:hermes_android/core/widgets/user_server_attachment_card.dart'
+    show UserServerAttachmentCard;
+import 'package:hermes_android/core/widgets/chat/embeds/embed_consent_store.dart';
+import 'package:hermes_android/core/widgets/chat/embeds/html_preview_frame.dart'
+    show
+        HtmlPreviewPlaceholder,
+        debugResetHtmlPreviewFrames,
+        kHtmlPreviewHardeningScript;
 import 'package:hermes_android/core/widgets/attachment_history_preview.dart';
 import 'package:hermes_android/core/widgets/chat_event_cards.dart';
 import 'package:hermes_android/core/widgets/chat_approval_dock.dart';
@@ -238,12 +258,10 @@ import 'package:hermes_android/core/widgets/mission_profile_avatar.dart';
 import 'package:hermes_android/core/widgets/motion_entrance.dart';
 import 'package:hermes_android/core/widgets/chat_status_pill.dart';
 import 'package:hermes_android/core/widgets/mascot/mascot_sprite.dart';
-import 'package:hermes_android/core/widgets/mascot/mascot_state.dart';
 import 'package:hermes_android/core/widgets/stacked_image_cards.dart';
 import 'package:hermes_android/core/widgets/pill_morph.dart'
     show kPillMorphOpen;
 import 'package:hermes_android/core/widgets/voice_capsule.dart';
-import 'package:hermes_android/core/widgets/voice_halo.dart';
 import 'package:hermes_android/core/models/subagent_activity.dart';
 import 'package:hermes_android/core/widgets/subagent_activity_card.dart';
 import 'package:hermes_android/core/widgets/subagent_work_pill.dart';
@@ -432,6 +450,48 @@ class _FakeImagePickerPlatform extends ImagePickerPlatform {
     requestedSingleOptions = options;
     return single;
   }
+}
+
+/// Android's recogniser behind a real [SystemSttEngine]: the test calls its
+/// callbacks as the platform does while it listens.
+class _ScriptedSystemRuntime implements SystemSttRuntime {
+  void Function(String message)? error;
+  void Function(String status)? status;
+
+  @override
+  Future<bool> hasPermission() async => true;
+
+  @override
+  Future<bool> initialize({
+    required void Function(String message) onError,
+    void Function(String status)? onStatus,
+  }) async {
+    error = onError;
+    status = onStatus;
+    return true;
+  }
+
+  @override
+  Future<List<String>> locales() async => const ['es_ES'];
+
+  @override
+  Future<String?> systemLocale() async => 'es_ES';
+
+  @override
+  Future<void> listen({
+    required void Function(String text, bool isFinal) onResult,
+    required String? localeId,
+    required bool continuous,
+  }) async {}
+
+  @override
+  Future<void> stop() async {}
+
+  @override
+  Future<void> cancel() async {}
+
+  @override
+  Future<void> dispose() async {}
 }
 
 /// This phone's recogniser: it can be loaded without a capture.
@@ -791,6 +851,9 @@ class _UiRewindGateway
   Completer<int?>? resolutionGate;
   Completer<void>? interruptGate;
   int interruptCalls = 0;
+
+  /// An interrupt the server refuses.
+  Object? interruptError;
   Object? slashError;
   Object? dispatchError;
   Object? rewindError;
@@ -1084,6 +1147,8 @@ class _UiRewindGateway
   @override
   Future<void> interrupt(String runtimeSessionId) async {
     interruptCalls += 1;
+    final error = interruptError;
+    if (error != null) throw error;
     await interruptGate?.future;
     emit('message.complete', {'text': 'Operation interrupted.'});
   }
@@ -1170,6 +1235,40 @@ class _Qa9715GitGateway extends _StableRefreshGateway
       git.gitCommit(path, message);
 }
 
+/// [_Qa9715GitGateway] that also redirects a live turn, so a busy mode of
+/// «steer» or «interrupt» has its routes («Trabajar» must take neither).
+class _RedirectGitGateway extends _Qa9715GitGateway
+    implements HermesDesktopRedirectGateway {
+  final List<String> redirects = [];
+
+  @override
+  Future<DesktopRedirectDisposition> redirect(
+    String runtimeSessionId,
+    String text,
+  ) async {
+    redirects.add(text);
+    return DesktopRedirectDisposition.redirected;
+  }
+}
+
+/// [_Qa9715GitGateway] with the last-turn reads (HEAD over REST), as the
+/// real client has them.
+class _LastTurnGitGateway extends _Qa9715GitGateway
+    implements HermesGitLastTurnGateway {
+  @override
+  Future<String?> gitRevParse(String repoPath, {String? ref}) =>
+      git.gitRevParse(repoPath, ref: ref);
+  @override
+  Future<GitReviewList> gitReviewListSince(String repoPath, String base) =>
+      git.gitReviewListSince(repoPath, base);
+  @override
+  Future<GitReviewDiff> gitReviewDiffSince(
+    String repoPath,
+    GitReviewFile file,
+    String base,
+  ) => git.gitReviewDiffSince(repoPath, file, base);
+}
+
 /// A gateway with the server's folder routes (`/api/fs`), as Desktop's
 /// Files pane reads them.
 class _FilesPanelGateway extends _StableRefreshGateway
@@ -1216,6 +1315,41 @@ class _DroppedTransportGateway extends _UiRewindGateway
   @override
   // ignore: deprecated_member_use_from_same_package
   void commitRecoveryRuntime(String runtimeSessionId) {}
+}
+
+/// A standalone (legacy) owner's turn running when the chat is reopened: the
+/// resume carries `inflight` and a server-owned `queued` follow-up.
+class _LegacyReopenGateway extends _UiRewindGateway {
+  @override
+  Future<DesktopSessionSnapshot> resumeExisting(
+    String storedSessionId, {
+    String profile = '',
+    bool omitMessages = false,
+    bool deferHistory = false,
+  }) async {
+    resumeExistingCalls += 1;
+    return DesktopSessionSnapshot.fromJson(
+      {
+        'session_id': 'runtime-ui-test',
+        'session_key': storedSessionId,
+        'messages': [
+          {'role': 'user', 'text': 'Pregunta previa'},
+          {'role': 'assistant', 'text': 'Respuesta previa'},
+        ],
+        'inflight': {
+          'user': 'Turno en curso',
+          'assistant': 'Respuesta viva',
+          'streaming': true,
+        },
+        'queued': {'user': 'Siguiente en cola'},
+        'running': true,
+        'status': 'working',
+      },
+      requestedStoredSessionId: storedSessionId,
+      created: false,
+      method: 'session.resume',
+    );
+  }
 }
 
 /// cq1215: a turn already running on the server when the chat opens (another
@@ -1331,6 +1465,7 @@ class _StableRefreshGateway extends _UiRewindGateway
     updatedAt: null,
   );
   final List<String> controlActions = [];
+  final List<Map<String, Object?>> controlArgs = [];
   final List<String> killedProcesses = [];
   int listCalls = 0;
   int inFlightSubagentListCalls = 0;
@@ -1397,10 +1532,19 @@ class _StableRefreshGateway extends _UiRewindGateway
   @override
   Future<void> sendSessionControlAction(
     String runtimeSessionId,
-    String action,
-  ) async {
+    String action, {
+    Map<String, Object?>? args,
+  }) async {
     controlActions.add(action);
+    if (args != null) controlArgs.add(args);
+    final error = controlActionError;
+    if (error != null) throw error;
+    await controlActionGate?.future;
   }
+
+  /// A control action that fails, or that hangs until completed.
+  Object? controlActionError;
+  Completer<void>? controlActionGate;
 
   @override
   Future<void> killBackgroundProcess(
@@ -3049,9 +3193,26 @@ ActivitySnapshot _activitySnapshot(WidgetTester tester) => tester
     )
     .snapshot;
 
-/// Opens delegated work from its header touch target.
+/// What the one pill says to TalkBack: its count, then the words the
+/// capsule used to draw (tasks, a failure, what runs).
+String _onePillLabel(WidgetTester tester) => tester
+    .getSemantics(find.byKey(const ValueKey('work-pill')))
+    .getSemanticsData()
+    .label;
+
+/// The capsule's own words, whole, as the one pill's label carries them
+/// last (after what the pill itself says).
+String _onePillWords(WidgetTester tester) {
+  final label = _onePillLabel(tester);
+  final cut = label.lastIndexOf('. ');
+  // Only the capsule's words (nothing of the pill's own to say).
+  return cut < 0 ? label : label.substring(cut + 2);
+}
+
+/// Opens delegated work from its touch target: the one pill over the input
+/// (it replaced the capsule, owner 29 nov).
 Future<void> _openRunningWork(WidgetTester tester) async {
-  final pill = find.byKey(const ValueKey('delegates-capsule'));
+  final pill = find.byKey(const ValueKey('work-pill'));
   expect(pill.hitTestable(), findsOneWidget);
   await tester.tap(pill);
   await tester.pump();
@@ -3074,8 +3235,8 @@ Future<void> _pickActivityTab(WidgetTester tester, String label) async {
 Future<void> _openQueueActivity(WidgetTester tester) async {
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 350));
-  expect(find.byKey(const ValueKey('chat-queue-chip')), findsOneWidget);
-  await tester.tap(find.byKey(const ValueKey('chat-queue-open')));
+  expect(find.byKey(const ValueKey('work-pill-queue')), findsOneWidget);
+  await tester.tap(find.byKey(const ValueKey('work-pill-queue-tap')));
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 350));
 }
@@ -3138,19 +3299,52 @@ Future<void> _openBotScreenFromSettings(WidgetTester tester) async {
   await tester.pump(const Duration(milliseconds: 400));
 }
 
-/// The pet on the island rests: its idle drawing, one frame.
-void expectIslandPetStill(WidgetTester tester, {bool skipOffstage = true}) {
-  final sheet = find.descendant(
-    of: find.byKey(
+/// barra-1463 tramo 11 (the owner, final): the chat's header draws no pet, no
+/// face and no island at rest; its title says the name. What was the pet
+/// on the island is gone from the header: none of it is drawn there, at any
+/// state ([state] is what the pet would have played; nothing plays).
+void expectIslandPetStill(
+  WidgetTester tester, {
+  bool skipOffstage = true,
+  CompanionAnimationState? state,
+}) {
+  final header = find.byWidgetPredicate(
+    (w) =>
+        w.key == const ValueKey('chat-header') ||
+        w.key == const ValueKey('bot-chat-header'),
+    skipOffstage: skipOffstage,
+  );
+  expect(header, findsOneWidget);
+  for (final type in [SpritesheetRenderer, ProfilePetAvatar, MascotSprite]) {
+    expect(
+      find.descendant(
+        of: header,
+        matching: find.byType(type, skipOffstage: skipOffstage),
+        skipOffstage: skipOffstage,
+      ),
+      findsNothing,
+      reason: '$type in the header',
+    );
+  }
+  expect(
+    find.byKey(
       const ValueKey('chat-header-companion'),
       skipOffstage: skipOffstage,
     ),
-    matching: find.byType(SpritesheetRenderer, skipOffstage: skipOffstage),
-    skipOffstage: skipOffstage,
+    findsNothing,
   );
-  final renderer = tester.widget<SpritesheetRenderer>(sheet);
-  expect(renderer.animate, isFalse, reason: 'still');
-  expect(renderer.state, CompanionAnimationState.idle, reason: 'resting');
+  // The title says the chat's title instead (carril J).
+  expect(
+    find.descendant(
+      of: header,
+      matching: find.byKey(
+        const ValueKey('chat-header-title'),
+        skipOffstage: skipOffstage,
+      ),
+      skipOffstage: skipOffstage,
+    ),
+    findsOneWidget,
+  );
 }
 
 /// A valid pet for the island tests; the slug tells which one is drawn.
@@ -3900,8 +4094,14 @@ void main() {
 
   // Owner (1.2.15): the sprite stands centred ON the island, whole, at
   // 48 dp, and never moves. The island under it is the profile's name.
-  testWidgets('island sprite: the assigned companion stands on the island, '
-      'whole, at 48 dp', (tester) async {
+  // barra-1463 (the owner, v46 A): the companion sits IN the header's one row,
+  // left of the name, at the row's 26 dp; it no longer stands on the island.
+  // barra-1463 tramo 11 (the owner, final): the chat's header draws no
+  // companion; its title is centred between the menu's capsule and the
+  // panel's, at every text size. Carril J (the owner): that title is the chat's
+  // («Conversación de prueba»), never the profile's name («Hermes»).
+  testWidgets('island sprite: the assigned companion is not in the header; '
+      'the title says the chat\'s title between the capsules', (tester) async {
     final renderDir = Platform.environment['SPRITE_PILL_RENDER_DIR'];
     if (renderDir != null && renderDir.isNotEmpty) await loadDesignFonts();
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
@@ -3917,76 +4117,74 @@ void main() {
       initialPreferences: const {'companion.presence_level': 'full'},
     );
     await enableFullCompanion(tester);
-    final face = find.byKey(const ValueKey('chat-header-companion'));
-    final slot = find.byKey(const ValueKey('chat-pill-identity-slot'));
-    final island = find.byKey(const ValueKey('island'));
-    expect(face, findsOneWidget);
-    expect(island, findsOneWidget);
-    void standsOnIsland() {
-      final slotRect = tester.getRect(slot);
-      final faceRect = tester.getRect(face);
-      final islandRect = tester.getRect(island);
-      expect(slotRect.size, const Size.square(48));
-      expect(slotRect.center.dx, closeTo(islandRect.center.dx, 0.5));
-      // Vistas v3: [Vistas] [Ajustes] leave 360 dp too narrow for the
-      // screen's centre (`FloatingChatHeader.minCentredIslandWidth`): the
-      // island centres between its buttons, where it was centred between
-      // «≡» and «+».
-      final between =
-          (tester
-                  .getRect(find.byKey(const ValueKey('chat-menu-button')))
-                  .right +
-              tester
-                  .getRect(find.byKey(const ValueKey('chat-views-button')))
-                  .left) /
-          2;
-      expect(slotRect.center.dx, closeTo(between, 0.5), reason: 'centred');
-      // Its feet on the island's top edge, the rest of it above: never
-      // inside the pill, never under the status bar.
-      expect(slotRect.bottom - islandRect.top, FloatingChatHeader.faceOverlap);
-      expect(slotRect.top, greaterThanOrEqualTo(0));
-      // Whole: nothing of it outside its 48 dp.
-      expect(slotRect.inflate(0.5).contains(faceRect.topLeft), isTrue);
-      expect(slotRect.inflate(0.5).contains(faceRect.bottomRight), isTrue);
-      expect(faceRect.height, greaterThanOrEqualTo(40), reason: 'not tiny');
+    final title = find.byKey(const ValueKey('chat-header-title'));
+    expect(title, findsOneWidget);
+    void betweenTheCapsules() {
+      final titleRect = tester.getRect(title);
+      final menu = tester.getRect(
+        find.byKey(const ValueKey('chat-menu-button')),
+      );
+      final views = tester.getRect(
+        find.byKey(const ValueKey('chat-views-button')),
+      );
+      expect(titleRect.left, greaterThan(menu.right));
+      expect(titleRect.right, lessThan(views.left));
+      // L2 (the owner, 04-dic): at the start, right after the menu's capsule.
+      expect(
+        titleRect.left - menu.right,
+        lessThanOrEqualTo(FloatingChatHeader.titleGap + HermesSpace.x1),
+        reason: 'after the menu',
+      );
+      // Negative: no companion, face or island at rest in the header.
+      expectIslandPetStill(tester);
+      expect(
+        find.byKey(const ValueKey('chat-pill-identity-slot')),
+        findsNothing,
+      );
+      expect(find.byKey(const ValueKey('chat-header-pill')), findsNothing);
     }
 
-    standsOnIsland();
-    // Between the menu and [Vistas] [Ajustes] (Vistas v3; «+» before), the
-    // name of the profile after its dot.
-    final islandRect = tester.getRect(island);
-    expect(
-      islandRect.left,
-      greaterThan(
-        tester.getRect(find.byKey(const ValueKey('chat-menu-button'))).right,
-      ),
-    );
-    expect(
-      islandRect.right,
-      lessThan(
-        tester.getRect(find.byKey(const ValueKey('chat-views-button'))).left,
-      ),
-    );
-    expect(
-      find.descendant(of: island, matching: find.text('Hermes')),
-      findsOneWidget,
-    );
-    // the owner (gint72): no state dot of colour on the island.
+    betweenTheCapsules();
+    expect(tester.widget<Text>(title).data, 'Conversación de prueba');
     expect(
       find.descendant(
-        of: island,
-        matching: find.byKey(const ValueKey('island-dot-idle')),
+        of: find.byKey(const ValueKey('chat-header')),
+        matching: find.text('Hermes'),
+      ),
+      findsNothing,
+      reason: 'the profile\'s name is not the title',
+    );
+    // the owner (gint72): no state dot of colour in the header.
+    expect(
+      find.byKey(const ValueKey('island-dot-idle')),
+      findsNothing,
+    );
+    // Not in the header. L2 (v60-B): an empty chat shows the profile's
+    // sprite in its own chip over the input, not in the header.
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('chat-header')),
+        matching: find.byType(ProfilePetAvatar),
       ),
       findsNothing,
     );
-    final faceRect = tester.getRect(face);
-    expect(faceRect.height, greaterThanOrEqualTo(40));
-    expect(find.byType(ProfilePetAvatar), findsOneWidget);
+    final titleRect = tester.getRect(title);
     for (final scale in [1.3, 2.0]) {
       tester.platformDispatcher.textScaleFactorTestValue = scale;
       await tester.pump();
-      expect(tester.getRect(face).size, faceRect.size);
-      standsOnIsland();
+      // The row never moves. L2 (the owner, 04-dic): the title and its status
+      // line under it are one block, centred on the row; a larger text
+      // (capped at FloatingChatHeader.maxTextScale) only nudges the title
+      // up by half of what the status line grows.
+      final block = tester.getRect(
+        find.byKey(const ValueKey('chat-header-title-column')),
+      );
+      final row = tester.getRect(
+        find.byKey(const ValueKey('floating-header-row')),
+      );
+      expect(block.center.dy, closeTo(row.center.dy, 0.5));
+      expect(tester.getRect(title).center.dy, closeTo(titleRect.center.dy, 2));
+      betweenTheCapsules();
       expect(tester.takeException(), isNull);
     }
     tester.platformDispatcher.clearTextScaleFactorTestValue();
@@ -4024,6 +4222,161 @@ void main() {
     }
   });
 
+  // Carril J (the owner): the main chat's header said «xPeta», the PROFILE's name
+  // the island used to say, instead of the chat's. Its title is the chat's,
+  // read through the same helper as the chat list, the gallery and the
+  // artifacts, so the header and the list never say different things.
+  group('the main chat header title is the chat\'s, not the profile\'s', () {
+    Session titled(String id, String title, {String source = 'mobile'}) =>
+        Session(
+          id: id,
+          title: title,
+          model: 'hermes-agent',
+          source: source,
+          messageCount: 0,
+          isActive: true,
+          preview: '',
+          startedAt: 0,
+        );
+
+    Finder headerTitle() => find.descendant(
+      of: find.byKey(const ValueKey('chat-header')),
+      matching: find.byKey(const ValueKey('chat-header-title')),
+    );
+
+    Future<void> expectHeaderSays(
+      WidgetTester tester,
+      Session session,
+      String expected, {
+      double width = 630,
+    }) async {
+      tester.view.physicalSize = Size(width, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final semantics = tester.ensureSemantics();
+      await pumpChat(
+        tester,
+        connection: _remoteConn('header-title-${session.id}'),
+        session: session,
+        messagesLoaded: true,
+      );
+      final title = headerTitle();
+      expect(title, findsOneWidget);
+      final text = tester.widget<Text>(title);
+      expect(text.data, expected);
+      // Negative: the profile's name is no longer the title.
+      expect(text.data, isNot('Hermes'));
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('chat-header')),
+          matching: find.text('Hermes'),
+        ),
+        findsNothing,
+      );
+      // Still one line, the size of tramo 11, no logo; L2 (the owner, 04-dic):
+      // at the start, after the menu's capsule, not centred.
+      expect(text.maxLines, 1);
+      expect(text.overflow, TextOverflow.ellipsis);
+      expect(text.style!.fontSize, FloatingChatHeader.titleFontSize);
+      expect(
+        find.byKey(const ValueKey('chat-header-title-logo')),
+        findsNothing,
+      );
+      expect(
+        tester.getRect(title).left,
+        closeTo(
+          tester
+                  .getRect(
+                    find.byKey(const ValueKey('floating-header-capsule-start')),
+                  )
+                  .right +
+              FloatingChatHeader.titleGap,
+          0.5,
+        ),
+        reason: 'after the menu',
+      );
+      // A screen reader hears what is painted.
+      expect(
+        tester.getSemantics(title),
+        isSemantics(label: expected, isHeader: true),
+      );
+      expect(tester.takeException(), isNull);
+      semantics.dispose();
+    }
+
+    testWidgets('a chat with its own title wears that title', (tester) async {
+      await expectHeaderSays(
+        tester,
+        titled('sess-inkling', 'Prueba pi con Inkling local'),
+        'Prueba pi con Inkling local',
+      );
+      // At 630 dp the title has the whole room between the capsules, so a
+      // title like this one is read whole with the app's font. The test font
+      // (1 em squares) is wider than any real one, so the room is what is
+      // measured, not the glyphs. L2 (the owner, 04-dic): from the menu's capsule
+      // to the right one, the header's gap from each (no longer the same
+      // room kept on both sides of a centred title).
+      final slot = tester.getRect(
+        find.byKey(const ValueKey('chat-header-title-slot')),
+      );
+      final start = tester.getRect(
+        find.byKey(const ValueKey('floating-header-capsule-start')),
+      );
+      final end = tester.getRect(
+        find.byKey(const ValueKey('floating-header-capsule-end')),
+      );
+      expect(slot.left, start.right + FloatingChatHeader.titleGap);
+      expect(slot.right, end.left - FloatingChatHeader.titleGap);
+    });
+
+    testWidgets('a long title at 360 dp: the same title, cut on one line', (
+      tester,
+    ) async {
+      await expectHeaderSays(
+        tester,
+        titled('sess-inkling-360', 'Prueba pi con Inkling local'),
+        'Prueba pi con Inkling local',
+        width: 360,
+      );
+      final menu = tester.getRect(
+        find.byKey(const ValueKey('chat-menu-button')),
+      );
+      final views = tester.getRect(
+        find.byKey(const ValueKey('chat-views-button')),
+      );
+      final rect = tester.getRect(headerTitle());
+      expect(rect.left, greaterThan(menu.right));
+      expect(rect.right, lessThan(views.left));
+    });
+
+    testWidgets('a chat without a title of its own wears the generic one '
+        '(«Conversación»)', (tester) async {
+      await expectHeaderSays(
+        tester,
+        titled('sess-interrupted', 'Operation interrupted.'),
+        'Conversación',
+      );
+    });
+
+    testWidgets('a Kanban worker wears «Tarea del Kanban»', (tester) async {
+      await expectHeaderSays(
+        tester,
+        titled('sess-kanban', 'work kanban task t_42ab'),
+        'Tarea del Kanban',
+      );
+    });
+
+    testWidgets('a scheduled job without a readable title wears «Tarea '
+        'programada»', (tester) async {
+      await expectHeaderSays(
+        tester,
+        titled('cron_job7_1700000000', 'Untitled'),
+        'Tarea programada',
+      );
+    });
+  });
+
   // The 1.2.15 QA 9600 bug: a new chat of the default profile drew the APP's
   // pet (the floating one) on its island instead of the profile's identity.
   // The earlier island tests never separated the two: they assigned no pet
@@ -4039,6 +4392,11 @@ void main() {
     await pumpChat(
       tester,
       connection: _remoteConn('island-identity'),
+      // barra-1463 tramo 11: the header draws no pet; the chat's identity is
+      // read on an answer's small face, the same face the header wore.
+      messages: const [
+        {'role': 'assistant', 'content': 'Hola'},
+      ],
       messagesLoaded: true,
       initialPreferences: const {'companion.presence_level': 'full'},
     );
@@ -4059,14 +4417,17 @@ void main() {
     addTearDown(ProfileIdentities.instance.reset);
 
     String drawn() {
-      final island = find.byKey(const ValueKey('chat-pill-identity-slot'));
+      final face = find.byKey(const ValueKey('answer-face-slot'));
       final sheet = find.descendant(
-        of: island,
+        of: face,
         matching: find.byType(SpritesheetRenderer),
       );
       expect(sheet, findsOneWidget);
       final renderer = tester.widget<SpritesheetRenderer>(sheet);
-      expect(renderer.animate, isFalse, reason: 'still in a chat');
+      // An answer's face is a copy: still.
+      expect(renderer.animate, isFalse, reason: 'a copy of the face');
+      // Negative: the header draws no pet at all (tramo 11).
+      expectIslandPetStill(tester);
       return renderer.companion.slug;
     }
 
@@ -4138,6 +4499,8 @@ void main() {
         initialPreferences: const {'companion.presence_level': 'full'},
       );
       await enableFullCompanion(tester);
+      // barra-1463 tramo 11: the header has no face; nothing of one comes
+      // back resumed, inactive, covered or uncovered.
       final face = find.byKey(const ValueKey('chat-header-companion'));
       var step = 0;
       void still() {
@@ -4147,13 +4510,13 @@ void main() {
             const ValueKey('chat-header-companion'),
             skipOffstage: false,
           ),
-          findsOneWidget,
+          findsNothing,
           reason: 'step $step',
         );
         expectIslandPetStill(tester, skipOffstage: false);
       }
 
-      expect(face, findsOneWidget);
+      expect(face, findsNothing);
       still();
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       await tester.pump();
@@ -4225,14 +4588,15 @@ void main() {
       expect(find.text('PUBLIC_PILL_USER'), findsOneWidget);
       expect(find.byType(ThinkingTraceCard), findsOneWidget);
       expect(find.byType(CompanionStatusIndicator), findsNothing);
-      // The island's companion, and the same one, small, before the
-      // answer's name (Q9, the owner: «sprite pequeño + nombre del bot»).
+      // The chat's companion, small, before the answer's name (Q9, the
+      // owner: «sprite pequeño + nombre del bot»). barra-1463 tramo 11:
+      // the header no longer draws it (negative); the answer still does.
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('chat-header')),
           matching: find.byType(ProfilePetAvatar),
         ),
-        findsOneWidget,
+        findsNothing,
       );
       expect(
         find.descendant(
@@ -4387,7 +4751,10 @@ void main() {
       isSemantics(label: strings.commonLoading),
     );
     expect(find.byType(CompanionStatusIndicator), findsNothing);
-    expect(find.byType(ProfilePetAvatar), findsOneWidget);
+    // The one pet there was stood on the island; barra-1463 tramo 11: the
+    // header draws none, and the loading transcript none either.
+    expect(find.byType(ProfilePetAvatar), findsNothing);
+    expectIslandPetStill(tester);
     expect(tester.takeException(), isNull);
     semantics.dispose();
   });
@@ -4413,7 +4780,9 @@ void main() {
       );
       await enableFullCompanion(tester);
       final header = find.byKey(const ValueKey('chat-header'));
-      final slot = find.byKey(const ValueKey('chat-pill-identity-slot'));
+      // barra-1463 tramo 11: the header's title, not a face, is what stays
+      // put in every state.
+      final slot = find.byKey(const ValueKey('chat-header-title'));
       final before = tester.getRect(slot);
       IslandStatus dot() =>
           tester.widget<ChatIsland>(find.byType(ChatIsland)).status;
@@ -4429,16 +4798,15 @@ void main() {
           findsNothing,
         );
         expect(find.byType(CompanionStatusIndicator), findsNothing);
-        // One face on the island. Q9-CHAT5 v2 (ORDEN2-Q9-CHAT5: «píldora de
-        // estado única con avatar»): the live turn's pills wear the same
-        // face, as still as the island's.
+        // Q9-CHAT5 v2: the live turn's pills wear the chat's face, still.
+        // barra-1463 tramo 11: the header wears none (negative).
         expect(
           find.descendant(of: header, matching: find.byType(ProfilePetAvatar)),
-          findsOneWidget,
+          findsNothing,
         );
         for (final renderer in tester.widgetList<SpritesheetRenderer>(
           find.descendant(
-            of: find.byKey(const ValueKey('delegates-capsule')),
+            of: find.byKey(const ValueKey('work-pill')),
             matching: find.byType(SpritesheetRenderer),
           ),
         )) {
@@ -4468,6 +4836,9 @@ void main() {
       expect(chat.activityKind, ChatActivityKind.usingTools);
       expect(dot(), IslandStatus.idle);
       stable();
+      // v46 A: while the agent works the pet runs; one header in the chat.
+      expectIslandPetStill(tester, state: CompanionAnimationState.run);
+      expect(find.byType(FloatingChatHeader), findsOneWidget);
       gateway.emit('tool.complete', const {
         'id': 'public-pill-tool',
         'name': 'terminal',
@@ -4550,16 +4921,20 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 700));
       final header = find.byKey(const ValueKey('bot-chat-header'));
+      // barra-1463 tramo 11: the header draws no face (negative), the bot's
+      // name is its title; and no face clock runs anywhere.
+      expect(header, findsOneWidget);
       expect(
         find.descendant(of: header, matching: find.byType(LivingBotFace)),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: header,
+          matching: find.byKey(const ValueKey('chat-header-title')),
+        ),
         findsOneWidget,
       );
-      final face = tester.widget<LivingBotFace>(
-        find.descendant(of: header, matching: find.byType(LivingBotFace)),
-      );
-      expect(face.animate, isFalse);
-      expect(face.signal, BotFaceSignal.idle);
-      expect(face.size, 48);
       for (var sample = 0; sample < 5; sample++) {
         await tester.pump(const Duration(milliseconds: 100));
         expect(livingBotFaceActiveTickers, 0);
@@ -4680,6 +5055,7 @@ void main() {
       mentionRoster(connection.id);
       await tester.enterText(find.byType(TextField), 'ask @ops');
       await tester.pump(const Duration(milliseconds: 250));
+      // No long press (v30): busy, the default mode queues on a tap.
       await tester.tap(find.byKey(const ValueKey('send')));
       await tester.pump(const Duration(milliseconds: 400));
       expect(gateway.submissions.single, startsWith('ask @ops\n\n[@mentions'));
@@ -4690,7 +5066,7 @@ void main() {
       expect(find.textContaining('resolved from the Bot Mode'), findsNothing);
       await tester.enterText(find.byType(TextField), 'next @ops');
       await tester.pump(const Duration(milliseconds: 250));
-      await tester.longPress(find.byKey(const ValueKey('send')));
+      await tester.tap(find.byKey(const ValueKey('send')));
       await tester.pump(const Duration(milliseconds: 400));
       final queued = chat.queuedTurns.single.turn;
       expect(queued.text, 'next @ops');
@@ -4878,6 +5254,52 @@ void main() {
     gateway.emitComplete();
     await tester.pump(const Duration(milliseconds: 400));
     expect(tester.takeException(), isNull);
+  });
+
+  // The Android recogniser may end the composer's dictation on its own: the
+  // composer leaves recording and says why instead of staying mute.
+  group('dictado que el reconocedor de Android termina solo', () {
+    Future<_ScriptedSystemRuntime> dictating(WidgetTester tester) async {
+      final runtime = _ScriptedSystemRuntime();
+      await pumpChat(
+        tester,
+        stt: SystemSttEngine(lang: 'es', runtime: runtime),
+      );
+      await tester.tap(find.byKey(const ValueKey('mic')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.byKey(const ValueKey('recording')), findsOneWidget);
+      runtime.status!('listening');
+      return runtime;
+    }
+
+    testWidgets('sin palabras avisa de que no se ha entendido nada', (
+      tester,
+    ) async {
+      final runtime = await dictating(tester);
+      runtime.status!('done');
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump();
+      expect(find.textContaining('No se ha entendido nada'), findsOneWidget);
+      expect(find.byKey(const ValueKey('recording')), findsNothing);
+      expect(find.byKey(const ValueKey('mic')), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('un fallo del reconocedor lo dice así', (tester) async {
+      final runtime = await dictating(tester);
+      runtime.error!('error_client');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(
+        find.textContaining('El reconocedor de voz del teléfono ha fallado'),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('recording')), findsNothing);
+      await tester.pump(const Duration(seconds: 5));
+      expect(tester.takeException(), isNull);
+    });
   });
 
   // Auditoría de voz 29/09: el dictado no puede perder texto por tiempos
@@ -5330,15 +5752,11 @@ void main() {
       // The sprite on the island never acts the state out; its dot says it.
       IslandStatus dot() =>
           tester.widget<ChatIsland>(find.byType(ChatIsland)).status;
-      CompanionMood? companionMood() {
-        final companions = find.byKey(const ValueKey('chat-header-companion'));
-        if (companions.evaluate().isEmpty) return null;
-        expectIslandPetStill(tester);
-        return CompanionMood.idle;
-      }
+      // barra-1463 tramo 11: the header draws no face, so nothing in it can
+      // act the cut out; the title stays (expectIslandPetStill).
 
       await tester.pump(const Duration(milliseconds: 600));
-      expect(companionMood(), CompanionMood.idle);
+      expectIslandPetStill(tester);
       expect(dot(), IslandStatus.idle);
 
       String? headline() => tester
@@ -5361,6 +5779,7 @@ void main() {
           ),
         ],
       );
+      final headlineBeforeDrop = headline();
       gateway.drop();
       for (var frame = 0; frame < 10; frame++) {
         await tester.pump(const Duration(milliseconds: 20));
@@ -5371,20 +5790,24 @@ void main() {
       // through the cut; no connection word before five minutes (the owner's
       // criterion, harness SC13; the official app shows none).
       expect(headline(), 'Trabajando…');
-      expect(companionMood(), CompanionMood.idle);
+      expectIslandPetStill(tester);
 
       gateway.reconnect(chat.serverSessionId);
       for (var frame = 0; frame < 10; frame++) {
         await tester.pump(const Duration(milliseconds: 20));
       }
       await tester.pump(const Duration(seconds: 3));
-      // The viewer stays unbound until the turn ends, but it is connected.
-      expect(chat.state, ChatPipelineState.connecting);
+      // The resume re-attached the socket (Hermes 0.23.4
+      // session_lifecycle.py:961-978; Desktop use-route-resume.ts:200-205):
+      // the viewer follows the running turn again, connected, and reads as
+      // it did before the cut.
+      expect(chat.state, isNot(ChatPipelineState.connecting));
+      expect(chat.isStreaming, isTrue);
       expect(chat.transportStatus.isConnected, isTrue);
-      expect(chat.observesRemoteTurnAfterReconnect, isTrue);
-      expect(headline(), 'Trabajando…');
+      expect(headline(), headlineBeforeDrop);
+      expect(headline(), isNot(contains('Conectando')));
       // The island follows the same edge: working, not offline.
-      expect(companionMood(), CompanionMood.idle);
+      expectIslandPetStill(tester);
       expect(dot(), IslandStatus.idle);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
@@ -6133,9 +6556,12 @@ void main() {
           tester.element(find.byType(ChatScreen)),
           compact: true,
         );
-        final island = tester
-            .getRect(find.byKey(const ValueKey('island')).first)
-            .bottom;
+        // barra-1463 tramo 11: no island at rest; when one says something
+        // it is in the top lane, inside the header's extent.
+        final islandFinder = find.byKey(const ValueKey('island'));
+        final island = islandFinder.evaluate().isEmpty
+            ? header
+            : tester.getRect(islandFinder.first).bottom;
         final composer = tester.getRect(find.byType(ConsoleComposer)).top;
         final floor = composer - HermesSpace.tap;
 
@@ -6371,6 +6797,47 @@ void main() {
       expect(gateway.createCalls, 0);
       expect(gateway.submissions, isEmpty);
       expect(gateway.interruptCalls, 0);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'legacy reopen: the server-queued row is drawn below the live reply and '
+    'new tokens still reach it',
+    (tester) async {
+      final gateway = _LegacyReopenGateway();
+      final chat = await pumpChat(
+        tester,
+        desktopGateway: gateway,
+        connection: _remoteConn('conn-legacy-queue-order'),
+        messagesLoaded: false,
+        initialStoredSessionId: 'sess-test',
+        attachDesktopRuntimeOnLoad: true,
+        allowUnownedDesktopSnapshotForTesting: true,
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(chat.isStreaming, isTrue);
+      gateway.emit('message.delta', const {'text': ' y tokens nuevos'});
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 300));
+
+      final reply = find.textContaining('tokens nuevos', findRichText: true);
+      final queued = find.text('Siguiente en cola');
+      expect(reply, findsWidgets, reason: 'new tokens are drawn');
+      expect(queued, findsOneWidget);
+      expect(
+        tester.getTopLeft(queued).dy,
+        greaterThan(tester.getTopLeft(reply.first).dy),
+        reason: 'the queued row sits below the live reply',
+      );
+      // The service keeps the live reply as the newest row.
+      expect(chat.messages.first['role'], 'assistant');
+      gateway.emit('message.complete', const {'text': 'Respuesta viva y tokens nuevos'});
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(minutes: 6));
       expect(tester.takeException(), isNull);
     },
   );
@@ -7491,29 +7958,52 @@ void main() {
       await tester.pump();
       await tester.pump(kChatNotchSheetOpen);
 
-      await tester.scrollUntilVisible(
-        find.byKey(const ValueKey('chat-control-delete')),
-        200,
-        scrollable: find
+      // Scroll the sheet's list to its end without a finger: a drag that
+      // reaches the end pulls the sheet itself, and pulled up it closes.
+      final controls = tester.state<ScrollableState>(
+        find
             .descendant(
               of: find.byKey(const ValueKey('chat-control-sheet')),
               matching: find.byType(Scrollable),
             )
             .first,
       );
+      for (var i = 0; i < 5; i++) {
+        controls.position.jumpTo(controls.position.maxScrollExtent);
+        await tester.pump();
+        if (find
+            .byKey(const ValueKey('chat-control-delete'))
+            .evaluate()
+            .isNotEmpty) {
+          break;
+        }
+      }
+      expect(find.byKey(const ValueKey('chat-control-delete')), findsOneWidget);
       expect(
-        find.byKey(const ValueKey('chat-control-release-desktop')),
+        find.byKey(
+          const ValueKey('chat-control-release-desktop'),
+          skipOffstage: false,
+        ),
         findsNothing,
       );
       expect(
-        find.byKey(const ValueKey('chat-runtime-release-progress')),
+        find.byKey(
+          const ValueKey('chat-runtime-release-progress'),
+          skipOffstage: false,
+        ),
         findsNothing,
       );
-      expect(find.textContaining('Liberar para Desktop'), findsNothing);
-      Navigator.of(
-        tester.element(find.byKey(const ValueKey('chat-control-sheet'))),
-      ).pop();
+      expect(
+        find.textContaining('Liberar para Desktop', skipOffstage: false),
+        findsNothing,
+      );
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      await tester.pump(
+        kChatNotchSheetClose + const Duration(milliseconds: 120),
+      );
       await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('chat-control-sheet')), findsNothing);
       expect(
         find.byKey(const ValueKey('chat-runtime-release-confirm-dialog')),
         findsNothing,
@@ -7657,7 +8147,11 @@ void main() {
     expect(chat.hasEarlierMessages, isTrue);
     expect(pages.requests, hasLength(1));
     expect(find.byKey(const ValueKey('chat-load-earlier')), findsNothing);
-    expect(find.byIcon(HIcons.keyboard_arrow_up_rounded), findsNothing);
+    expect(
+      find.byIcon(HIcons.keyboard_arrow_up_rounded),
+      findsNothing,
+      reason: 'no load-earlier chevron',
+    );
     expect(find.bySemanticsLabel('Cargar mensajes anteriores'), findsNothing);
     expect(find.byKey(const ValueKey('chat-earlier-loading')), findsNothing);
     expect(tester.takeException(), isNull);
@@ -7684,10 +8178,7 @@ void main() {
     final position = tester.widget<ListView>(list).controller!.position;
     expect(position.maxScrollExtent, position.minScrollExtent);
     expect(find.byKey(const ValueKey('chat-load-earlier')), findsNothing);
-    expect(
-      find.byKey(const ValueKey('scroll-to-bottom-hidden')),
-      findsOneWidget,
-    );
+    _expectReaderAtEnd(tester);
     expect(tester.takeException(), isNull);
   });
 
@@ -7753,10 +8244,7 @@ void main() {
       expect(find.text('Respuesta corta reabierta'), findsOneWidget);
       expect(find.text('resultado interno'), findsNothing);
       expect(find.byKey(const ValueKey('chat-load-earlier')), findsNothing);
-      expect(
-        find.byKey(const ValueKey('scroll-to-bottom-hidden')),
-        findsOneWidget,
-      );
+      _expectReaderAtEnd(tester);
       expect(tester.takeException(), isNull);
     },
   );
@@ -7822,10 +8310,7 @@ void main() {
       await tester.pump();
 
       expect(find.byKey(const ValueKey('chat-load-earlier')), findsNothing);
-      expect(
-        find.byKey(const ValueKey('scroll-to-bottom-hidden')),
-        findsOneWidget,
-      );
+      _expectReaderAtEnd(tester);
       expect(tester.takeException(), isNull);
     },
   );
@@ -7864,10 +8349,7 @@ void main() {
       controller.position.minScrollExtent,
     );
     expect(find.byKey(const ValueKey('chat-load-earlier')), findsNothing);
-    expect(
-      find.byKey(const ValueKey('scroll-to-bottom-hidden')),
-      findsOneWidget,
-    );
+    _expectReaderAtEnd(tester);
 
     final response = List.filled(
       100,
@@ -7888,10 +8370,7 @@ void main() {
     // Desbordar la pantalla no basta para mostrar la flecha de subir: sin
     // señal real de que hay más historial que cargar, se queda oculta.
     expect(find.byKey(const ValueKey('chat-load-earlier')), findsNothing);
-    expect(
-      find.byKey(const ValueKey('scroll-to-bottom-hidden')),
-      findsOneWidget,
-    );
+    _expectReaderAtEnd(tester);
 
     gateway.emit('message.complete', {'text': response});
     for (var frame = 0; frame < 60 && chat.isStreaming; frame++) {
@@ -7935,10 +8414,7 @@ void main() {
       controller.jumpTo(controller.position.minScrollExtent + 160);
       await tester.pump();
       expect(find.byKey(const ValueKey('chat-load-earlier')), findsNothing);
-      expect(
-        find.byKey(const ValueKey('scroll-to-bottom-visible')),
-        findsOneWidget,
-      );
+      _expectReaderAwayFromEnd(tester);
 
       controller.jumpTo(controller.position.maxScrollExtent);
       await tester.pump();
@@ -9398,17 +9874,25 @@ void main() {
         findsNothing,
         reason: 'a remote normal turn without an observed child is not supplemental',
       );
-      // fh1215: the pill moved from above the composer into the floating
-      // header; it must never cover the composer.
-      _expectPillInHeader(
-        tester,
-        find.byKey(const ValueKey('island')),
-        clearOf: [find.byType(TextField).last],
+      // barra-1463 tramo 11: the header has no pill at rest (the island is
+      // hidden); the passive activity is the one surface above the
+      // composer, and it must never cover the field.
+      expect(find.byKey(const ValueKey('island')), findsNothing);
+      expect(find.byKey(const ValueKey('island-rest-hidden')), findsOneWidget);
+      void expectSurfaceClearOfComposer() => expect(
+        tester
+            .getRect(surface)
+            .overlaps(tester.getRect(find.byType(TextField).last)),
+        isFalse,
+        reason: 'the activity surface covers the composer',
       );
+      expectSurfaceClearOfComposer();
 
-      final semanticTree = tester
-          .getSemantics(find.byKey(const ValueKey('island')))
-          .toStringDeep();
+      // Neither the header nor the activity surface say private details.
+      final semanticTrees = [
+        for (final key in const ['chat-header', 'chat-subagent-status'])
+          tester.getSemantics(find.byKey(ValueKey(key))).toStringDeep(),
+      ];
       for (final canary in const [
         'PRIVATE_RUNTIME_CANARY',
         'PRIVATE_TOOL_CALL_CANARY',
@@ -9417,7 +9901,9 @@ void main() {
         'SECRET_MODEL',
       ]) {
         expect(find.textContaining(canary), findsNothing);
-        expect(semanticTree, isNot(contains(canary)));
+        for (final tree in semanticTrees) {
+          expect(tree, isNot(contains(canary)));
+        }
       }
 
       tester.view.viewInsets = const FakeViewPadding(bottom: 320);
@@ -9425,12 +9911,8 @@ void main() {
       await tester.pump();
       expect(tester.element(surface), same(surfaceElement));
       // Same hard invariant after the keyboard opens and the composer
-      // rises: the header pill must still clear it.
-      _expectPillInHeader(
-        tester,
-        find.byKey(const ValueKey('island')),
-        clearOf: [find.byType(TextField).last],
-      );
+      // rises: the activity surface must still clear it.
+      expectSurfaceClearOfComposer();
       expect(tester.takeException(), isNull);
       semantics.dispose();
     },
@@ -10720,7 +11202,7 @@ void main() {
             violations.add('$label: duplicate live status in header=$inHeader');
           }
           final activityPill = find.byKey(
-            const ValueKey('delegates-capsule'),
+            const ValueKey('work-pill'),
           );
           if (chat.isStreaming && activityPill.evaluate().length != 1) {
             violations.add('$label: missing lower activity pill');
@@ -10810,7 +11292,7 @@ void main() {
               (key, rect) => MapEntry(key, rect.toString()),
             ),
             'delegates': tester
-                .getRect(find.byKey(const ValueKey('delegates-capsule')))
+                .getRect(find.byKey(const ValueKey('work-pill')))
                 .toString(),
           };
           frames.add(geometry);
@@ -11269,21 +11751,16 @@ void main() {
             );
             if (controller.offset > 100) {
               // The lock reports layout's corrected offset after this paint;
-              // let its notifier build the arrow without advancing time.
+              // the reader stays away from the end, without advancing time.
               await tester.pump();
-              expect(
-                find.byKey(const ValueKey('scroll-to-bottom-visible')),
-                findsOneWidget,
-              );
+              _expectReaderAwayFromEnd(tester);
             }
           }
           if (reader && frame == 160) {
-            expect(
-              find.byKey(const ValueKey('scroll-to-bottom-visible')),
-              findsOneWidget,
-            );
+            _expectReaderAwayFromEnd(tester);
+            // The way to the end, by the reader's own hand: the ↓.
             await tester.tap(
-              find.byKey(const ValueKey('chat-scroll-to-bottom')),
+              find.byKey(const ValueKey('console-scroll-to-end')),
             );
             await tester.pump();
             // Start the navigation ticker, then observe its bounded 320 ms
@@ -11296,10 +11773,7 @@ void main() {
               await tester.pump(const Duration(milliseconds: 16));
             }
             expect(controller.offset, closeTo(0, .5));
-            expect(
-              find.byKey(const ValueKey('scroll-to-bottom-visible')),
-              findsNothing,
-            );
+            _expectReaderAtEnd(tester);
           }
           final following = (!reader || frame < readingFrame) || frame >= 160;
           final holding =
@@ -12030,16 +12504,24 @@ void main() {
       expect(chat.localTranscriptOlderHistoryTruncated, isTrue);
 
       // Misma ocurrencia sigue cerrada; una nueva (tras quedar completo) no.
+      // El servicio avisa por un stream (microtarea): el primer pump lo
+      // entrega y el segundo construye. Antes bastaba uno porque la tira de
+      // cristal dejaba siempre un frame pendiente (solido-1459 la quitó).
+      Future<void> settle() async {
+        await tester.pump();
+        await tester.pump();
+      }
+
       chat.recordLocalTranscriptCoverageForTesting(olderHistoryTruncated: true);
-      await tester.pump();
+      await settle();
       expect(notice, findsNothing);
       chat.recordLocalTranscriptCoverageForTesting(
         olderHistoryTruncated: false,
       );
-      await tester.pump();
+      await settle();
       expect(notice, findsNothing);
       chat.recordLocalTranscriptCoverageForTesting(olderHistoryTruncated: true);
-      await tester.pump();
+      await settle();
       expect(notice, findsOneWidget);
       expect(tester.takeException(), isNull);
     },
@@ -12511,8 +12993,8 @@ void main() {
     tester.testTextInput.enterText('Borrador mientras publica');
     await tester.pump();
     final send = find.byKey(const ValueKey('send'));
-    final blockedSend = tester.widget<HermesTactileAction>(
-      find.descendant(of: send, matching: find.byType(HermesTactileAction)),
+    final blockedSend = tester.widget<ConsoleSendFace>(
+      find.descendant(of: send, matching: find.byType(ConsoleSendFace)),
     );
     expect(blockedSend.enabled, isFalse);
     await _settleComposer(tester);
@@ -13459,7 +13941,7 @@ void main() {
   );
 
   testWidgets(
-    '::preview de html (issue #49) muestra tarjeta de fichero descargable',
+    '::preview de html (issue #49) reserva el hueco de la vista previa en vivo',
     (tester) async {
       const source = '/workspace/out/widget.html';
       await pumpChat(
@@ -13473,9 +13955,14 @@ void main() {
         ],
       );
 
+      // The live preview's own box (Desktop's inline frame), at the
+      // directive's height, while the file arrives.
+      expect(find.byType(HtmlPreviewPlaceholder), findsOneWidget);
       expect(
-        find.byKey(const ValueKey<String>('generated-html-preview-card')),
-        findsOneWidget,
+        tester
+            .getSize(find.byKey(const ValueKey<String>('html-preview-box')))
+            .height,
+        480,
       );
       expect(find.text('widget.html'), findsOneWidget);
       expect(find.textContaining('Vista previa HTML'), findsOneWidget);
@@ -13495,6 +13982,252 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('card sends its own text and leaves the typed draft alone', (tester) async {
+    // 1469: the app this test starts loads its companions, which ask
+    // path_provider; without its mock the test raced that start-up.
+    mockCompanionStorage();
+    final gateway = _UiRewindGateway();
+    await pumpChat(tester, connection: _remoteConn('card-draft'), desktopGateway: gateway,
+      messages: const [
+        {'role': 'assistant', 'content': '::preview{file="/tmp/card.html"}'},
+        {'role': 'user', 'content': 'Widget'},
+      ],
+    );
+    // 1469: let the app's own start-up finish (its companion init asks
+    // path_provider); before, the test only passed while it had not.
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 300)),
+    );
+    await tester.enterText(_composerField(), 'unsent draft');
+    final card = tester.widget<GeneratedMediaAttachmentCard>(find.byType(GeneratedMediaAttachmentCard));
+    final submit = card.capturePreviewSubmit!()!;
+    bool? accepted;
+    unawaited(submit('/status', () => true).then((sent) { accepted = sent; }));
+    await _pumpUntilRealWork(tester, () => accepted != null);
+    expect(accepted, true);
+    expect(gateway.submissions, ['/status']);
+    expect(gateway.dispatchCalls, isEmpty);
+    expect(tester.widget<TextField>(_composerField()).controller!.text, 'unsent draft');
+    // The card opened a real turn: close it so its watchdogs do not outlive the test.
+    gateway.emit('message.complete', const {'text': 'ok'});
+    await tester.pump(const Duration(milliseconds: 150));
+    await tester.pump();
+  });
+
+  // D1 (Pixel QA fda0a53): the whole path of a card's button, from the
+  // native tap on the live page to the hidden turn on the gateway. The turn
+  // the card starts changes the transcript, and that may rebuild the card
+  // (and dispose its intent) while the send is still being admitted.
+  for (final (tapped, fromComposer) in [
+    (true, false),
+    (false, false),
+    (true, true),
+  ]) {
+    testWidgets(
+      fromComposer
+          ? 'a card asked for from the composer sends once its turn is over'
+          : tapped
+          ? 'a real tap on a live ::preview card sends its hidden turn'
+          : 'a live ::preview card page cannot send without a real tap',
+      (tester) async {
+        const source = '/workspace/out/card-d1.html';
+        final web = FakeWebViewPlatform();
+        WebViewPlatform.instance = web;
+        debugResetHtmlPreviewFrames();
+        addTearDown(debugResetHtmlPreviewFrames);
+        const conn = 'card-d1';
+        late final Directory temp;
+        await tester.runAsync(() async {
+          temp = await Directory.systemTemp.createTemp('chat-card-d1-');
+          String hash(String value) =>
+              sha256.convert(utf8.encode(value)).toString();
+          final dir = Directory(
+            '${temp.path}/generated_media/${hash('$conn\u0000default')}',
+          );
+          await dir.create(recursive: true);
+          await File('${dir.path}/${hash('$source\u0000\u0000')}.html')
+              .writeAsString(
+                '<button data-hermes-send="QA-BOTON">ENVIAR</button>',
+              );
+        });
+        addTearDown(() {
+          if (temp.existsSync()) temp.deleteSync(recursive: true);
+        });
+        const pathProvider = MethodChannel('plugins.flutter.io/path_provider');
+        TestWidgetsFlutterBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(pathProvider, (_) async => temp.path);
+        addTearDown(
+          () => TestWidgetsFlutterBinding.instance.defaultBinaryMessenger
+              .setMockMethodCallHandler(pathProvider, null),
+        );
+        final gateway = _UiRewindGateway();
+        await pumpChat(
+          tester,
+          connection: _remoteConn(conn),
+          desktopGateway: gateway,
+          messagesLoaded: !fromComposer,
+          messages: fromComposer
+              ? const []
+              : const [
+                  {'role': 'assistant', 'content': '::preview{file="$source"}'},
+                  {'role': 'user', 'content': 'Widget'},
+                ],
+        );
+        if (fromComposer) {
+          // The device's case (D1, Pixel): the user asks from the composer
+          // and the card arrives in that turn's reply.
+          // A fast reply: it ends before the screen hears the ACK.
+          final ack = gateway.submitGate = Completer<void>();
+          await tester.enterText(_composerField(), 'Widget');
+          await tester.pump(const Duration(milliseconds: 250));
+          await tester.tap(_composerSend());
+          await _pumpUntilRealWork(
+            tester,
+            () => gateway.submissions.isNotEmpty,
+            real: const Duration(milliseconds: 10),
+          );
+          expect(gateway.submissions, ['Widget']);
+          // The ACK, and the reply's end while the screen is still
+          // finishing its acceptance (clearing the sent draft).
+          ack.complete();
+          gateway.emit('message.complete', const {
+            'text': '::preview{file="$source"}',
+          });
+          await tester.pump(const Duration(milliseconds: 700));
+          await tester.pump(const Duration(milliseconds: 700));
+        }
+        // The card shows by itself (the default) once its file is read.
+        await _pumpUntilRealWork(
+          tester,
+          () =>
+              web.controllers.isNotEmpty &&
+              web.last.channelHandlers.containsKey('HermesPreview') &&
+              web.last.loadedHtml.isNotEmpty &&
+              web.delegates.isNotEmpty &&
+              find
+                  .byKey(const ValueKey('html-preview-webview'))
+                  .evaluate()
+                  .isNotEmpty,
+          real: const Duration(milliseconds: 10),
+        );
+        final controller = web.last;
+        web.delegates.last.onPageFinished!('about:blank');
+        await _pumpUntilRealWork(
+          tester,
+          () => controller.javaScriptCalls.any(
+            (s) => s.contains('document.write('),
+          ),
+          timeout: const Duration(seconds: 5),
+        );
+        final bootstrap = controller.javaScriptCalls.firstWhere(
+          (s) => s.contains('document.write('),
+        );
+        final token = RegExp(
+          r'\}\)\s*\("([a-f0-9-]{36})","',
+        ).firstMatch(bootstrap)![1]!;
+        final deliver = controller.channelHandlers['HermesPreview']!;
+        final view = find.byKey(const ValueKey('html-preview-webview'));
+        expect(view, findsOneWidget);
+        if (tapped) {
+          // The user's finger: down and up through the card's Listener.
+          await tester.tap(view);
+        }
+        // What the page's click handler posts right after that tap.
+        deliver(JavaScriptMessage(message: '$token:1:QA-BOTON'));
+        await _pumpUntilRealWork(
+          tester,
+          () => gateway.submissions.length > (fromComposer ? 1 : 0),
+          real: const Duration(milliseconds: 10),
+          timeout: Duration(seconds: tapped ? 30 : 2),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+        final failed = find.text(
+          'No se pudo confirmar el envío desde la tarjeta.',
+        );
+        if (tapped) {
+          expect(gateway.submissions, [
+            if (fromComposer) 'Widget',
+            'QA-BOTON',
+          ]);
+          expect(failed, findsNothing);
+          gateway.emit('message.complete', const {'text': 'ok'});
+          await tester.pump(const Duration(milliseconds: 150));
+          await tester.pump();
+        } else {
+          expect(gateway.submissions, isEmpty);
+          expect(gateway.steers, isEmpty);
+          expect(failed, findsNothing);
+        }
+      },
+    );
+  }
+
+  testWidgets('a read-only chat refuses card requests at touch time', (
+    tester,
+  ) async {
+    await pumpChat(
+      tester,
+      connection: _remoteConn('read-only-card').copyWith(readOnly: true),
+      messages: const [
+        {'role': 'assistant', 'content': '::preview{file="/tmp/card.html"}'},
+      ],
+    );
+    final card = tester.widget<GeneratedMediaAttachmentCard>(
+      find.byType(GeneratedMediaAttachmentCard),
+    );
+    expect(card.capturePreviewSubmit!(), isNull);
+  });
+
+  for (final revoke in ['lock', 'another chat', 'profile']) {
+    testWidgets('a touched card cannot submit after $revoke', (tester) async {
+      final gateway = _UiRewindGateway();
+      final conn = _remoteConn('card-test');
+      await pumpChat(
+        tester,
+        connection: conn,
+        desktopGateway: gateway,
+        messages: const [
+          {'role': 'assistant', 'content': '::preview{file="/tmp/card.html"}'},
+          {'role': 'user', 'content': 'Widget'},
+        ],
+      );
+      final capture = tester
+          .widget<GeneratedMediaAttachmentCard>(
+            find.byType(GeneratedMediaAttachmentCard),
+          )
+          .capturePreviewSubmit!;
+      final submit = capture();
+      expect(submit, isNotNull);
+      final app = tester.state<HermesAppState>(find.byType(HermesApp));
+      switch (revoke) {
+        case 'lock':
+          app.appLock.locked.value = true;
+        case 'profile':
+          await app.connManager.setActiveProfile(conn.id, 'other');
+        default:
+          final nav = Navigator.of(
+            tester.element(find.byType(ChatScreen).last),
+          );
+          unawaited(
+            nav.push(
+              MaterialPageRoute<void>(
+                builder: (_) => ChatScreen(
+                  connection: conn,
+                  session: _session().copyWith(id: 'other-chat'),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+      }
+      expect(await submit!('stale widget', () => true), isFalse);
+      expect(gateway.submissions, isEmpty);
+      expect(gateway.steers, isEmpty);
+      // The pushed chat is still restoring its queue on a zero-length timer.
+      await tester.pump(const Duration(milliseconds: 400));
+    });
+  }
 
   testWidgets('una directiva desconocida ::foo se muestra como texto literal', (
     tester,
@@ -15577,7 +16310,8 @@ void main() {
         await tester.pump(const Duration(milliseconds: 400));
         final outboxGate = Completer<String?>();
         delayedOutboxRead = outboxGate;
-        await tester.longPress(find.byKey(const ValueKey('send')));
+        // No long press (v30): busy, the default mode queues on a tap.
+        await tester.tap(find.byKey(const ValueKey('send')));
         await tester.pump();
         Navigator.of(tester.element(find.byType(ChatScreen))).pop();
         await tester.pump();
@@ -15640,7 +16374,8 @@ void main() {
       // enqueue reports success.
       final writeGate = Completer<void>();
       delayedOutboxWrite = writeGate;
-      await tester.longPress(find.byKey(const ValueKey('send')));
+      // No long press (v30): busy, the default mode queues on a tap.
+      await tester.tap(find.byKey(const ValueKey('send')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
       Navigator.of(tester.element(find.byType(ChatScreen))).pop();
@@ -15692,7 +16427,8 @@ void main() {
 
       await tester.enterText(find.byType(TextField).first, 'turno encolado');
       await tester.pump(const Duration(milliseconds: 400));
-      await tester.longPress(find.byKey(const ValueKey('send')));
+      // No long press (v30): busy, the default mode queues on a tap.
+      await tester.tap(find.byKey(const ValueKey('send')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(chat.queuedMessages, ['turno encolado']);
@@ -15755,7 +16491,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
       await tester.enterText(find.byType(TextField).first, 'turno encolado');
       await tester.pump(const Duration(milliseconds: 400));
-      await tester.longPress(find.byKey(const ValueKey('send')));
+      // No long press (v30): busy, the default mode queues on a tap.
+      await tester.tap(find.byKey(const ValueKey('send')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
 
@@ -16624,7 +17361,7 @@ void main() {
       chat.enqueue('PUBLIC_QUEUED_FOR_PILL');
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
-      final pill = find.byKey(const ValueKey('chat-queue-chip'));
+      final pill = find.byKey(const ValueKey('work-pill-queue'));
       final stop = find.byKey(const ValueKey('stop'));
       expect(pill, findsOneWidget);
       // fh1215: the pill sits in the floating header, far from Stop.
@@ -16634,18 +17371,18 @@ void main() {
       final livePills = liveInlineActivity;
       expect(livePills, findsOneWidget);
       expect(tester.getRect(livePills).overlaps(tester.getRect(stop)), isFalse);
-      // Q9-CHAT5 v2 (ORDEN2-Q9-CHAT5, decisión 5): Stop is red.
+      // v34 (T3 real-08): Stop is the flat 28 dp circle, red, with a
+      // square, inside the box.
       final stopColors = Theme.of(tester.element(stop)).hermes;
+      final stopFace = tester.widget<Container>(
+        find.descendant(
+          of: stop,
+          matching: find.byKey(const ValueKey('composer-send-face')),
+        ),
+      );
       expect(
-        tester
-            .widget<HermesTactileAction>(
-              find.descendant(
-                of: stop,
-                matching: find.byType(HermesTactileAction),
-              ),
-            )
-            .backgroundColor,
-        stopColors.error,
+        (stopFace.decoration! as BoxDecoration).color,
+        stopColors.error.withValues(alpha: 0.18),
       );
 
       // The command palette opens above the composer; the header pill
@@ -16663,7 +17400,7 @@ void main() {
 
       await chat.cancelQueuedByIdentity(chat.queuedEntries.single.id);
       await tester.pump();
-      expect(find.byKey(const ValueKey('delegates-capsule')), findsNothing);
+      expect(find.byKey(const ValueKey('work-pill')), findsNothing);
       // Stop del compositor: sin cambios.
       await tester.tap(stop);
       await tester.pump();
@@ -16807,7 +17544,16 @@ void main() {
     expect(find.byKey(const ValueKey('send')), findsOneWidget);
     expect(find.byIcon(HIcons.stop_circle_outlined), findsNothing);
     expect(find.byIcon(HIcons.stop_rounded), findsNothing);
-    expect(find.byIcon(HIcons.arrow_upward), findsOneWidget);
+    // 1462 (the owner, T3): working with text, send is the plain circle; the
+    // server's queue mode is named only in its tooltip, never a capsule.
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('send')),
+        matching: find.byKey(const ValueKey('composer-send-face')),
+      ),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('composer-send-action')), findsNothing);
   });
 
   testWidgets('un Stop lento no bloquea el composer', (tester) async {
@@ -19360,9 +20106,24 @@ void main() {
     );
     final textField = tester.widget<TextField>(field);
     final composer = find.byType(HermesComposerSurface);
+    // The composer keeps clear of the system's bottom inset exactly once.
+    // Ronda 150 (the owner, build 14066, e783b20a) adds a side-only SafeArea
+    // around the transcript and composer (the 3-button bar on its side):
+    // it never pads the top or the bottom.
+    final safeAreas = tester
+        .widgetList<SafeArea>(
+          find.ancestor(of: composer, matching: find.byType(SafeArea)),
+        )
+        .toList();
+    expect(safeAreas.where((area) => area.bottom), hasLength(1));
+    expect(safeAreas.where((area) => area.top), isEmpty);
     expect(
-      find.ancestor(of: composer, matching: find.byType(SafeArea)),
-      findsOneWidget,
+      safeAreas.where((area) => !area.bottom),
+      everyElement(
+        isA<SafeArea>()
+            .having((area) => area.left, 'left', isTrue)
+            .having((area) => area.right, 'right', isTrue),
+      ),
     );
     final controller = textField.controller;
     expect(controller, isA<TextEditingController>());
@@ -19406,11 +20167,25 @@ void main() {
       );
       expect(tester.widget<AnimatedContainer>(surface).duration, Duration.zero);
 
-      final cursor = find.byKey(const ValueKey('empty-chat-cursor'));
-      expect(cursor, findsOneWidget);
-      expect(tester.widget<Opacity>(cursor).opacity, 1);
+      // L2 (the owner, 04-dic, v60-B): the empty chat no longer has the blinking
+      // cursor this test held still; nothing in it blinks: the logo and
+      // the greeting, with no cursor and no clock, before and after 2 s.
+      void expectStillEmptyChat() {
+        expect(find.byKey(const ValueKey('empty-chat-cursor')), findsNothing);
+        expect(
+          find.byKey(const ValueKey('empty-chat-blink-clock')),
+          findsNothing,
+        );
+        expect(find.byKey(const ValueKey('chat-empty-logo')), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('chat-empty-greeting')),
+          findsOneWidget,
+        );
+      }
+
+      expectStillEmptyChat();
       await tester.pump(const Duration(seconds: 2));
-      expect(tester.widget<Opacity>(cursor).opacity, 1);
+      expectStillEmptyChat();
 
       await tester.tap(find.byType(TextField));
       await tester.pump();
@@ -19418,54 +20193,23 @@ void main() {
     },
   );
 
-  testWidgets(
-    'cursor del chat vacío usa un reloj discreto y se pausa fuera de escena',
-    (tester) async {
-      await pumpChat(tester);
+  // L2 (el propietario, 04-dic, v60-B): el chat vacío ya no tiene el cursor que
+  // parpadeaba ni su reloj: el logo de Console y «¿En qué trabajamos?».
+  // Nada en él late, ni dentro ni fuera de escena.
+  testWidgets('chat vacío v60-B: el logo y el saludo, sin cursor ni reloj', (
+    tester,
+  ) async {
+    await pumpChat(tester);
+    await tester.pump(const Duration(milliseconds: 600));
 
-      final clock = find.byKey(const ValueKey('empty-chat-blink-clock'));
-      final cursor = find.byKey(const ValueKey('empty-chat-cursor'));
-      final dynamic state = tester.state(clock);
-      expect(state.debugClockActive, isTrue);
-
-      final initialBlinks = state.debugBlinkCount as int;
-      final initialOpacity = tester.widget<Opacity>(cursor).opacity;
-      await tester.pump(const Duration(milliseconds: 100));
-      expect(state.debugBlinkCount, initialBlinks);
-      expect(tester.widget<Opacity>(cursor).opacity, initialOpacity);
-
-      await tester.pump(const Duration(milliseconds: 450));
-      expect(state.debugBlinkCount, initialBlinks + 1);
-      expect(tester.widget<Opacity>(cursor).opacity, isNot(initialOpacity));
-
-      final navigator = Navigator.of(tester.element(find.byType(ChatScreen)));
-      navigator.push(
-        MaterialPageRoute<void>(
-          builder: (_) => const Scaffold(body: SizedBox.expand()),
-        ),
-      );
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
-      expect(state.debugClockActive, isFalse);
-      final pausedBlinks = state.debugBlinkCount as int;
-
-      await tester.pump(const Duration(seconds: 1));
-      expect(state.debugBlinkCount, pausedBlinks);
-
-      navigator.pop();
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
-      expect(state.debugClockActive, isTrue);
-
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-      await tester.pump();
-      expect(state.debugClockActive, isFalse);
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-      await tester.pump();
-      expect(state.debugClockActive, isTrue);
-      expect(tester.takeException(), isNull);
-    },
-  );
+    expect(find.byKey(const ValueKey('empty-chat-blink-clock')), findsNothing);
+    expect(find.byKey(const ValueKey('empty-chat-cursor')), findsNothing);
+    expect(find.byKey(const ValueKey('chat-empty-logo')), findsOneWidget);
+    expect(find.text('¿En qué trabajamos?'), findsOneWidget);
+    expect(find.textContaining('Escríbeme'), findsNothing);
+    expect(find.textContaining('Hablar con'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('el acceso Nueva conversación enfoca el composer una sola vez', (
     tester,
@@ -21699,8 +22443,10 @@ void main() {
         expect(field.readOnly, isFalse);
         expect(field.enabled, isNot(false));
         expect(
-          tester.widget<ConsoleComposer>(find.byType(ConsoleComposer)).onQueue,
-          isNotNull,
+          tester
+              .widget<ConsoleComposer>(find.byType(ConsoleComposer))
+              .sendAction,
+          ConsoleSendAction.queue,
         );
 
         await queueFromComposer(tester, 'primero tras compactar');
@@ -23957,9 +24703,15 @@ void main() {
       expect(message, findsOneWidget);
       expect(find.descendant(of: island, matching: message), findsOneWidget);
       expect(find.byTooltip('Menú').hitTestable(), findsOneWidget);
+      // Ronda 150 (v71 C): the island says it in the lane under the header
+      // row, not between the capsules, so it no longer starts right of the
+      // menu; what still matters is that it never covers it.
+      final menu = tester.getRect(find.byTooltip('Menú'));
+      final shown = tester.getRect(island);
       expect(
-        tester.getRect(island).left,
-        greaterThan(tester.getRect(find.byTooltip('Menú')).right),
+        shown.overlaps(menu),
+        isFalse,
+        reason: 'la isla $shown tapa el menú $menu',
       );
       // The whole explanation is given room: a dozen lines (the test font
       // draws every letter a full em wide, so it is not asked to fit here).
@@ -26545,12 +27297,14 @@ void main() {
       await tester.pump();
 
       // Status pill (fh1215 took the model out of the header): the running
-      // model's maker, in secondary text colour.
+      // model's maker, in secondary text colour. L2 (the owner, 04-dic): a Claude
+      // model, also through OpenRouter, shows Claude's official logo, not
+      // Anthropic's A\ (that stays for the provider without a model).
       await _focusComposer(tester);
       final header = find.byKey(const ValueKey('provider-logo-chat-header'));
       expect(header, findsOneWidget);
       final colors = Theme.of(tester.element(header)).hermes;
-      expect(providerLogoId(tester, header), 'anthropic');
+      expect(providerLogoId(tester, header), 'claude');
       expect(providerLogoTint(tester, header), colors.textSecondary);
 
       await _tapStatusPillModel(tester);
@@ -29433,7 +30187,17 @@ void main() {
       newChatWorkspace: '/home/demo/code/hermes-console',
     );
     expect(find.byKey(const ValueKey('pj1215-chat-workspace')), findsOneWidget);
-    expect(find.text('Trabajará en ~/code/hermes-console'), findsOneWidget);
+    // L2 (v60-B): the chip says the folder's name; the reader still hears
+    // where the chat will work.
+    expect(find.text('hermes-console'), findsOneWidget);
+    expect(
+      tester
+          .widget<ChatDraftChip>(
+            find.byKey(const ValueKey('pj1215-chat-workspace')),
+          )
+          .semanticsLabel,
+      'Trabajará en ~/code/hermes-console',
+    );
     await tester.enterText(find.byType(TextField), 'revisa el login');
     await tester.pump(const Duration(milliseconds: 250));
     await tester.tap(find.byKey(const ValueKey('send')));
@@ -29443,6 +30207,179 @@ void main() {
       '/home/demo/code/hermes-console',
     );
     expect(gateway.createConfigs.single.allowTransportFallback, isFalse);
+    expect(gateway.submissions, ['revisa el login']);
+    gateway.emit('message.complete', const {'text': 'hecho'});
+    await tester.pump(const Duration(milliseconds: 400));
+  });
+
+  testWidgets('cwf150: a folder picked before the first send travels on it', (
+    tester,
+  ) async {
+    final gateway = _FolderUiGateway()
+      ..resumeExistingError = const TuiGatewayRpcError(
+        'session.resume',
+        'not found',
+        code: 4007,
+      );
+    await pumpChat(
+      tester,
+      desktopGateway: gateway,
+      connection: _remoteConn('conn-cwf150'),
+      session: _session().copyWith(id: 'mob-cwf150', title: 'Nuevo chat'),
+      messages: const [],
+    );
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.byKey(const ValueKey('cwf150-folder-chip')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('cwf150-project-p_app')));
+    await tester.pumpAndSettle();
+    // L2 (v60-B): the chip says the folder's name; the reader hears the rest.
+    expect(find.text('app'), findsOneWidget);
+    expect(
+      tester
+          .widget<ChatDraftChip>(find.byKey(const ValueKey('cwf150-folder-chip')))
+          .semanticsLabel,
+      'Trabajará en /srv/app',
+    );
+    await tester.enterText(find.byType(TextField), 'revisa el login');
+    await tester.pump(const Duration(milliseconds: 250));
+    // The send button settles into place over a second frame.
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byKey(const ValueKey('send')));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(gateway.createConfigs.single.workspace, '/srv/app');
+    expect(gateway.createConfigs.single.allowTransportFallback, isFalse);
+    expect(find.byKey(const ValueKey('cwf150-folder-chip')), findsNothing);
+    gateway.emit('message.complete', const {'text': 'hecho'});
+    await tester.pump(const Duration(milliseconds: 400));
+  });
+
+  testWidgets('cwf150: choosing a folder is optional', (tester) async {
+    final gateway = _FolderUiGateway()
+      ..resumeExistingError = const TuiGatewayRpcError(
+        'session.resume',
+        'not found',
+        code: 4007,
+      );
+    await pumpChat(
+      tester,
+      desktopGateway: gateway,
+      connection: _remoteConn('conn-cwf150-none'),
+      session: _session().copyWith(id: 'mob-cwf150-none', title: 'Nuevo chat'),
+      messages: const [],
+    );
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byKey(const ValueKey('cwf150-folder-chip')), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'hola');
+    await tester.pump(const Duration(milliseconds: 250));
+    // The send button settles into place over a second frame.
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byKey(const ValueKey('send')));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(gateway.createConfigs.single.workspace, isNull);
+    expect(gateway.submissions, ['hola']);
+    gateway.emit('message.complete', const {'text': 'hecho'});
+    await tester.pump(const Duration(milliseconds: 400));
+  });
+
+  // el propietario (Fold, 06-dic): en un chat nuevo solo se elige la carpeta. El chat
+  // ya nace en el perfil desde el que se abrió: ni chip de perfil ni «Hablar
+  // con» (Hermes / Claude Code / Codex / OpenCode). El nombre del perfil
+  // queda en el placeholder del input, no como control.
+  Future<_FolderUiGateway> pumpNewChat(WidgetTester tester, String id) async {
+    final gateway = _FolderUiGateway()
+      ..resumeExistingError = const TuiGatewayRpcError(
+        'session.resume',
+        'not found',
+        code: 4007,
+      );
+    await pumpChat(
+      tester,
+      desktopGateway: gateway,
+      connection: _remoteConn('conn-$id'),
+      session: _session().copyWith(id: 'mob-$id', title: 'Nuevo chat'),
+      messages: const [],
+    );
+    // «Hablar con» pregunta al servidor tras el primer frame.
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    return gateway;
+  }
+
+  void expectOnlyFolderChips(WidgetTester tester) {
+    expect(find.byKey(const ValueKey('cwf150-folder-chip')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('chat-empty-profile-face-slot')),
+      findsNothing,
+    );
+    expect(find.byKey(const ValueKey('chat-empty-profile-chip')), findsNothing);
+    expect(find.byKey(const ValueKey('agents-talk-to')), findsNothing);
+    // Sobre el input solo hay chips de carpeta (y rama).
+    final keys = [
+      for (final chip in tester.widgetList<ChatDraftChip>(
+        find.descendant(
+          of: find.byKey(const ValueKey('chat-empty-state')),
+          matching: find.byType(ChatDraftChip),
+        ),
+      ))
+        (chip.key as ValueKey<String>?)?.value,
+    ];
+    expect(keys, isNotEmpty);
+    expect(
+      keys.every(
+        (key) => const {
+          'cwf150-folder-chip',
+          'cwf150-branch-chip',
+          'pj1215-chat-workspace',
+        }.contains(key),
+      ),
+      isTrue,
+      reason: 'chips del chat vacío: $keys',
+    );
+    // El perfil se nombra en el placeholder, no en un control.
+    final hint = tester
+        .widget<TextField>(find.byType(TextField).first)
+        .decoration
+        ?.hintText;
+    expect(hint, matches(RegExp(r'^Pregunta a .+…$')));
+  }
+
+  testWidgets('nuevochat: un chat nuevo solo elige carpeta, no perfil', (
+    tester,
+  ) async {
+    final gateway = await pumpNewChat(tester, 'nuevochat-plain');
+    expectOnlyFolderChips(tester);
+    gateway.emit('message.complete', const {'text': 'hecho'});
+    await tester.pump(const Duration(milliseconds: 400));
+  });
+
+  testWidgets('nuevochat: con agentes en el servidor no hay «Hablar con»; '
+      'la carpeta elegida llega al primer envío', (tester) async {
+    final before = ConsoleAgentsDirectory.instance;
+    ConsoleAgentsDirectory.instance = _OfferingAgentsDirectory(
+      hub: FakeWork().hub,
+    );
+    addTearDown(() => ConsoleAgentsDirectory.instance = before);
+    final gateway = await pumpNewChat(tester, 'nuevochat-agents');
+    expectOnlyFolderChips(tester);
+    expect(find.text('Hablar con'), findsNothing);
+    expect(find.text('Sesión de agente nueva'), findsNothing);
+    expect(find.byKey(const ValueKey('agent-picker-surface')), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('cwf150-folder-chip')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('agent-picker-surface')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('cwf150-project-p_app')));
+    await tester.pumpAndSettle();
+    expect(find.text('app'), findsOneWidget);
+    expectOnlyFolderChips(tester);
+    await tester.enterText(find.byType(TextField), 'revisa el login');
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byKey(const ValueKey('send')));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(gateway.createConfigs.single.workspace, '/srv/app');
     expect(gateway.submissions, ['revisa el login']);
     gateway.emit('message.complete', const {'text': 'hecho'});
     await tester.pump(const Duration(milliseconds: 400));
@@ -30868,7 +31805,7 @@ void main() {
       gateway.emit('message.start');
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
-      expect(find.byKey(const ValueKey('delegates-capsule')), findsNothing);
+      expect(find.byKey(const ValueKey('work-pill')), findsNothing);
       expect(liveInlineActivity, findsOneWidget);
       expect(
         find.textContaining('Trabajando', findRichText: true),
@@ -30881,7 +31818,7 @@ void main() {
       });
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
-      expect(find.byKey(const ValueKey('delegates-capsule')), findsNothing);
+      expect(find.byKey(const ValueKey('work-pill')), findsNothing);
       await openInlineDetails(tester);
       expect(
         find.byKey(const ValueKey('turn-step-card-complement-web')),
@@ -30893,25 +31830,56 @@ void main() {
       );
       chat.enqueue('Read this next');
       await tester.pump();
-      final pill = find.byKey(const ValueKey('chat-queue-chip'));
+      // The queue is the one pill's «1 en cola» (the queue chip before,
+      // owner's v30), centred over the box, not on it.
+      final pill = find.byKey(const ValueKey('work-pill'));
       final composer = find.byKey(const ValueKey('chat-composer-host'));
       expect(pill, findsOneWidget);
-      expect(tester.getRect(pill).left, equals(tester.getRect(composer).left + kConsoleComposerSideInset + kConsoleComposerSurfaceInset));
-      expect(tester.getRect(pill).right, lessThanOrEqualTo(tester.getRect(composer).right));
-      expect(tester.getRect(pill).overlaps(tester.getRect(composer)), isFalse);
       expect(
         find.descendant(
           of: pill,
-          matching: find.textContaining('Read this next'),
+          matching: find.byKey(const ValueKey('work-pill-queue')),
         ),
+        findsOneWidget,
+      );
+      expect(
+        tester.getRect(pill).center.dx,
+        closeTo(tester.getRect(composer).center.dx, 1),
+      );
+      expect(
+        tester.getRect(pill).left,
+        greaterThanOrEqualTo(tester.getRect(composer).left),
+      );
+      expect(
+        tester.getRect(pill).right,
+        lessThanOrEqualTo(tester.getRect(composer).right),
+      );
+      expect(tester.getRect(pill).overlaps(tester.getRect(composer)), isFalse);
+      expect(
+        find.descendant(of: pill, matching: find.text('1 en cola')),
         findsOneWidget,
       );
       expect(find.byKey(const ValueKey('stop')), findsOneWidget);
       expect(
-        find.byKey(const ValueKey('delegates-capsule')),
+        find.byKey(const ValueKey('work-pill-agents')),
         findsNothing,
         reason: 'queued input is not delegated work',
       );
+      // The queued words are read on the queue surface the pill opens (the
+      // chip drew them itself before).
+      await _openQueueActivity(tester);
+      final queuePanel = find.byKey(const ValueKey('chat-queue-panel'));
+      expect(
+        find.descendant(
+          of: queuePanel,
+          matching: find.textContaining('Read this next'),
+        ),
+        findsOneWidget,
+      );
+      await tester.tapAt(const Offset(4, 4));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(queuePanel, findsNothing);
       await chat.cancelQueuedByIdentity(chat.queuedEntries.single.id);
       gateway.emit('tool.complete', const {
         'tool_id': 'complement-web',
@@ -30919,7 +31887,7 @@ void main() {
       });
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
-      expect(find.byKey(const ValueKey('delegates-capsule')), findsNothing);
+      expect(find.byKey(const ValueKey('work-pill')), findsNothing);
       expect(liveInlineActivity, findsOneWidget);
       // The turn is still running: the transcript's own status line names the
       // phase («Trabajando», the live look); «Trabajó …» is only the
@@ -30990,13 +31958,24 @@ void main() {
         find.byKey(const ValueKey('inline-message-editor-field')),
         findsOneWidget,
       );
+      // Locked, the pill's «en cola» takes no tap of its own.
+      expect(find.byKey(const ValueKey('work-pill-queue')), findsOneWidget);
+      expect(find.byKey(const ValueKey('work-pill-queue-tap')), findsNothing);
       await tester.tap(
-        find.byKey(const ValueKey('chat-queue-open')),
+        find.byKey(const ValueKey('work-pill-queue')),
         warnIfMissed: false,
       );
       await tester.pump();
       expect(find.byKey(const ValueKey('chat-queue-panel')), findsNothing);
-      tester.widget<ChatQueueChip>(find.byType(ChatQueueChip)).onOpen();
+      // The chat's own way to the queue (the queue chip's onOpen before,
+      // owner's v30) is guarded too: called while editing, it opens
+      // nothing.
+      final openQueue = tester
+          .widgetList<SubagentActivityCard>(find.byType(SubagentActivityCard))
+          .firstWhere((card) => card.live != null)
+          .onOpenQueue;
+      expect(openQueue, isNotNull);
+      openQueue!();
       await tester.pump();
       expect(find.byKey(const ValueKey('chat-queue-panel')), findsNothing);
       await tester.tap(
@@ -31267,7 +32246,10 @@ void main() {
 
     await tester.tap(find.byIcon(HIcons.refresh_rounded));
     await tester.pump();
-    await tester.tap(find.widgetWithText(FilledButton, 'Regenerar respuesta'));
+    // The Hermes dialog asks first; its confirm action regenerates.
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Regenerar respuesta'), findsWidgets);
+    await tester.tap(find.byKey(const ValueKey('chat-regenerate-yes')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
 
@@ -31293,7 +32275,10 @@ void main() {
   Future<void> regenerateLatest(WidgetTester tester) async {
     await tester.tap(find.byIcon(HIcons.refresh_rounded));
     await tester.pump();
-    await tester.tap(find.widgetWithText(FilledButton, 'Regenerar respuesta'));
+    // The Hermes dialog asks first; its confirm action regenerates.
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Regenerar respuesta'), findsWidgets);
+    await tester.tap(find.byKey(const ValueKey('chat-regenerate-yes')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
   }
@@ -31555,15 +32540,15 @@ void main() {
 
       expect(find.byType(ThinkingTraceCard), findsOneWidget);
       _expectAnswerFace(tester);
-      // fh1215: the floating header carries its own face, a separate widget:
-      // QA 9493, the chat's own companion (its custom avatar), never a
-      // sprite.
+      // QA 9493: never a sprite. barra-1463 tramo 11 (the owner, final): the
+      // header carries no face at all (negative); the answer's small face
+      // is the chat's (_expectAnswerFace above).
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('chat-header')),
           matching: find.byKey(const ValueKey('chat-header-companion')),
         ),
-        findsOneWidget,
+        findsNothing,
       );
       expect(
         find.descendant(
@@ -31633,15 +32618,15 @@ void main() {
 
       expect(find.byType(ThinkingTraceCard), findsOneWidget);
       _expectAnswerFace(tester);
-      // fh1215: the floating header carries its own face, a separate widget:
-      // QA 9493, the chat's own companion (its custom avatar), never a
-      // sprite.
+      // QA 9493: never a sprite. barra-1463 tramo 11 (the owner, final): the
+      // header carries no face at all (negative); the answer's small face
+      // is the chat's (_expectAnswerFace above).
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('chat-header')),
           matching: find.byKey(const ValueKey('chat-header-companion')),
         ),
-        findsOneWidget,
+        findsNothing,
       );
       expect(
         find.descendant(
@@ -31669,15 +32654,15 @@ void main() {
       await tester.pump(const Duration(milliseconds: 700));
 
       _expectAnswerFace(tester);
-      // fh1215: the floating header carries its own face, a separate widget:
-      // QA 9493, the chat's own companion (its custom avatar), never a
-      // sprite.
+      // QA 9493: never a sprite. barra-1463 tramo 11 (the owner, final): the
+      // header carries no face at all (negative); the answer's small face
+      // is the chat's (_expectAnswerFace above).
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('chat-header')),
           matching: find.byKey(const ValueKey('chat-header-companion')),
         ),
-        findsOneWidget,
+        findsNothing,
       );
       expect(
         find.descendant(
@@ -32039,24 +33024,35 @@ void main() {
       // The island counts it, and says once that it started.
       expect(_islandMark(tester), isNull);
       expect(_islandRunning(tester), isNull);
-      expect(find.text('1 proceso'), findsOneWidget);
+      // v34 (T3): the pill counts agents and the queue, never processes.
+      expect(find.byKey(const ValueKey('work-pill-processes')), findsNothing);
       await tester.pump();
       final finalAnswer = find.ancestor(
         of: find.text('PUBLIC_PARENT_DONE'),
         matching: find.byType(ChatAnswerAnchor),
       );
-      final processPill = find.byKey(const ValueKey('delegates-capsule'));
+      final processPill = find.byKey(const ValueKey('work-pill'));
       _expectPillInHeader(tester, processPill, clearOf: [finalAnswer]);
       await _openRunningWork(tester);
       await tester.pump(const Duration(seconds: 1));
       final processCard = find.byKey(const ValueKey('subagent-panel'));
       expect(processCard, findsOneWidget);
+      // Hoja A (the owner, v41): the kind is the icon's label. Hoja v58: the
+      // grey line says «Avisa al terminar» (the time is on the right).
+      expect(
+        find.descendant(
+          of: processCard,
+          matching: find.byWidgetPredicate(
+            (w) => w is Icon && w.semanticLabel == 'Segundo plano',
+          ),
+        ),
+        findsWidgets,
+      );
       for (final words in const [
         'dart run worker.dart',
-        'Segundo plano',
         'READY_SAFE',
         'Coincidencia detectada',
-        'Te avisaré al terminar',
+        'Avisa al terminar',
       ]) {
         expect(
           find.descendant(
@@ -32074,7 +33070,6 @@ void main() {
       final controller = tester.widget<ListView>(list).controller!;
       controller.jumpTo(controller.position.maxScrollExtent * 0.55);
       await tester.pump();
-      // Let the scroll-to-bottom arrow land (it floats; no padding).
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       final viewport = tester.getRect(list);
@@ -32116,7 +33111,7 @@ void main() {
       await tester.pump();
       expect(find.byKey(const ValueKey('activity-pill')), findsNothing);
       expect(
-        find.byKey(const ValueKey('delegates-capsule')),
+        find.byKey(const ValueKey('work-pill')),
         findsOneWidget,
       );
       // The reserve may shrink with the lower pill; the reader's visible
@@ -32186,10 +33181,10 @@ void main() {
           findsNothing,
         );
         expect(
-          find.byKey(const ValueKey('delegates-capsule')).hitTestable(),
+          find.byKey(const ValueKey('work-pill')).hitTestable(),
           findsOneWidget,
         );
-        await tester.tap(find.byKey(const ValueKey('delegates-capsule')));
+        await tester.tap(find.byKey(const ValueKey('work-pill')));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 500));
 
@@ -32203,17 +33198,29 @@ void main() {
           ),
           findsOneWidget,
         );
+        // Hoja v58: «Avisa al terminar» in grey, the time on the right.
         expect(
           find.descendant(
             of: card,
-            matching: find.textContaining('Te avisaré al terminar'),
+            matching: find.textContaining('Avisa al terminar'),
           ),
           findsOneWidget,
         );
         // Activity is now the lower pill's opaque sheet; the header stays identity.
         expect(find.text('Actividad'), findsOneWidget);
-        expect(find.text('Procesos en segundo plano'), findsOneWidget);
-        expect(find.text('1 proceso'), findsOneWidget);
+        // Hoja A (the owner, v41): the processes under one small label, no
+        // second title.
+        expect(
+          find.byKey(const ValueKey('activity-background-label')),
+          findsOneWidget,
+        );
+        // Hoja v58: the label with its count.
+        expect(find.text('EN SEGUNDO PLANO · 1'), findsOneWidget);
+        expect(find.text('Procesos en segundo plano'), findsNothing);
+        // The owner (Fold 14060): what runs in the background is counted by the
+        // pill as alive, «1 en segundo plano».
+        expect(find.byKey(const ValueKey('work-pill-background')), findsOne);
+        expect(find.text('1 en segundo plano'), findsOneWidget);
         expect(find.byKey(const ValueKey('island-card')), findsNothing);
         final rect = tester.getRect(card);
         expect(rect.left, greaterThanOrEqualTo(0));
@@ -32282,7 +33289,7 @@ void main() {
       of: find.text('PUBLIC_STACK_DONE'),
       matching: find.byType(ChatAnswerAnchor),
     );
-    final processPill = find.byKey(const ValueKey('delegates-capsule'));
+    final processPill = find.byKey(const ValueKey('work-pill'));
     expect(_islandMark(tester), isNull);
     expect(find.byKey(const ValueKey('chat-subagent-status')), findsOneWidget);
     _expectPillInHeader(tester, processPill, clearOf: [finalAnswer]);
@@ -32327,8 +33334,8 @@ void main() {
     chat.enqueue('Follow up for the queue');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
-    expect(find.byKey(const ValueKey('delegates-capsule')), findsOneWidget);
-    expect(find.byKey(const ValueKey('chat-queue-chip')), findsOneWidget);
+    expect(find.byKey(const ValueKey('work-pill')), findsOneWidget);
+    expect(find.byKey(const ValueKey('work-pill-queue')), findsOneWidget);
     await _openQueueActivity(tester);
     expect(find.byKey(const ValueKey('chat-queue-panel')), findsOneWidget);
     expect(
@@ -32366,6 +33373,675 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     expect(tester.takeException(), isNull);
   });
+
+  SessionControlSnapshot goalControl(String? status) => SessionControlSnapshot(
+    goal: status == null
+        ? null
+        : SessionGoalSnapshot(
+            title: 'PUBLIC_RESTING_GOAL',
+            status: status,
+            turnsUsed: 8,
+            maxTurns: 8,
+          ),
+    loop: null,
+    heartbeat: null,
+    revision: 'goal-${status ?? 'cleared'}',
+    updatedAt: DateTime.utc(2026, 11, 29, 10),
+  );
+
+  /// A chat whose runtime is live and whose goal the server has [status].
+  Future<(ActiveChat, _StableRefreshGateway)> pumpGoalChat(
+    WidgetTester tester,
+    String status,
+  ) async {
+    final gateway = _StableRefreshGateway(subagents: const []);
+    final chat = await pumpChat(
+      tester,
+      connection: _remoteConn('goal-chat-$status'),
+      desktopGateway: gateway,
+      messages: const [
+        {'role': 'user', 'content': 'PUBLIC_GOAL_REQUEST'},
+      ],
+    );
+    expect(
+      await chat.send(
+        fullText: 'PUBLIC_GOAL_PARENT_REQUEST',
+        model: 'hermes-agent',
+        history: chat.messages,
+      ),
+      isTrue,
+    );
+    gateway.emit('message.start');
+    gateway.emit('message.complete', const {'text': 'PUBLIC_GOAL_DONE'});
+    await tester.pump();
+    gateway.controlSnapshot = goalControl(status);
+    gateway.emit('status.update', const {'kind': 'goal'});
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(chat.goal?.status, status);
+    return (chat, gateway);
+  }
+
+  SessionControlSnapshot loopControl(String status) => SessionControlSnapshot(
+    goal: null,
+    loop: SessionLoopSnapshot(
+      status: status,
+      interval: const Duration(minutes: 5),
+      lastRunAt: DateTime.utc(2026, 11, 29, 10),
+      nextDueAt: null,
+      ticksFired: 9,
+      awaitingResponse: false,
+      deferredByGoal: false,
+    ),
+    heartbeat: null,
+    revision: 'loop-$status',
+    updatedAt: DateTime.utc(2026, 11, 29, 10),
+  );
+
+  Future<(ActiveChat, _StableRefreshGateway)> pumpEndedLoopChat(
+    WidgetTester tester,
+  ) async {
+    final (chat, gateway) = await pumpGoalChat(tester, 'done');
+    gateway.controlSnapshot = loopControl('done');
+    gateway.emit('status.update', const {'kind': 'loop'});
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await _openRunningWork(tester);
+    final clear = find.byKey(const ValueKey('running-clear-loop-0'));
+    await tester.ensureVisible(clear);
+    await tester.pump();
+    return (chat, gateway);
+  }
+
+  // Review: a loop row painted «terminado» reads the server before its
+  // «Limpiar»: a loop that runs again is not stopped.
+  testWidgets('Limpiar of a stale loop row does not stop a running loop', (
+    tester,
+  ) async {
+    final (_, gateway) = await pumpEndedLoopChat(tester);
+    gateway.controlSnapshot = loopControl('active');
+    await tester.tap(find.byKey(const ValueKey('running-clear-loop-0')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(gateway.controlActions, isEmpty);
+    await tester.pump(const Duration(seconds: 2));
+    expect(tester.takeException(), isNull);
+  });
+
+  // Review: a loop that cannot be cleared says what the other background
+  // actions say, not the goal's words.
+  testWidgets('a loop Limpiar that fails says chaBackgroundActionFailed', (
+    tester,
+  ) async {
+    final (_, gateway) = await pumpEndedLoopChat(tester);
+    gateway.controlActionError = StateError('refused');
+    await tester.tap(find.byKey(const ValueKey('running-clear-loop-0')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(gateway.controlActions, ['loop.stop']);
+    expect(find.text('Hermes no confirmó esa acción.'), findsOneWidget);
+    gateway.controlActionError = null;
+    await tester.pump(const Duration(seconds: 6));
+    expect(tester.takeException(), isNull);
+  });
+
+  // Review: a second tap while the first row action is still with the
+  // server does nothing.
+  testWidgets('a double tap on a goal row action sends it once', (
+    tester,
+  ) async {
+    final (_, gateway) = await pumpGoalChat(tester, 'active');
+    await _openRunningWork(tester);
+    final pause = find.byKey(const ValueKey('running-goal-action'));
+    await tester.ensureVisible(pause);
+    await tester.pump();
+    // The read after the action waits: the first tap is still in flight.
+    final read = Completer<SessionControlSnapshot>();
+    gateway.controlReadGate = read;
+    await tester.tap(pause);
+    await tester.pump();
+    await tester.tap(pause);
+    await tester.pump();
+    expect(gateway.controlActions, ['goal.pause']);
+    read.complete(goalControl('paused'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 2));
+    expect(tester.takeException(), isNull);
+  });
+
+  // Review: between two turns of a goal at work (the judge's continuation)
+  // or while another surface holds the turn, no «sin turno» warning: it is
+  // for a goal whose turn alone was stopped.
+  testWidgets('no «sin turno» warning between the turns of a goal', (
+    tester,
+  ) async {
+    await pumpGoalChat(tester, 'active');
+    await _openRunningWork(tester);
+    await tester.ensureVisible(find.byKey(const ValueKey('running-goal')));
+    await tester.pump();
+    expect(
+      find.textContaining('Sin turno en curso', findRichText: true),
+      findsNothing,
+    );
+    await tester.pump(const Duration(seconds: 2));
+    expect(tester.takeException(), isNull);
+  });
+
+  // Review: «Limpiar» clears only what its fresh read confirmed. When that
+  // read fails, nothing is cleared.
+  testWidgets('Limpiar sends nothing when the server cannot be read', (
+    tester,
+  ) async {
+    final (chat, gateway) = await pumpGoalChat(tester, 'done');
+    await _openRunningWork(tester);
+    final clear = find.byKey(const ValueKey('running-goal-clear'));
+    await tester.ensureVisible(clear);
+    await tester.pump();
+    gateway.controlReadError = StateError('offline');
+    await tester.tap(clear);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(gateway.controlActions, isEmpty);
+    expect(chat.goal?.status, 'done');
+    gateway.controlReadError = null;
+    await tester.pump(const Duration(seconds: 2));
+    expect(tester.takeException(), isNull);
+  });
+
+  // Owner, 29 nov: Stop left an active goal active on the server, and it
+  // came back with the next message. With an active goal Stop asks: pause
+  // it (main), the turn only, or abandon it (after its own confirmation).
+  for (final (choice, sent) in [
+    ('chat-stop-goal-pause', ['goal.pause']),
+    ('chat-stop-goal-turn', <String>[]),
+    ('chat-stop-goal-abandon', ['goal.clear']),
+  ]) {
+    testWidgets('Stop with an active goal: $choice', (tester) async {
+      final (chat, gateway) = await pumpGoalChat(tester, 'active');
+      expect(
+        await chat.send(
+          fullText: 'PUBLIC_GOAL_NEXT',
+          model: 'hermes-agent',
+          history: chat.messages,
+        ),
+        isTrue,
+      );
+      gateway.emit('message.start');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(chat.isStreaming, isTrue);
+      await tester.tap(find.byKey(const ValueKey('stop')).hitTestable());
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byKey(const ValueKey('chat-stop-goal')), findsOneWidget);
+      expect(gateway.controlActions, isEmpty, reason: 'nothing before');
+      // The goal call hangs: the turn is stopped all the same, first.
+      final hang = Completer<void>();
+      gateway.controlActionGate = hang;
+      await tester.tap(find.byKey(ValueKey(choice)));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      if (choice == 'chat-stop-goal-abandon') {
+        expect(gateway.controlActions, isEmpty, reason: 'it asks first');
+        await tester.tap(
+          find.byKey(const ValueKey('chat-stop-goal-abandon-yes')),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+      }
+      expect(gateway.interruptCalls, 1, reason: 'the turn, first');
+      expect(gateway.controlActions, sent);
+      hang.complete();
+      await tester.pump();
+      if (choice == 'chat-stop-goal-turn') {
+        // Only the turn: the goal stays active, and its row says so.
+        await _openRunningWork(tester);
+        await tester.ensureVisible(find.byKey(const ValueKey('running-goal')));
+        await tester.pump();
+        expect(
+          find.textContaining('Sin turno en curso', findRichText: true),
+          findsOneWidget,
+        );
+      }
+      await tester.pump(const Duration(seconds: 3));
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  Future<void> stopTurnOf(
+    WidgetTester tester,
+    ActiveChat chat,
+    _StableRefreshGateway gateway,
+    String choice,
+  ) async {
+    expect(
+      await chat.send(
+        fullText: 'PUBLIC_GOAL_NEXT',
+        model: 'hermes-agent',
+        history: chat.messages,
+      ),
+      isTrue,
+    );
+    gateway.emit('message.start');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(find.byKey(const ValueKey('stop')).hitTestable());
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.byKey(ValueKey(choice)));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+  }
+
+  Finder idleWarning() =>
+      find.textContaining('Sin turno en curso', findRichText: true);
+
+  // Review: the pause chosen at Stop goes even when the stop itself fails.
+  testWidgets('a failed Stop still sends the goal action chosen', (
+    tester,
+  ) async {
+    final (chat, gateway) = await pumpGoalChat(tester, 'active');
+    gateway.interruptError = const TuiGatewayRpcError(
+      'session.interrupt',
+      'refused',
+      code: 5000,
+    );
+    await stopTurnOf(tester, chat, gateway, 'chat-stop-goal-pause');
+    await tester.pump(const Duration(seconds: 6));
+    expect(gateway.interruptCalls, greaterThanOrEqualTo(1));
+    expect(gateway.controlActions, ['goal.pause']);
+    gateway.interruptError = null;
+    await tester.pump(const Duration(seconds: 3));
+    tester.takeException();
+  });
+
+  // Review: «sin turno» is not lost to one paint that saw the goal not
+  // active; only a new turn ends it.
+  testWidgets('the «sin turno» warning lasts until a new turn', (
+    tester,
+  ) async {
+    final (chat, gateway) = await pumpGoalChat(tester, 'active');
+    await stopTurnOf(tester, chat, gateway, 'chat-stop-goal-turn');
+    await _openRunningWork(tester);
+    await tester.pump();
+    expect(idleWarning(), findsOneWidget);
+    Navigator.of(tester.element(find.byKey(const ValueKey('running-goal'))))
+        .pop();
+    await tester.pump(const Duration(milliseconds: 500));
+    // A read sees it paused a moment, then active again: no new turn.
+    gateway.controlSnapshot = goalControl('paused');
+    gateway.emit('status.update', const {'kind': 'goal'});
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    gateway.controlSnapshot = goalControl('active');
+    gateway.emit('status.update', const {'kind': 'goal'});
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await _openRunningWork(tester);
+    await tester.pump();
+    expect(idleWarning(), findsOneWidget, reason: 'still no new turn');
+    Navigator.of(tester.element(find.byKey(const ValueKey('running-goal'))))
+        .pop();
+    await tester.pump(const Duration(milliseconds: 500));
+    // A new turn: the goal is at work again; the warning is over.
+    expect(
+      await chat.send(
+        fullText: 'PUBLIC_GOAL_AGAIN',
+        model: 'hermes-agent',
+        history: chat.messages,
+      ),
+      isTrue,
+    );
+    gateway.emit('message.start');
+    gateway.emit('message.complete', const {'text': 'PUBLIC_GOAL_AGAIN_DONE'});
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await _openRunningWork(tester);
+    await tester.pump();
+    expect(idleWarning(), findsNothing);
+    await tester.pump(const Duration(seconds: 3));
+    expect(tester.takeException(), isNull);
+  });
+
+  // Review of 85a5345: the action chosen at Stop is never held back by a
+  // row action on the same goal still with the server.
+  testWidgets('the Stop choice goes while a row pause is in flight', (
+    tester,
+  ) async {
+    final (chat, gateway) = await pumpGoalChat(tester, 'active');
+    expect(
+      await chat.send(
+        fullText: 'PUBLIC_GOAL_NEXT',
+        model: 'hermes-agent',
+        history: chat.messages,
+      ),
+      isTrue,
+    );
+    gateway.emit('message.start');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    // The row's Pausar: sent, its read after it hangs (still in flight).
+    await _openRunningWork(tester);
+    final pause = find.byKey(const ValueKey('running-goal-action'));
+    await tester.ensureVisible(pause);
+    await tester.pump();
+    final read = Completer<SessionControlSnapshot>();
+    gateway.controlReadGate = read;
+    await tester.tap(pause);
+    await tester.pump();
+    expect(gateway.controlActions, ['goal.pause']);
+    Navigator.of(tester.element(pause)).pop();
+    await tester.pump(const Duration(milliseconds: 500));
+    // Stop, and abandon the goal.
+    await tester.tap(find.byKey(const ValueKey('stop')).hitTestable());
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.byKey(const ValueKey('chat-stop-goal-abandon')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.byKey(const ValueKey('chat-stop-goal-abandon-yes')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(gateway.controlActions, ['goal.pause', 'goal.clear']);
+    read.complete(goalControl(null));
+    await tester.pump(const Duration(seconds: 3));
+    expect(tester.takeException(), isNull);
+  });
+
+  // Review of 85a5345: a turn that starts while the stop is still being
+  // completed is a new turn: no «sin turno» after it.
+  testWidgets('no «sin turno» for a turn begun while stopping', (
+    tester,
+  ) async {
+    final (chat, gateway) = await pumpGoalChat(tester, 'active');
+    expect(
+      await chat.send(
+        fullText: 'PUBLIC_GOAL_NEXT',
+        model: 'hermes-agent',
+        history: chat.messages,
+      ),
+      isTrue,
+    );
+    gateway.emit('message.start');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    final interrupting = Completer<void>();
+    gateway.interruptGate = interrupting;
+    await tester.tap(find.byKey(const ValueKey('stop')).hitTestable());
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.byKey(const ValueKey('chat-stop-goal-turn')));
+    await tester.pump();
+    // A new turn begins before the stop has returned.
+    unawaited(
+      chat.send(
+        fullText: 'PUBLIC_GOAL_WHILE_STOPPING',
+        model: 'hermes-agent',
+        history: chat.messages,
+      ),
+    );
+    await tester.pump();
+    interrupting.complete();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    gateway.emit('message.start');
+    gateway.emit('message.complete', const {'text': 'PUBLIC_WHILE_DONE'});
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await _openRunningWork(tester);
+    await tester.pump();
+    expect(idleWarning(), findsNothing);
+    await tester.pump(const Duration(seconds: 3));
+    expect(tester.takeException(), isNull);
+  });
+
+  SessionControlSnapshot subgoalControl(List<String> subgoals) =>
+      SessionControlSnapshot(
+        goal: SessionGoalSnapshot(
+          title: 'PUBLIC_RESTING_GOAL',
+          status: 'active',
+          turnsUsed: 2,
+          maxTurns: 8,
+          subgoals: subgoals,
+        ),
+        loop: null,
+        heartbeat: null,
+        revision: 'subgoals-${subgoals.length}',
+        updatedAt: DateTime.utc(2026, 11, 29, 10),
+      );
+
+  // Owner's mockup: the goal's subgoals are edited in its sheet (✕ each,
+  // «Añadir subobjetivo», «Quitar todos»), on the server, read back after
+  // each action, one action at a time.
+  testWidgets('the goal sheet edits its subgoals on the server', (
+    tester,
+  ) async {
+    final (_, gateway) = await pumpGoalChat(tester, 'active');
+    gateway.controlSnapshot = subgoalControl(['PUBLIC_SUB_A', 'PUBLIC_SUB_B']);
+    gateway.emit('status.update', const {'kind': 'goal'});
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await _openRunningWork(tester);
+    await tester.tap(find.text('PUBLIC_RESTING_GOAL'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byKey(const ValueKey('chat-goal-dialog')), findsOneWidget);
+    expect(find.text('1. PUBLIC_SUB_A'), findsOneWidget);
+
+    // ✕ on the first: the server is read first (still «A» at 1), then it
+    // is removed (1-based) and read back. A second tap while it is with
+    // the server does nothing.
+    final read = Completer<SessionControlSnapshot>();
+    gateway.controlReadGate = read;
+    final remove = find.byKey(const ValueKey('goal-subgoal-remove-1'));
+    await tester.tap(remove);
+    await tester.pump();
+    await tester.tap(remove);
+    await tester.pump();
+    expect(gateway.controlActions, isEmpty, reason: 'it reads first');
+    gateway.controlSnapshot = subgoalControl(['PUBLIC_SUB_B']);
+    read.complete(subgoalControl(['PUBLIC_SUB_A', 'PUBLIC_SUB_B']));
+    await tester.pump();
+    expect(gateway.controlActions, ['subgoal.remove']);
+    expect(gateway.controlArgs, [
+      {'index': 1},
+    ]);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('1. PUBLIC_SUB_B'), findsOneWidget);
+    expect(find.text('1. PUBLIC_SUB_A'), findsNothing);
+
+    // «Añadir subobjetivo».
+    gateway.controlSnapshot = subgoalControl(['PUBLIC_SUB_B', 'PUBLIC_SUB_C']);
+    await tester.tap(find.byKey(const ValueKey('goal-subgoal-add')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.enterText(
+      find.byKey(const ValueKey('goal-subgoal-field')),
+      '  PUBLIC_SUB_C  ',
+    );
+    await tester.tap(find.byKey(const ValueKey('goal-subgoal-add-confirm')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(gateway.controlActions.last, 'subgoal.add');
+    expect(gateway.controlArgs.last, {'text': 'PUBLIC_SUB_C'});
+    expect(find.text('2. PUBLIC_SUB_C'), findsOneWidget);
+
+    // «Quitar todos».
+    gateway.controlSnapshot = subgoalControl(const []);
+    await tester.tap(find.byKey(const ValueKey('goal-subgoal-clear')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(gateway.controlActions.last, 'subgoal.clear');
+    expect(find.textContaining('PUBLIC_SUB_'), findsNothing);
+    await tester.pump(const Duration(seconds: 2));
+    expect(tester.takeException(), isNull);
+  });
+
+  // Review of ffb9317: ✕ removes by position; if the list changed since it
+  // was painted, nothing is removed, the list is refreshed and it says so.
+  testWidgets('✕ of a subgoal that moved removes nothing', (tester) async {
+    final (_, gateway) = await pumpGoalChat(tester, 'active');
+    gateway.controlSnapshot = subgoalControl(['PUBLIC_SUB_A', 'PUBLIC_SUB_B']);
+    gateway.emit('status.update', const {'kind': 'goal'});
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await _openRunningWork(tester);
+    await tester.tap(find.text('PUBLIC_RESTING_GOAL'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    // Another surface removed «A»: «B» is now first.
+    gateway.controlSnapshot = subgoalControl(['PUBLIC_SUB_B']);
+    await tester.tap(find.byKey(const ValueKey('goal-subgoal-remove-1')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(gateway.controlActions, isEmpty);
+    expect(find.text('1. PUBLIC_SUB_B'), findsOneWidget);
+    expect(find.textContaining('Los subobjetivos cambiaron'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
+    expect(tester.takeException(), isNull);
+  });
+
+  // Review of f61d8a1: a Stop that reached no live turn (only background
+  // work ran) cancelled none; «sin turno» still follows it.
+  testWidgets('«sin turno» after a Stop with no live turn', (tester) async {
+    final (chat, gateway) = await pumpGoalChat(tester, 'active');
+    gateway.processSnapshot = const AgentCenterSnapshot(
+      snapshots: [],
+      processes: [
+        BackgroundProcessEntry(
+          opaqueId: 'process-goal',
+          status: AgentCenterStatus.running,
+          uptimeSeconds: 8,
+          command: 'python worker.py',
+        ),
+      ],
+    );
+    gateway.emit('status.update', const {'kind': 'process'});
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(chat.isStreaming, isFalse);
+    await tester.tap(find.byKey(const ValueKey('stop')).hitTestable());
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.byKey(const ValueKey('chat-stop-goal-turn')));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 5));
+    await _openRunningWork(tester);
+    await tester.pump();
+    expect(idleWarning(), findsOneWidget);
+    await tester.pump(const Duration(seconds: 3));
+    expect(tester.takeException(), isNull);
+  });
+
+  // A read sent before «Limpiar» and answered after it must not bring the
+  // cleared goal back.
+  testWidgets('a read older than Limpiar does not revive the goal', (
+    tester,
+  ) async {
+    final (chat, gateway) = await pumpGoalChat(tester, 'done');
+    final stale = Completer<SessionControlSnapshot>();
+    gateway.controlReadGate = stale;
+    unawaited(chat.refreshSessionControl());
+    await tester.pump();
+    gateway.controlReadGate = null;
+    gateway.controlSnapshot = goalControl(null);
+    await chat.sendGoalAction('goal.clear');
+    expect(chat.goal, isNull);
+    stale.complete(goalControl('done'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(chat.goal, isNull, reason: 'the old read is dropped');
+    await tester.pump(const Duration(seconds: 2));
+    expect(tester.takeException(), isNull);
+  });
+
+  // The row was painted «completado»; the goal started again since. Its
+  // «Limpiar» reads the server first and does not clear an active goal.
+  testWidgets('Limpiar of a stale row does not clear a goal that restarted', (
+    tester,
+  ) async {
+    final (chat, gateway) = await pumpGoalChat(tester, 'done');
+    await _openRunningWork(tester);
+    final clear = find.byKey(const ValueKey('running-goal-clear'));
+    await tester.ensureVisible(clear);
+    await tester.pump();
+    gateway.controlSnapshot = goalControl('active');
+    await tester.tap(clear);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(gateway.controlActions, isEmpty);
+    expect(chat.goal?.status, 'active');
+    await tester.pump(const Duration(seconds: 2));
+    expect(tester.takeException(), isNull);
+  });
+
+  // Owner, 29 nov: a goal that only rests (paused, or ended on the server)
+  // is not background work, but it must still be reached: the pill stays,
+  // quiet, and its sheet holds Reanudar or Limpiar.
+  for (final status in ['paused', 'done']) {
+    testWidgets('a goal $status alone keeps a quiet pill to reach it', (
+      tester,
+    ) async {
+      final gateway = _StableRefreshGateway(subagents: const []);
+      final chat = await pumpChat(
+        tester,
+        connection: _remoteConn('resting-goal-$status'),
+        desktopGateway: gateway,
+        messages: const [
+          {'role': 'user', 'content': 'PUBLIC_RESTING_REQUEST'},
+        ],
+      );
+      expect(
+        await chat.send(
+          fullText: 'PUBLIC_RESTING_PARENT_REQUEST',
+          model: 'hermes-agent',
+          history: chat.messages,
+        ),
+        isTrue,
+      );
+      gateway.emit('message.start');
+      gateway.emit('message.complete', const {'text': 'PUBLIC_RESTING_DONE'});
+      await tester.pump();
+      gateway.controlSnapshot = SessionControlSnapshot(
+        goal: SessionGoalSnapshot(
+          title: 'PUBLIC_RESTING_GOAL',
+          status: status,
+          turnsUsed: 8,
+          maxTurns: 8,
+        ),
+        loop: null,
+        heartbeat: null,
+        revision: 'resting-$status',
+        updatedAt: DateTime.utc(2026, 11, 29, 10),
+      );
+      gateway.emit('status.update', const {'kind': 'goal'});
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(chat.goal?.status, status);
+      expect(chat.sessionActivity.active, isFalse);
+      await _openRunningWork(tester);
+      final action = status == 'paused'
+          ? const ValueKey('running-goal-action')
+          : const ValueKey('running-goal-clear');
+      await tester.ensureVisible(find.byKey(action));
+      await tester.pump();
+      expect(
+        find.textContaining('PUBLIC_RESTING_GOAL', findRichText: true),
+        findsWidgets,
+      );
+      await tester.tap(find.byKey(action));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(gateway.controlActions, [
+        status == 'paused' ? 'goal.resume' : 'goal.clear',
+      ]);
+      // Let the cold roster retry of the runtime's first attach run out.
+      await tester.pump(const Duration(seconds: 2));
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets(
     'status loop reúne control proceso y tareas en una sola actividad',
@@ -32470,8 +34146,13 @@ void main() {
       await _pickActivityTab(tester, 'proceso');
       // The process, with its Detener.
       await reveal(find.text('python worker.py'));
+      // Hoja A (the owner, v41): the kind is the icon's label.
       expect(
-        inCard(find.textContaining('Segundo plano', findRichText: true)),
+        inCard(
+          find.byWidgetPredicate(
+            (w) => w is Icon && w.semanticLabel == 'Segundo plano',
+          ),
+        ),
         findsWidgets,
       );
       // The loop and the heartbeat, with what holds them back.
@@ -33474,7 +35155,10 @@ void main() {
       final phase = liveInlineActivity;
       expect(phase, findsOneWidget);
       expect(find.byKey(const ValueKey('activity-pill')), findsNothing);
-      expect(tester.getSize(phase).height, 48);
+      // v34 (the owner, 2 dic; T3 real-08): «Trabajando N s» in one line and the
+      // action under it, two lines of 32: 64, no card, ring nor count.
+      expect(find.byKey(const ValueKey('live-turn-running')), findsOneWidget);
+      expect(tester.getSize(phase).height, 64);
       for (var frame = 0; frame < 8; frame++) {
         await tester.pump(const Duration(milliseconds: 50));
         expect(tester.element(header), same(headerElement));
@@ -33751,7 +35435,7 @@ void main() {
       // live-pill: the capsule says «Ejecutando» alone; the step in hand
       // (verb and safe target) is the capsule's reading for a screen reader.
       expect(_activitySnapshot(tester).current?.detail, 'date');
-      expect(find.byKey(const ValueKey('delegates-capsule')), findsNothing);
+      expect(find.byKey(const ValueKey('work-pill')), findsNothing);
       await openInlineDetails(tester);
       expect(
         find.byKey(const ValueKey('turn-step-card-call-detail-1')),
@@ -35131,7 +36815,7 @@ void main() {
       final bars = tester.getRect(
         find.byKey(const ValueKey('chat-bottom-bars')),
       );
-      final pills = find.byKey(const ValueKey('delegates-capsule'));
+      final pills = find.byKey(const ValueKey('work-pill'));
       final view = tester.view.physicalSize / tester.view.devicePixelRatio;
       expect(
         chipRect.bottom,
@@ -35443,10 +37127,11 @@ void main() {
       // The progress rides the one delegated work capsule.
       expect(
         tester
-            .getSemantics(find.byKey(const ValueKey('delegates-capsule')))
+            .getSemantics(find.byKey(const ValueKey('work-pill')))
             .getSemanticsData()
             .label,
-        contains('0 de 3 tareas completadas'),
+        // The plan's progress, said once (not «… completadas» again).
+        allOf(contains('0 de 3 tareas'), isNot(contains('completadas'))),
       );
       // Never overlaps the composer, and the last message stays clear above.
       _expectPillInHeader(
@@ -35546,11 +37231,12 @@ void main() {
       // The tasks live in the delegated work capsule now (not in rows of the
       // turn): a half-done list stays there once the turn ends and says what
       // was left; nothing is in progress any more.
-      final capsule = find.byKey(const ValueKey('delegates-capsule'));
+      final capsule = find.byKey(const ValueKey('work-pill'));
       expect(capsule, findsOneWidget);
       expect(
         tester.getSemantics(capsule).getSemanticsData().label,
-        contains('1 de 2 tareas completadas'),
+        // The plan's progress, said once (not «… completadas» again).
+        allOf(contains('1 de 2 tareas'), isNot(contains('completadas'))),
       );
       await _openRunningWork(tester);
       final checklist = find.byKey(const ValueKey('agent-task-checklist'));
@@ -35700,7 +37386,7 @@ void main() {
       expect(gateway.controlReadCalls, readsBeforeBurst + 2);
       expect(gateway.maxActiveControlReadCalls, 1);
       final controlActivity = find.byKey(
-        const ValueKey('delegates-capsule'),
+        const ValueKey('work-pill'),
       );
       expect(_islandMark(tester), isNull);
       expect(
@@ -35925,7 +37611,7 @@ void main() {
         expect(chat.isStreaming, isTrue);
         expect(chat.activeSubagentCount, 1);
         final header = find.byKey(const ValueKey('chat-header'));
-        final notice = find.byKey(const ValueKey('delegates-capsule'));
+        final notice = find.byKey(const ValueKey('work-pill'));
         final see = notice;
         final strings = Strings.of(tester.element(header));
         void expectFailure() {
@@ -35975,7 +37661,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 500));
         await tester.pump();
         expect(
-          find.byKey(const ValueKey('delegates-capsule')),
+          find.byKey(const ValueKey('work-pill')),
           findsNothing,
           reason: 'viewing acknowledges the failure',
         );
@@ -36190,7 +37876,7 @@ void main() {
         const SubagentGroupCount(1, 2),
       );
       expect(
-        find.byKey(const ValueKey('delegates-capsule')),
+        find.byKey(const ValueKey('work-pill')),
         findsOneWidget,
         reason: 'one capsule for the two children',
       );
@@ -36423,7 +38109,7 @@ void main() {
         .widget<SubagentActivityCard>(find.byType(SubagentActivityCard))
         .onDismiss!();
     await tester.pump();
-    expect(find.byKey(const ValueKey('delegates-capsule')), findsNothing);
+    expect(find.byKey(const ValueKey('work-pill')), findsNothing);
 
     // Un turno nuevo vuelve a poblarla desde cero.
     expect(
@@ -36499,7 +38185,7 @@ void main() {
     // The live group covers the same agent: the marker steps aside.
     expect(_subagentPillRows(tester), hasLength(1));
     expect(find.byType(SubagentCompletionCard), findsNothing);
-    expect(find.byKey(const ValueKey('delegates-capsule')), findsOneWidget);
+    expect(find.byKey(const ValueKey('work-pill')), findsOneWidget);
     expect(tester.takeException(), isNull);
     await disposeChatFixture(tester, app);
   });
@@ -36513,9 +38199,10 @@ void main() {
         'subagent-not-active',
       );
       final chat = fixture.chat;
-      final capText = find.byKey(const ValueKey('delegates-capsule-text'));
+      // The capsule's words now label the one pill (coordinator, 29 nov).
+      String capText() => _onePillWords(tester);
       expect(
-        tester.widget<Text>(capText).data,
+        capText(),
         contains('subagente'),
         reason: 'the live child is shown before the roster settles',
       );
@@ -36529,7 +38216,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
 
       expect(
-        tester.widget<Text>(capText).data,
+        capText(),
         '1 subagente · No activo · Resultado final no disponible',
       );
       final rows = _subagentPillRows(tester);
@@ -36561,12 +38248,12 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
 
       // Dismiss is real: the capsule was there and goes; the row is kept.
-      expect(find.byKey(const ValueKey('delegates-capsule')), findsOneWidget);
+      expect(find.byKey(const ValueKey('work-pill')), findsOneWidget);
       tester
           .widget<SubagentActivityCard>(find.byType(SubagentActivityCard))
           .onDismiss!();
       await tester.pump();
-      expect(find.byKey(const ValueKey('delegates-capsule')), findsNothing);
+      expect(find.byKey(const ValueKey('work-pill')), findsNothing);
       expect(_subagentPillRows(tester), hasLength(1));
       expect(tester.takeException(), isNull);
       await disposeChatFixture(tester, fixture.app);
@@ -36623,9 +38310,9 @@ void main() {
           '<memory-context>\n[System note: The following is recalled memory '
           'context, NOT new user input. Treat as informational background '
           'data.]\n\n## Memory\n- synthetic fact one\n</memory-context>\n\n';
-      const omh =
+      const pluginTail =
           "<omh-context>\n[System note: automated OMH context, NOT the "
-          "person's words; their message outranks it.]\n\n[OMH] synthetic "
+          "person's words; their message outranks it.]\n\n[KIT] synthetic "
           'todo\n</omh-context>';
       await pumpChat(
         tester,
@@ -36635,7 +38322,7 @@ void main() {
           {'role': 'assistant', 'content': 'respuesta uno'},
           {
             'role': 'user',
-            'content': '${block}dos palabras\n\n$omh',
+            'content': '${block}dos palabras\n\n$pluginTail',
             '_desktopRowId': 11,
           },
         ],
@@ -36667,16 +38354,16 @@ void main() {
   );
 
   testWidgets(
-    'contexto inyectado: fila solo con bloques sin burbuja vacía; cola OMH '
+    'contexto inyectado: fila solo con bloques sin burbuja vacía; cola de contexto del plugin '
     'final fuera de la burbuja',
     (tester) async {
       const block =
           '<memory-context>\n[System note: The following is recalled memory '
           'context, NOT new user input. Treat as informational background '
           'data.]\n\n## Memory\n- synthetic fact one\n</memory-context>';
-      const omh =
+      const pluginTail =
           "<omh-context>\n[System note: automated OMH context, NOT the "
-          "person's words; their message outranks it.]\n\n[OMH] synthetic "
+          "person's words; their message outranks it.]\n\n[KIT] synthetic "
           'todo\n</omh-context>';
       await pumpChat(
         tester,
@@ -36685,7 +38372,7 @@ void main() {
           {'role': 'assistant', 'content': 'respuesta sintética uno'},
           {
             'role': 'user',
-            'content': 'pregunta sintética dos\n\n$block\n\n$omh',
+            'content': 'pregunta sintética dos\n\n$block\n\n$pluginTail',
           },
           {'role': 'assistant', 'content': 'respuesta sintética dos'},
         ],
@@ -36720,19 +38407,19 @@ void main() {
     SubagentGroupVisibility.shared.debugReset();
     addTearDown(SubagentGroupVisibility.shared.debugReset);
     final fixture = await pumpChatWithRunningSubagent(tester, 'sv2-close');
-    expect(find.byKey(const ValueKey('delegates-capsule')), findsOneWidget);
+    expect(find.byKey(const ValueKey('work-pill')), findsOneWidget);
     expect(
       tester
           .getRect(find.byKey(const ValueKey('chat-header')))
           .contains(
             tester.getCenter(
-              find.byKey(const ValueKey('delegates-capsule')),
+              find.byKey(const ValueKey('work-pill')),
             ),
           ),
       isFalse,
       reason: 'design B: the capsule is above the composer, not in the header',
     );
-    await tester.tap(find.byKey(const ValueKey('delegates-capsule')));
+    await tester.tap(find.byKey(const ValueKey('work-pill')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     // It works, and closing needs no confirmation: it stops nothing.
@@ -36744,7 +38431,7 @@ void main() {
     expect(tester.widget<SubagentActivityCard>(_subagentPillFinder).closedIds, {
       'pill-child',
     }, reason: 'the close reached the card, by agent id');
-    expect(find.byKey(const ValueKey('delegates-capsule')), findsNothing);
+    expect(find.byKey(const ValueKey('work-pill')), findsNothing);
     expect(
       tester
           .widget<SubagentActivityCard>(find.byType(SubagentActivityCard))
@@ -36844,8 +38531,8 @@ void main() {
       ),
       isTrue,
     );
-    expect(find.byKey(const ValueKey('delegates-capsule')), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('delegates-capsule')));
+    expect(find.byKey(const ValueKey('work-pill')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('work-pill')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump(); // the live roster publishes after layout
@@ -37033,12 +38720,8 @@ void main() {
         tester.widget<TextField>(find.byType(TextField)).decoration?.hintText,
         isNot(strings.q9ComposerQueueHint),
       );
-      expect(
-        tester
-            .widget<Text>(find.byKey(const ValueKey('delegates-capsule-text')))
-            .data,
-        'Ejecutando 1 subagente',
-      );
+      // The capsule's words, whole, after the one pill's count.
+      expect(_onePillWords(tester), 'Ejecutando 1 subagente');
 
       await tester.enterText(find.byType(TextField), 'PUBLIC_FOLLOW_UP');
       await tester.pump(const Duration(milliseconds: 250));
@@ -37728,6 +39411,11 @@ void main() {
       expect(gateway.slashCalls, isEmpty);
       expect(gateway.dispatchCalls, isEmpty);
       await tester.enterText(find.byType(TextField), 'PUBLIC_NEXT_REQUEST');
+      // Focus lands in a microtask after enterText's own pump, which draws
+      // only an already scheduled frame: the box opens its lower row (and
+      // send) on the next frame, as on a device after the keyboard's first
+      // vsync. The removed pinned band kept a frame scheduled and hid that.
+      await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
       await tester.tap(find.byKey(const ValueKey('send')));
       await tester.pump();
@@ -37978,15 +39666,28 @@ void main() {
 
       final readsPerFrame = <int>[];
       final buildsPerFrame = <int>[];
+      // PERF-01 (eebd13c9): a reasoning burst repaints the live turn's row
+      // alone, through its own notifier; the screen does not rebuild. Every
+      // transcript row build goes through debugRowChild.
+      final rowBuildsPerFrame = <int>[];
+      var rowBuilds = 0;
+      ChatRowFaults.debugRowChild = (_) {
+        rowBuilds++;
+        return null;
+      };
+      addTearDown(() => ChatRowFaults.debugRowChild = null);
       for (var frame = 0; frame < 10; frame++) {
         performance.reset();
+        rowBuilds = 0;
         for (var i = 0; i < 6; i++) {
           gateway.emit('reasoning.delta', {'text': 'step $frame.$i '});
         }
         await tester.pump(const Duration(milliseconds: 16));
         readsPerFrame.add(performance.publicTranscriptReads);
         buildsPerFrame.add(performance.screenBuilds);
+        rowBuildsPerFrame.add(rowBuilds);
       }
+      ChatRowFaults.debugRowChild = null;
       // Scrolling mid-run materialises new rows lazily inside the same
       // frame: each of them must reuse the frame's transcript snapshot.
       final scrollReads = <int>[];
@@ -38003,8 +39704,10 @@ void main() {
         scrollReads.add(performance.publicTranscriptReads);
       }
 
-      // Exactly one: coalescing may merge a burst, never delay it a frame.
-      expect(buildsPerFrame, everyElement(1));
+      // Exactly one row, in the burst's own frame: coalescing may merge a
+      // burst, never delay it a frame; and no screen build for it.
+      expect(buildsPerFrame, everyElement(0));
+      expect(rowBuildsPerFrame, everyElement(1));
       expect(
         readsPerFrame,
         everyElement(lessThanOrEqualTo(3)),
@@ -38817,7 +40520,38 @@ void main() {
     );
     await gesture.up();
     await tester.pump();
-    final readerAnchorY = tester.getTopLeft(liveAssistant).dy;
+
+    // What the reader sees: the reply's paragraph that spans the view's
+    // centre line (the row the turn-end hold follows since 590be17), not the
+    // host's head. Each paragraph of the reply carries a unique label.
+    final viewRect = tester.getRect(listFinder);
+    final viewCentreY = viewRect.center.dy;
+    final paragraphLabels = <String>[
+      'Fragmento inicial.',
+      for (var delta = 0; delta < 6; delta++) 'Bloque nuevo $delta.',
+    ];
+    Finder readParagraph(String label) => find.descendant(
+      of: liveAssistant,
+      matching: find.textContaining(label, findRichText: true),
+    );
+    String? readLabel;
+    for (final label in paragraphLabels) {
+      final paragraph = readParagraph(label);
+      if (paragraph.evaluate().length != 1) continue;
+      final rect = tester.getRect(paragraph);
+      if (rect.top <= viewCentreY && rect.bottom >= viewCentreY) {
+        readLabel = label;
+        break;
+      }
+    }
+    expect(
+      readLabel,
+      isNotNull,
+      reason:
+          'el arrastre largo deja un párrafo de la respuesta bajo el centro '
+          'de la vista; sin él, la comprobación del cierre no sostiene nada',
+    );
+    final readTextY = tester.getTopLeft(readParagraph(readLabel!)).dy;
 
     gateway.emit('message.complete', {'text': chat.assistantContent});
     for (var frame = 0; frame < 60 && chat.isStreaming; frame++) {
@@ -38830,10 +40564,15 @@ void main() {
       reason:
           'el cierre mantiene el host estable hasta que el lector vuelva abajo',
     );
+    // Requirement changed on purpose (QA 14045–14048 on the Pixel): the turn
+    // end holds the body being read, so the head may move by what the folding
+    // card above it gives back. The text the reader chose must not move.
+    final readAfter = readParagraph(readLabel);
+    expect(readAfter, findsOneWidget);
     expect(
-      tester.getTopLeft(liveAssistant).dy,
-      closeTo(readerAnchorY, 1),
-      reason: 'el cierre del turno tampoco mueve el contenido bajo el lector',
+      tester.getTopLeft(readAfter).dy,
+      closeTo(readTextY, 1),
+      reason: 'el cierre del turno no mueve el texto que el lector eligió',
     );
 
     // Si el lector vuelve manualmente al final, libera el host estable y monta
@@ -39009,8 +40748,18 @@ void main() {
         closeTo(markerY, 1.5),
         reason: 'la burbuja viva crece por debajo sin desplazar el texto leído',
       );
-      // La flecha "ir al final" refleja que el lector está lejos del fondo.
-      expect(find.byIcon(HIcons.keyboard_arrow_down), findsOneWidget);
+      // Lejos del fondo, el camino de vuelta lo ofrece la ↓.
+      _expectReaderAwayFromEnd(tester);
+      await tester.tap(find.byKey(const ValueKey('console-scroll-to-end')));
+      for (
+        var frame = 0;
+        frame < 60 &&
+            controller.position.pixels > controller.position.minScrollExtent;
+        frame++
+      ) {
+        await tester.pump(const Duration(milliseconds: 40));
+      }
+      _expectReaderAtEnd(tester);
       expect(tester.takeException(), isNull);
       chat.dispose();
     },
@@ -39450,6 +41199,13 @@ void main() {
         .ancestor(of: liveAssistant, matching: find.byType(ChatAnswerAnchor))
         .first;
     final anchorY = tester.getTopLeft(liveAnchor).dy;
+    final oldLiveHeight = tester.getSize(liveAssistant).height;
+    final transcriptList = find.descendant(
+      of: find.byType(ChatScrollInteractionGuard),
+      matching: find.byType(ListView),
+    );
+    final oldTopPadding =
+        (tester.widget<ListView>(transcriptList).padding! as EdgeInsets).top;
     final oldPixels = controller.position.pixels;
     final oldMax = controller.position.maxScrollExtent;
 
@@ -39465,8 +41221,34 @@ void main() {
 
     expect(chat.state, ChatPipelineState.failed);
     expect(liveAssistant, findsOneWidget);
+    final newLiveHeight = tester.getSize(liveAssistant).height;
+    final liveHeightDelta = newLiveHeight - oldLiveHeight;
+    final newTopPadding =
+        (tester.widget<ListView>(transcriptList).padding! as EdgeInsets).top;
+    final topPaddingDelta = newTopPadding - oldTopPadding;
     final metricsDelta = controller.position.maxScrollExtent - oldMax;
+    final contentMetricsDelta = metricsDelta - topPaddingDelta;
     expect(metricsDelta.abs(), greaterThan(1));
+    expect(
+      topPaddingDelta,
+      closeTo(
+        FloatingChatHeader.heightFor(TextScaler.noScaling) -
+            FloatingChatHeader.rowHeight,
+        0.5,
+      ),
+      reason:
+          'L14: el fallo reintentable abre la franja de avisos de 40 dp en '
+          'padding.top (extremo maxScrollExtent de la lista invertida)',
+    );
+    expect(
+      contentMetricsDelta,
+      closeTo(liveHeightDelta, 1.5),
+      reason:
+          'sin virtualización, maxScrollExtent descontando la franja de '
+          'cabecera debe igualar el crecimiento real de la entrada compuesta; '
+          'metricsDelta=$metricsDelta topPaddingDelta=$topPaddingDelta '
+          'liveHeightDelta=$liveHeightDelta',
+    );
 
     final error = find
         .textContaining(
@@ -39496,12 +41278,21 @@ void main() {
     );
     expect(
       controller.position.pixels - oldPixels,
-      closeTo(metricsDelta, 1.5),
+      closeTo(contentMetricsDelta, 1.5),
       reason:
-          'sin virtualización la estimación debe coincidir con la altura real '
-          'reportada por la entrada compuesta; '
+          'sin virtualización la compensación debe igualar la altura real '
+          'reportada por la entrada compuesta (sin sumar el padding.top de '
+          'la franja en maxScrollExtent); '
           'oldPixels=$oldPixels newPixels=${controller.position.pixels} '
-          'metricsDelta=$metricsDelta',
+          'metricsDelta=$metricsDelta topPaddingDelta=$topPaddingDelta '
+          'liveHeightDelta=$liveHeightDelta',
+    );
+    expect(
+      controller.position.pixels - oldPixels,
+      closeTo(liveHeightDelta, 1.5),
+      reason:
+          'la compensación del viewport coincide con el delta geométrico '
+          'medido en la entrada compuesta',
     );
     expect(
       find.ancestor(of: partial, matching: find.byType(SelectionArea)),
@@ -39514,6 +41305,152 @@ void main() {
     expect(error, findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'edge viewport: la franja de avisos durante el turno anclado no mueve el contenido leído',
+    (tester) async {
+      tester.view.physicalSize = const Size(800, 1500);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+
+      final gateway = _UiRewindGateway();
+      final chat = await pumpChat(
+        tester,
+        connection: _remoteConn('conn-partial-error-lane-toggle'),
+        desktopGateway: gateway,
+        messages: [
+          {
+            'role': 'assistant',
+            'content':
+                '```text\n'
+                '${List.generate(20, (index) => 'Histórico estable $index').join('\n')}\n'
+                '```',
+          },
+          {'role': 'user', 'content': 'Pregunta histórica geométrica'},
+        ],
+      );
+      await chat.send(
+        fullText: 'Falla con franja de avisos',
+        model: 'hermes-agent',
+        history: const [],
+      );
+      gateway.emit('message.start');
+      await pumpDesktopDelta(
+        tester,
+        gateway,
+        chat,
+        '```text\n'
+        'Parcial con franja móvil\n'
+        '${List.generate(38, (index) => 'Línea estable $index').join('\n')}\n'
+        '```',
+        expectedFragment: 'Parcial con franja móvil',
+      );
+      final controller = await dragChatAwayFromBottom(tester, distance: 100);
+      final liveAssistant = find.byKey(chatLiveAssistantViewportKey);
+      final liveAnchor = find
+          .ancestor(of: liveAssistant, matching: find.byType(ChatAnswerAnchor))
+          .first;
+      final transcriptList = find.descendant(
+        of: find.byType(ChatScrollInteractionGuard),
+        matching: find.byType(ListView),
+      );
+      double topPadding() =>
+          (tester.widget<ListView>(transcriptList).padding! as EdgeInsets).top;
+      final expectedLaneDelta =
+          FloatingChatHeader.heightFor(TextScaler.noScaling) -
+          FloatingChatHeader.rowHeight;
+
+      final anchorY = tester.getTopLeft(liveAnchor).dy;
+      final restPadding = topPadding();
+      final restPixels = controller.position.pixels;
+      final restMax = controller.position.maxScrollExtent;
+
+      // 1) Aparece un aviso durante el turno con el mensaje anclado: la franja
+      //    suma 40 dp en padding.top (maxScrollExtent), sin mover pixels ni anchorY.
+      final firstNotice = HermesNotice.of(
+        tester.element(find.byType(ChatScreen)),
+      ).show(
+        title: 'Aviso en curso',
+        message: 'Comprobando ancla durante streaming',
+        sticky: true,
+      );
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 33));
+      }
+      expect(topPadding() - restPadding, closeTo(expectedLaneDelta, 0.5));
+      expect(
+        controller.position.maxScrollExtent - restMax,
+        closeTo(expectedLaneDelta, 1.5),
+      );
+      expect(controller.position.pixels, closeTo(restPixels, 0.5));
+      expect(tester.getTopLeft(liveAnchor).dy, closeTo(anchorY, 1.5));
+
+      // 2) Desaparece el aviso durante el turno: la franja devuelve los 40 dp
+      //    sin mover el contenido leído.
+      firstNotice?.dismiss();
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 300));
+      }
+      expect(topPadding(), closeTo(restPadding, 0.5));
+      expect(controller.position.maxScrollExtent, closeTo(restMax, 1.5));
+      expect(controller.position.pixels, closeTo(restPixels, 0.5));
+      expect(tester.getTopLeft(liveAnchor).dy, closeTo(anchorY, 1.5));
+
+      // 3) Sin cambio de franja al fallar (aviso ya abierto): metricsDelta
+      //    coincide exactamente con pixels - oldPixels y con la altura real.
+      final stickyBeforeError = HermesNotice.of(
+        tester.element(find.byType(ChatScreen)),
+      ).show(
+        title: 'Franja ya abierta',
+        message: 'Sin cambio de padding.top al fallar',
+        sticky: true,
+      );
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 33));
+      }
+      expect(topPadding() - restPadding, closeTo(expectedLaneDelta, 0.5));
+      final oldPaddingBeforeError = topPadding();
+      final oldLiveHeight = tester.getSize(liveAssistant).height;
+      final oldPixelsBeforeError = controller.position.pixels;
+      final oldMaxBeforeError = controller.position.maxScrollExtent;
+
+      gateway.emit('error', {'message': 'Fallo sin cambio de franja'});
+      for (
+        var frame = 0;
+        frame < 20 && chat.state != ChatPipelineState.failed;
+        frame++
+      ) {
+        await tester.pump(const Duration(milliseconds: 33));
+      }
+      await tester.pump();
+
+      final liveHeightDelta =
+          tester.getSize(liveAssistant).height - oldLiveHeight;
+      final metricsDelta =
+          controller.position.maxScrollExtent - oldMaxBeforeError;
+      expect(topPadding() - oldPaddingBeforeError, closeTo(0, 0.5));
+      expect(metricsDelta, closeTo(liveHeightDelta, 1.5));
+      expect(
+        controller.position.pixels - oldPixelsBeforeError,
+        closeTo(metricsDelta, 1.5),
+      );
+      final partial = find.textContaining('Parcial con franja móvil').first;
+      final terminalAnchor = find
+          .ancestor(of: partial, matching: find.byType(ChatAnswerAnchor))
+          .first;
+      expect(tester.getTopLeft(terminalAnchor).dy, closeTo(anchorY, 1.5));
+
+      stickyBeforeError?.dismiss();
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'edge viewport: error parcial virtualizado conserva el contenido leído',
@@ -39942,6 +41879,9 @@ void main() {
       await tester.enterText(find.byType(TextField), 'Siguiente pregunta');
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
+      // The stacking settles one frame later since v30's flat send (same
+      // final height): give it that frame before the tap.
+      await tester.pump(const Duration(milliseconds: 250));
       await tester.tap(find.byKey(const ValueKey('send')));
       await tester.pump();
 
@@ -39957,15 +41897,17 @@ void main() {
         ),
         findsOneWidget,
       );
-      final queueToggle = find.byKey(const ValueKey('chat-queue-chip'));
+      // The queue is the one pill's «1 en cola», its own tap (the queue
+      // chip before, owner's v30); removing it is done on the surface it
+      // opens (below), the chip's remove control is gone.
+      final queueToggle = find.byKey(const ValueKey('work-pill-queue-tap'));
       expect(queueToggle, findsOneWidget);
-      expect(tester.getSize(queueToggle).height, greaterThanOrEqualTo(48));
-      expect(find.text('Siguiente pregunta'), findsNothing);
+      // Its touch reaches 48 dp around the 30 dp capsule.
       expect(
-        find.byKey(const ValueKey('chat-queue-remove')),
-        findsOneWidget,
-        reason: 'v4 exposes the queued item remove action on its chip',
+        tester.getSize(find.byKey(const ValueKey('work-pill-tap'))).height,
+        greaterThanOrEqualTo(48),
       );
+      expect(find.text('Siguiente pregunta'), findsNothing);
 
       await _openQueueActivity(tester);
 
@@ -39980,7 +41922,7 @@ void main() {
     },
   );
 
-  testWidgets('pulsación larga en Enviar encola explícitamente el turno', (
+  testWidgets('sin pulsación larga (v30): ocupado, Enviar encola el turno', (
     tester,
   ) async {
     final gateway = _UiRewindGateway();
@@ -40000,7 +41942,15 @@ void main() {
 
     await tester.enterText(find.byType(TextField), 'siguiente turno FIFO');
     await tester.pump(const Duration(milliseconds: 250));
+    // A long press does nothing now: nothing queued, the text stays.
     await tester.longPress(find.byKey(const ValueKey('send')));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(chat.queuedMessages, isEmpty);
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller?.text,
+      'siguiente turno FIFO',
+    );
+    await tester.tap(find.byKey(const ValueKey('send')));
     await tester.pump(const Duration(milliseconds: 100));
 
     expect(gateway.steers, isEmpty);
@@ -40585,7 +42535,7 @@ void main() {
       // (ORDEN2-Q9-CHAT5, decisión 1): the status pill says it; each live turn
       // has its own lines in the transcript.
       expect(
-        find.byKey(const ValueKey('delegates-capsule')),
+        find.byKey(const ValueKey('work-pill')),
         findsOneWidget,
       );
       Finder workingHeaders() => liveInlineActivity;
@@ -40912,6 +42862,12 @@ void main() {
           '<script>location.href="https://evil.example"</script></body></html>';
       final webPlatform = FakeWebViewPlatform();
       WebViewPlatform.instance = webPlatform;
+      debugResetHtmlPreviewFrames();
+      EmbedConsentStore.debugUse(null);
+      addTearDown(() {
+        EmbedConsentStore.debugUse(null);
+        debugResetHtmlPreviewFrames();
+      });
       final previousLauncher = UrlLauncherPlatform.instance;
       final launcher = FakeUrlLauncher();
       UrlLauncherPlatform.instance = launcher;
@@ -40987,12 +42943,36 @@ void main() {
           minFrames: 1,
         );
       }
-      // An agent-delivered HTML is previewed drawn; opening it must show the
-      // in-app viewer rather than an external app.
+      // With autoShowCards on (default), an agent-delivered HTML renders its
+      // hardened live preview in the chat without tapping. Opening it still
+      // shows the in-app viewer rather than an external app.
       expect(
         find.byKey(const ValueKey<String>('generated-document-preview')),
         findsOneWidget,
       );
+      for (
+        var frame = 0;
+        frame < 25 &&
+            (webPlatform.controllers.isEmpty ||
+                webPlatform.last.loadedHtml.isEmpty);
+        frame++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+      expect(find.byKey(const ValueKey('html-preview-run')), findsNothing);
+      expect(webPlatform.controllers, hasLength(1));
+      expect(
+        webPlatform.last.loadedHtml.single,
+        contains(kHtmlPreviewHardeningScript),
+      );
+      expect(
+        webPlatform.last.loadedHtml.single,
+        contains("default-src 'none'"),
+      );
+      final beforeOpen = webPlatform.controllers.length;
       // The card is taller than this test's window: its «open» action is
       // called as the button would.
       tester
@@ -41005,7 +42985,7 @@ void main() {
         tester,
         () =>
             find.byType(ArtifactViewerScreen).evaluate().isNotEmpty &&
-            webPlatform.controllers.isNotEmpty &&
+            webPlatform.controllers.length > beforeOpen &&
             webPlatform.last.loadedHtml.isNotEmpty,
         real: const Duration(milliseconds: 10),
         step: const Duration(milliseconds: 20),
@@ -41013,7 +42993,7 @@ void main() {
       );
 
       expect(find.byType(ArtifactViewerScreen), findsOneWidget);
-      expect(webPlatform.controllers, isNotEmpty);
+      expect(webPlatform.controllers.length, greaterThan(beforeOpen));
       final web = webPlatform.last;
       // Rendered directly (inline scripts on) inside the isolated WebView.
       expect(web.javaScriptMode, JavaScriptMode.unrestricted);
@@ -41027,6 +43007,99 @@ void main() {
       );
       await tester.pump();
       expect(launcher.launches, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'con autoShowCards apagado, un HTML entregado por MEDIA espera Ejecutar vista previa',
+    (tester) async {
+      const source = '/workspace/private/informe-apagado.html';
+      const html =
+          '<!doctype html><html><body><h1>Informe</h1>'
+          '<script>location.href="https://evil.example"</script></body></html>';
+      final webPlatform = FakeWebViewPlatform();
+      WebViewPlatform.instance = webPlatform;
+      debugResetHtmlPreviewFrames();
+      final store = EmbedConsentStore.forTesting(null);
+      await store.setAutoShowCards(false);
+      EmbedConsentStore.debugUse(store);
+      addTearDown(() {
+        EmbedConsentStore.debugUse(null);
+        debugResetHtmlPreviewFrames();
+      });
+
+      late final Directory temp;
+      await tester.runAsync(() async {
+        temp = await Directory.systemTemp.createTemp('chat-media-html-off-');
+        String hash(String value) =>
+            sha256.convert(utf8.encode(value)).toString();
+        final dir = Directory(
+          '${temp.path}/generated_media/${hash('conn-test\u0000default')}',
+        );
+        await dir.create(recursive: true);
+        await File(
+          '${dir.path}/${hash('$source\u0000\u0000')}.html',
+        ).writeAsString(html);
+      });
+      addTearDown(() {
+        if (temp.existsSync()) temp.deleteSync(recursive: true);
+      });
+      const pathProvider = MethodChannel('plugins.flutter.io/path_provider');
+      TestWidgetsFlutterBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(pathProvider, (_) async => temp.path);
+      addTearDown(
+        () => TestWidgetsFlutterBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(pathProvider, null),
+      );
+
+      await pumpChat(
+        tester,
+        messages: const [
+          {'role': 'assistant', 'content': 'MEDIA:$source'},
+          {'role': 'user', 'content': 'Hazme un informe en HTML'},
+        ],
+      );
+      for (var frame = 0; frame < 40; frame++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump(const Duration(milliseconds: 10));
+        if (find
+            .byKey(const ValueKey<String>('generated-document-preview'))
+            .evaluate()
+            .isNotEmpty) {
+          break;
+        }
+      }
+      if (find
+          .byKey(const ValueKey<String>('generated-document-preview'))
+          .evaluate()
+          .isEmpty) {
+        final pending = tester.widget<GeneratedFileCard>(
+          find.byType(GeneratedFileCard),
+        );
+        pending.onCancel?.call();
+        await tester.pump();
+        tester
+            .widget<GeneratedFileCard>(find.byType(GeneratedFileCard))
+            .onDownload();
+        await _pumpUntilRealWork(
+          tester,
+          () => find
+              .byKey(const ValueKey<String>('generated-document-preview'))
+              .evaluate()
+              .isNotEmpty,
+          real: const Duration(milliseconds: 10),
+          minFrames: 1,
+        );
+      }
+      expect(
+        find.byKey(const ValueKey<String>('generated-document-preview')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('html-preview-run')), findsOneWidget);
+      expect(webPlatform.controllers, isEmpty);
       expect(tester.takeException(), isNull);
     },
   );
@@ -41486,6 +43559,36 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  // v34 (orden del propietario): sin brillo en el botón de enviar. Con el campo
+  // vacío ese hueco es el modo voz: la cara plana de 28, apagada, como el
+  // enviar gris de T3 (ComposerToolbar.tsx:314-320), y sigue abriendo voz.
+  // L2 (el propietario, 04-dic): la cara mide ConsoleSendFace.size (34 dp; era 28).
+  testWidgets('con el campo vacío el modo voz es la cara plana de enviar, '
+      'sin el gel que brilla', (tester) async {
+    await pumpChat(tester);
+    final composer = tester.widget<ConsoleComposer>(
+      find.byType(ConsoleComposer),
+    );
+    expect(composer.voiceModeAction, isNotNull);
+    final icon = find.byIcon(HIcons.graphic_eq_rounded);
+    expect(icon, findsOneWidget);
+    expect(
+      find.ancestor(of: icon, matching: find.byType(HermesTactileAction)),
+      findsNothing,
+    );
+    final face = find.ancestor(
+      of: icon,
+      matching: find.byKey(const ValueKey('composer-send-face')),
+    );
+    expect(face, findsOneWidget);
+    expect(tester.getSize(face), const Size.square(ConsoleSendFace.size));
+    final colors = Theme.of(tester.element(face)).hermes;
+    final box = tester.widget<Container>(face).decoration! as BoxDecoration;
+    expect(box.color, colors.surfaceVariant);
+    expect(box.boxShadow, isNull);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'dictado conserva el transcript fuera del controller hasta parar',
@@ -42438,12 +44541,10 @@ void main() {
         find.byKey(const ValueKey('chat-views-button')),
       ];
       final restButtons = [for (final b in buttons) tester.getRect(b)];
-      final restIslandHeight = tester.getSize(island).height;
-      double face() => tester
-          .widget<AnimatedOpacity>(
-            find.byKey(const ValueKey('floating-header-faces-visibility')),
-          )
-          .opacity;
+      // barra-1463 tramo 11: no island at rest (negative); the voice's pill
+      // is as tall as the island's line at rest was.
+      expect(island, findsNothing);
+      const restIslandHeight = IslandMetrics.restHeight;
 
       await app.voiceConvo.enter(chat: chat, model: 'hermes-agent');
       await tester.pump();
@@ -42459,7 +44560,11 @@ void main() {
         find.descendant(of: status, matching: find.text('Escuchando')),
         findsOneWidget,
       );
-      expect(face(), 1, reason: 'the sprite stays on the island');
+      // No face in the header, with or without the voice (tramo 11).
+      expect(
+        find.byKey(const ValueKey('floating-header-faces-visibility')),
+        findsNothing,
+      );
       for (var i = 0; i < buttons.length; i++) {
         expect(tester.getRect(buttons[i]), restButtons[i]);
       }
@@ -42680,42 +44785,56 @@ void main() {
   // Voz inline (§3): the sprite's halo is the orb. It is behind the visible
   // face while the voice listens, off when paused, and the face does not
   // move for it.
-  testWidgets('voz inline: el halo del sprite sigue la voz', (tester) async {
+  // barra-1463 tramo 11 (the owner, final): the header has no face, so the
+  // voice's halo has none to sit around. The voice says itself in the
+  // island (the top lane): listening, paused, gone.
+  testWidgets('voz inline: sin cara no hay halo; la isla dice la voz', (
+    tester,
+  ) async {
     final stt = _PartialSttEngine();
     final chat = await pumpChat(tester, stt: stt);
     final app = tester.state<HermesAppState>(find.byType(HermesApp));
     await tester.pump(const Duration(milliseconds: 400));
     final faces = find.byKey(const ValueKey('floating-header-faces'));
-    final restFaces = tester.getRect(faces);
     final halo = find.byKey(const ValueKey('voice-halo'));
+    final status = find.byKey(const ValueKey('voice-island-status'));
+    expect(faces, findsNothing);
     expect(halo, findsNothing);
+    final settings = tester.getRect(
+      find.byKey(const ValueKey('chat-settings-button')),
+    );
 
     await app.voiceConvo.enter(chat: chat, model: 'hermes-agent');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
+    // Negative: no face and no halo in the header, with the voice on.
+    expect(faces, findsNothing);
+    expect(halo, findsNothing);
+    expect(status, findsOneWidget);
     expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('floating-header-faces')),
-        matching: halo,
-      ),
+      find.descendant(of: status, matching: find.text('Escuchando')),
       findsOneWidget,
     );
-    expect(tester.getRect(faces), restFaces);
-    expect(tester.getRect(halo).center.dx, closeTo(restFaces.center.dx, 1));
-    final live = tester.widget<VoiceHalo>(halo).mode;
-    expect(live, isNot(VoiceHaloMode.off));
+    expect(
+      tester.getRect(find.byKey(const ValueKey('chat-settings-button'))),
+      settings,
+    );
 
     app.voice.debugSttFactory = _PartialSttEngine.new;
     await tester.tap(find.byKey(const ValueKey('voice-strip-pause')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
-    expect(tester.widget<VoiceHalo>(halo).mode, VoiceHaloMode.off);
-    expect(tester.getRect(faces), restFaces);
+    expect(
+      find.descendant(of: status, matching: find.text('En pausa')),
+      findsOneWidget,
+    );
+    expect(halo, findsNothing);
 
     await tester.tap(find.byKey(const ValueKey('voice-strip-close')));
     await tester.pump();
     await settleVoiceTeardown(tester);
     await tester.pump(const Duration(milliseconds: 400));
+    expect(status, findsNothing);
     expect(halo, findsNothing);
     expect(tester.takeException(), isNull);
   });
@@ -42940,7 +45059,11 @@ void main() {
           matching: find.byKey(const ValueKey('island')),
         );
         final settings = find.byKey(const ValueKey('chat-settings-button'));
-        final restIsland = tester.getSize(island).height;
+        // barra-1463 tramo 11: no island at rest (negative). The voice's
+        // pill keeps one height through its states (measured as it comes),
+        // never under the island's line at rest.
+        expect(island, findsNothing);
+        late final double restIsland;
         final restSettings = tester.getRect(settings);
         final restRow = tester.getRect(
           find.byKey(const ValueKey('composer-input-row')),
@@ -42950,6 +45073,8 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
         expect(tester.takeException(), isNull);
+        restIsland = tester.getSize(island).height;
+        expect(restIsland, greaterThanOrEqualTo(IslandMetrics.restHeight));
         final dock = tester.getRect(find.byKey(const ValueKey('voice-dock')));
         expect(dock.left, closeTo(restRow.left, 1));
         expect(dock.top, closeTo(restRow.top, 1));
@@ -43387,7 +45512,10 @@ void main() {
   // nothing to minimize, a tap on the island pauses and resumes, and only ✕
   // ends the voice.
   testWidgets(
-    'sin cápsula, la cara se queda en la isla y solo ✕ termina la voz',
+    // barra-1463 tramo 11: the header has no face; the voice's line stays in
+    // the island (the top lane) and only ✕ ends it.
+    'sin cápsula, la voz se queda en la isla, sin cara, y solo ✕ termina la '
+    'voz',
     (tester) async {
       final stt = _PartialSttEngine();
       final chat = await pumpChat(tester, stt: stt);
@@ -43399,10 +45527,11 @@ void main() {
       final capsule = find.byKey(const ValueKey('voice-capsule'));
       final pill = find.byKey(const ValueKey('voice-capsule-pill'));
       final island = find.byKey(const ValueKey('voice-island-status'));
-      AnimatedOpacity faces() => tester.widget(
+      // Negative: no face in the header, at any step.
+      void noFace() => expect(
         find.byKey(const ValueKey('floating-header-faces-visibility')),
+        findsNothing,
       );
-      double face() => faces().opacity;
       expect(capsule, findsNothing);
       expect(pill, findsNothing);
       expect(
@@ -43410,14 +45539,14 @@ void main() {
         findsNothing,
       );
       expect(island, findsOneWidget);
-      expect(face(), 1, reason: 'the face stays on the island');
+      noFace();
 
       app.voice.debugSttFactory = _PartialSttEngine.new;
       await tester.tap(island);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       expect(app.voiceConvo.userPaused, isTrue);
-      expect(face(), 1);
+      noFace();
       expect(app.voiceConvo.active, isTrue, reason: 'only ✕ ends it');
 
       await tester.tap(island);
@@ -43435,7 +45564,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       expect(app.voiceConvo.active, isFalse);
       expect(island, findsNothing);
-      expect(face(), 1);
+      noFace();
       await settleVoiceTeardown(tester);
       expect(tester.takeException(), isNull);
     },
@@ -44185,24 +46314,36 @@ void main() {
       findsOneWidget,
     );
     // Spec 070 S2: the empty chat is attributed to the bot, never "Hermes".
-    expect(find.text('Infra Bot'), findsNWidgets(2));
+    // nuevochat (the owner, 6 Dec): the empty chat no longer carries a profile
+    // chip, so the bot's name shows once, in the header.
+    expect(find.text('Infra Bot'), findsOneWidget);
     expect(find.text('CONSOLE'), findsNothing);
     expect(find.byKey(const ValueKey('assistant-header-name')), findsNothing);
     // fh1215: idle, the header pill says the bot's name only.
     expect(find.text('@infra'), findsNothing);
-    // QA 9493: the header face is the bot's ORIGINAL face (the roster's
-    // living face for its profile), never an invented sprite.
+    // QA 9493: never an invented sprite. barra-1463 tramo 11: the header
+    // draws no face at all (negative); its title is the bot's name, and
+    // nothing but the bot's own avatar was ever loaded.
     final botHeader = find.byKey(const ValueKey('bot-chat-header'));
     expect(
       find.descendant(of: botHeader, matching: find.byType(MascotSprite)),
       findsNothing,
     );
-    final headerFace = tester.widget<LivingBotFace>(
+    expect(
       find.descendant(of: botHeader, matching: find.byType(LivingBotFace)),
+      findsNothing,
     );
-    expect(headerFace.key, const ValueKey('bot-chat-avatar-infra'));
-    expect(headerFace.profile?.name, 'infra');
-    expect(headerFace.profile?.botShape, 'blobatar::triangle');
+    expect(
+      tester
+          .widget<Text>(
+            find.descendant(
+              of: botHeader,
+              matching: find.byKey(const ValueKey('chat-header-title')),
+            ),
+          )
+          .data,
+      'Infra Bot',
+    );
     expect(avatarLoads.where((p) => p != 'infra'), isEmpty);
     expect(find.byKey(const ValueKey('voice')), findsNothing);
     expect(find.byKey(const ValueKey('send')), findsOneWidget);
@@ -44471,19 +46612,28 @@ void main() {
         botModeUiMeta: {'title': 'Argos', 'shape': 'blobatar'},
       ),
     );
-    // QA 9493: the header face is Argos' own living face, not a sprite.
-    final header = find.descendant(
-      of: find.byKey(const ValueKey('bot-chat-header')),
-      matching: find.byType(LivingBotFace),
-    );
-    expect(header, findsOneWidget);
-    expect(tester.widget<LivingBotFace>(header).profile?.name, 'argos');
+    // barra-1463 tramo 11: the header draws no face at all (neither the
+    // bot's living face nor a sprite); its title is Argos'. Nothing in the
+    // header may keep a frame clock running.
+    final header = find.byKey(const ValueKey('bot-chat-header'));
     expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('bot-chat-header')),
-        matching: find.byType(MascotSprite),
-      ),
+      find.descendant(of: header, matching: find.byType(LivingBotFace)),
       findsNothing,
+    );
+    expect(
+      find.descendant(of: header, matching: find.byType(MascotSprite)),
+      findsNothing,
+    );
+    expect(
+      tester
+          .widget<Text>(
+            find.descendant(
+              of: header,
+              matching: find.byKey(const ValueKey('chat-header-title')),
+            ),
+          )
+          .data,
+      'Argos',
     );
     // Let the route and one-shot entrance animations finish.
     for (var i = 0; i < 30; i++) {
@@ -44555,14 +46705,22 @@ void main() {
       find.descendant(of: header, matching: find.byType(MascotSprite)),
       findsNothing,
     );
+    // barra-1463 tramo 11: the header draws no face (negative): neither the
+    // other profile's companion nor the bot's own; its title is the bot's.
+    expect(
+      find.descendant(of: header, matching: find.byType(LivingBotFace)),
+      findsNothing,
+    );
     expect(
       tester
-          .widget<LivingBotFace>(
-            find.descendant(of: header, matching: find.byType(LivingBotFace)),
+          .widget<Text>(
+            find.descendant(
+              of: header,
+              matching: find.byKey(const ValueKey('chat-header-title')),
+            ),
           )
-          .profile
-          ?.name,
-      'radar',
+          .data,
+      'Radar',
     );
     expect(tester.takeException(), isNull);
   });
@@ -44597,12 +46755,19 @@ void main() {
     // the model left the header for the status pill, Bot Chat included (QA
     // 9493); the notch sheet does not repeat it. The idle header pill opens
     // no menu.
+    // barra-1463 tramo 11: no pill at rest; the header's title says the
+    // bot's name.
+    expect(find.byKey(const ValueKey('chat-header-pill')), findsNothing);
     expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('chat-header-pill')),
-        matching: find.text('Infra Bot'),
-      ),
-      findsOneWidget,
+      tester
+          .widget<Text>(
+            find.descendant(
+              of: find.byKey(const ValueKey('bot-chat-header')),
+              matching: find.byKey(const ValueKey('chat-header-title')),
+            ),
+          )
+          .data,
+      'Infra Bot',
     );
     // The model zone lives in the composer's status row, up while the
     // field has focus.
@@ -44670,11 +46835,11 @@ void main() {
       profile: 'qa',
     );
     // The island at rest: its row (`chat-header-pill`) and the name on it.
-    final pill = find.byKey(const ValueKey('chat-header-pill'));
-    final pillText = find.descendant(
-      of: pill,
-      matching: find.byKey(const ValueKey('island-name')),
-    );
+    // barra-1463 tramo 11 (the owner, final): no pill at rest; the header's
+    // title says the name. What these tests called the header pill at rest
+    // is that title now.
+    final pill = find.byKey(const ValueKey('chat-header-title'));
+    final pillText = pill;
 
     Future<ActiveChat> startTurn(
       WidgetTester tester,
@@ -44718,8 +46883,14 @@ void main() {
       matching: find.byType(ListView),
     );
 
-    testWidgets('bot chat: floating header, the face stands on the island, '
-        'no app bar band; idle says the bot name', (tester) async {
+    // barra-1463 (the owner, v46 A): the bot's face sits IN the header's one
+    // row, left of its name; it no longer stands on a centred island.
+    // barra-1463 tramo 11 (the owner, final): the bot's name is the header's
+    // title, between the capsules; no face, no island at rest. L2 (the owner,
+    // 04-dic): the title sits at the start, after the menu's capsule, not
+    // centred.
+    testWidgets('bot chat: floating header, the bot name after the menu '
+        'capsule, no face, no app bar band', (tester) async {
       tester.view.viewPadding = const FakeViewPadding(top: 72);
       tester.view.padding = const FakeViewPadding(top: 72);
       addTearDown(tester.view.reset);
@@ -44736,30 +46907,35 @@ void main() {
       expect(find.byType(AppBar), findsNothing);
       expect(pill, findsOneWidget);
       expect(tester.widget<Text>(pillText).data, 'qa');
-      final face = tester.getRect(
+      final pillRect = tester.getRect(pill);
+      // Negative: no face in the header and no island at rest.
+      expect(
         find.descendant(
           of: find.byKey(const ValueKey('bot-chat-header')),
           matching: find.byKey(const ValueKey('bot-chat-avatar-qa')),
         ),
+        findsNothing,
       );
-      final pillRect = tester.getRect(find.byKey(const ValueKey('island')));
-      // The bot's face stands on the island: 48 dp, centred, its feet on
-      // the top edge, whole below the status bar.
-      expect(face.size, const Size(48, 48));
-      expect(face.center.dx, closeTo(pillRect.center.dx, 0.5));
-      expect(face.bottom - pillRect.top, FloatingChatHeader.faceOverlap);
-      expect(face.top, greaterThanOrEqualTo(24), reason: 'below status bar');
-      // the owner (gint72): no state dot of colour on the island.
       expect(
         find.descendant(
-          of: pill,
-          matching: find.byKey(const ValueKey('island-dot-idle')),
+          of: find.byKey(const ValueKey('bot-chat-header')),
+          matching: find.byKey(const ValueKey('island')),
         ),
         findsNothing,
       );
-      final screenWidth =
-          tester.view.physicalSize.width / tester.view.devicePixelRatio;
-      expect(pillRect.center.dx, closeTo(screenWidth / 2, 1));
+      // 72 physical px: 24 dp at the test's 3x.
+      expect(pillRect.top, greaterThanOrEqualTo(24), reason: 'below status bar');
+      // the owner (gint72): no state dot of colour in the header.
+      expect(find.byKey(const ValueKey('island-dot-idle')), findsNothing);
+      // The name is the title, right after the menu's capsule.
+      final menu = tester.getRect(
+        find.byKey(const ValueKey('floating-header-capsule-start')),
+      );
+      expect(
+        pillRect.left - menu.right,
+        closeTo(FloatingChatHeader.titleGap, 0.5),
+        reason: 'after the menu',
+      );
       // No ⋮, no search, no + in a Bot Chat header: they live in Ajustes
       // (Vistas v3; the notch's sheet before).
       expect(
@@ -44768,13 +46944,14 @@ void main() {
       );
       expect(find.byKey(const ValueKey('chat-find-trigger')), findsNothing);
       expect(find.byKey(const ValueKey('chat-new-session')), findsNothing);
-      // The transcript runs under the header and reserves its height.
+      // The transcript runs under the header and reserves its height. L14
+      // (the owner, 05-dic): its row at rest; the notice lane under it only
+      // while it says something (l14_chat_test.dart).
       final list = tester.widget<ListView>(transcriptList());
-      final inset = FloatingChatHeader.insetFor(tester.element(pill));
+      final inset = FloatingChatHeader.restInsetFor(tester.element(pill));
       expect(tester.getTopLeft(transcriptList()).dy, 0);
       expect((list.padding! as EdgeInsets).top, inset);
       expect(pillRect.bottom, lessThanOrEqualTo(inset));
-      expect(face.top, greaterThanOrEqualTo(24), reason: 'below status bar');
       expect(
         find.byKey(const ValueKey('chat-settings-button')),
         findsOneWidget,
@@ -44782,10 +46959,12 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('the header draws the sprite mascot at rest: it never '
-        'moves, covered or not', (tester) async {
-      // Motion on (tests run with still sprites): the sprite on the island
-      // is still all the same.
+    // barra-1463 tramo 11 (the owner, final): the header draws no sprite. Nothing
+    // of one runs: no header mascot claims the screen, and no frame or timer
+    // runs from it, seen, covered or seen again.
+    testWidgets('the header draws no sprite mascot: none seen, none covered, '
+        'no frames', (tester) async {
+      // Motion on (tests run with still sprites): a sprite would move.
       debugMascotSpritesStill = false;
       addTearDown(() => debugMascotSpritesStill = true);
       await pumpChat(tester, connection: _remoteConn('conn-fh1215-mascot'));
@@ -44794,14 +46973,16 @@ void main() {
         of: find.byKey(const ValueKey('chat-header')),
         matching: find.byType(MascotSprite),
       );
-      expect(sprite, findsOneWidget);
-      final mascot = tester.widget<MascotSprite>(sprite);
-      expect(mascot.header, isTrue);
-      expect(mascot.still, isTrue);
-      expect(mascot.state, MascotState.idle);
-      expect(mascot.size, 48);
+      expect(sprite, findsNothing);
       expect(find.byKey(const ValueKey('chat-header-face')), findsNothing);
-      expect(MascotSprite.visibleHeaders.value, 1);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('chat-header')),
+          matching: find.byKey(const ValueKey('chat-header-title')),
+        ),
+        findsOneWidget,
+      );
+      expect(MascotSprite.visibleHeaders.value, 0);
       final navigator = tester.state<NavigatorState>(
         find.byType(Navigator).first,
       );
@@ -44810,9 +46991,9 @@ void main() {
         await tester.pump(const Duration(milliseconds: 400));
       }
 
-      for (var i = 0; i < 20; i++) {
+      for (var i = 0; i < 4; i++) {
         await tester.pump(const Duration(milliseconds: 500));
-        expect(debugMascotActiveTimers, 0, reason: 'no blink, no frames');
+        expect(debugMascotActiveTimers, 0, reason: 'seen: no header frames');
       }
 
       unawaited(
@@ -44824,12 +47005,12 @@ void main() {
       );
       await settle();
       expect(MascotSprite.visibleHeaders.value, 0);
-      expect(debugMascotActiveTimers, 0);
+      expect(debugMascotActiveTimers, 0, reason: 'covered: no frames');
 
       navigator.pop();
       await settle();
-      expect(MascotSprite.visibleHeaders.value, 1);
-      expect(debugMascotActiveTimers, 0, reason: 'visible again, still');
+      expect(MascotSprite.visibleHeaders.value, 0);
+      expect(sprite, findsNothing, reason: 'seen again: still none');
       expect(tester.takeException(), isNull);
     });
 
@@ -44965,6 +47146,11 @@ void main() {
           startedAt: 1,
           profile: 'forja',
         ),
+        // barra-1463 tramo 11: the header draws no face; the chat's face is
+        // read on an answer's, the same face the header wore.
+        messages: const [
+          {'role': 'assistant', 'content': 'Hola, aquí Forja.'},
+        ],
       );
       await tester.pump();
       final header = find.byKey(const ValueKey('chat-header'));
@@ -44972,18 +47158,31 @@ void main() {
         find.descendant(of: header, matching: find.byType(MascotSprite)),
         findsNothing,
       );
-      final face = tester.widget<LivingBotFace>(
+      // Negative: no face in the header at all.
+      expect(
         find.descendant(of: header, matching: find.byType(LivingBotFace)),
+        findsNothing,
+      );
+      final face = tester.widget<LivingBotFace>(
+        find.descendant(
+          of: find.byKey(const ValueKey('answer-face-slot')),
+          matching: find.byType(LivingBotFace),
+        ),
       );
       // The roster's own profile object: its shape and colour.
       expect(identical(face.profile, forja), isTrue);
       expect(face.profileName, 'forja');
+      expect(
+        find.descendant(of: find.byType(MessageAvatarHeader), matching: find.byType(MascotSprite)),
+        findsNothing,
+        reason: 'never an invented sprite',
+      );
       expect(tester.takeException(), isNull);
     });
 
     testWidgets('live-pill-identity: the main profile with a face of its own '
-        'wears its name and face in the header and on its answers, never '
-        '«Hermes» nor the sprite', (tester) async {
+        'wears its name and face on its answers, never «Hermes» nor the '
+        'sprite; the header says the chat\'s title', (tester) async {
       const luna = AgentProfile(
         name: 'default',
         isDefault: true,
@@ -45016,12 +47215,38 @@ void main() {
       // The composer asks the profile by its own name too.
       expect(find.text('Pregunta a Luna…'), findsOneWidget);
       expect(find.text('Pregunta a Hermes…'), findsNothing);
-      // Both the header's face and the small one that opens the answer are
-      // the roster\'s own face of the main profile.
+      // The small face that opens the answer is the roster's own face of
+      // the main profile. barra-1463 tramo 11: the header wears none
+      // (negative). Carril J (the owner): its title is the chat's, not «Luna»
+      // (the profile's name), which stays on the answers.
       final faces = tester
           .widgetList<LivingBotFace>(find.byType(LivingBotFace))
           .where((face) => identical(face.profile, luna));
-      expect(faces.length, greaterThanOrEqualTo(2));
+      expect(faces.length, greaterThanOrEqualTo(1));
+      expect(
+        find.descendant(of: header, matching: find.byType(LivingBotFace)),
+        findsNothing,
+      );
+      expect(
+        tester
+            .widget<Text>(
+              find.descendant(
+                of: header,
+                matching: find.byKey(const ValueKey('chat-header-title')),
+              ),
+            )
+            .data,
+        'Conversación de prueba',
+      );
+      expect(
+        find.descendant(of: header, matching: find.text('Luna')),
+        findsNothing,
+        reason: 'the profile\'s name is not the header\'s title',
+      );
+      expect(
+        find.descendant(of: header, matching: find.text('Hermes')),
+        findsNothing,
+      );
       expect(tester.takeException(), isNull);
     });
 
@@ -45060,7 +47285,13 @@ void main() {
           .widgetList<LivingBotFace>(find.byType(LivingBotFace))
           .where((face) => identical(face.profile, luffy))
           .toList();
-      expect(faces.length, greaterThanOrEqualTo(2), reason: 'header + answer');
+      // barra-1463 tramo 11: the header draws no face (negative); the
+      // answer's face still reads the photo.
+      expect(faces.length, greaterThanOrEqualTo(1), reason: 'the answer');
+      expect(
+        find.descendant(of: header, matching: find.byType(LivingBotFace)),
+        findsNothing,
+      );
       for (final face in faces) {
         // The same inputs as the Bots list: the roster\'s profile, its own
         // name, and the shared photo cache (never none).
@@ -45069,7 +47300,10 @@ void main() {
       }
       final avatar = tester.widget<MissionProfileAvatar>(
         find
-            .descendant(of: header, matching: find.byType(MissionProfileAvatar))
+            .descendant(
+              of: find.byKey(const ValueKey('answer-face-slot')),
+              matching: find.byType(MissionProfileAvatar),
+            )
             .first,
       );
       expect(avatar.hasAvatar, isTrue, reason: 'the photo is painted');
@@ -45106,9 +47340,11 @@ void main() {
         ],
       );
       await tester.pump(const Duration(seconds: 1));
+      // barra-1463 tramo 11: no pet in the header (negative); the answers
+      // still read it under the roster's name.
       expect(
         find.byKey(const ValueKey('chat-header-companion')),
-        findsOneWidget,
+        findsNothing,
       );
       expect(
         find.byKey(const ValueKey('answer-chat-header-companion')),
@@ -45117,6 +47353,128 @@ void main() {
       expect(find.byKey(const ValueKey('header-mascot')), findsNothing);
       expect(tester.takeException(), isNull);
     });
+
+    // Tramo 11 (the owner, final): a title between two capsules (the menu; the
+    // panel and ⋯), no face and no island at rest. L2 (the owner, 04-dic, T3 on
+    // the Fold): at the start, after the menu's capsule, not centred.
+    for (final width in const [280.0, 340.0, 390.0]) {
+      testWidgets('capsules and a title at the start at ${width.toInt()} dp: '
+          'the title never steps on a capsule', (tester) async {
+        tester.view
+          ..devicePixelRatio = 1
+          ..physicalSize = Size(width, 800)
+          ..padding = const FakeViewPadding(top: 24)
+          ..viewPadding = const FakeViewPadding(top: 24);
+        addTearDown(tester.view.reset);
+        await pumpChat(
+          tester,
+          connection: _remoteConn('conn-capsules-${width.toInt()}'),
+        );
+        final header = find.byKey(const ValueKey('chat-header'));
+        expect(header, findsOneWidget);
+        final titleFinder = find.byKey(const ValueKey('chat-header-title'));
+        expect(titleFinder, findsOneWidget);
+        final title = tester.widget<Text>(titleFinder);
+        expect(title.maxLines, 1);
+        expect(title.overflow, TextOverflow.ellipsis);
+        expect(title.style!.fontSize, 15);
+        expect(title.style!.fontWeight, FontWeight.w600);
+        final titleRect = tester.getRect(titleFinder);
+        final start = tester.getRect(
+          find.byKey(const ValueKey('floating-header-capsule-start')),
+        );
+        // After the menu's capsule, with the header's gap.
+        expect(
+          titleRect.left - start.right,
+          closeTo(FloatingChatHeader.titleGap, 0.5),
+        );
+        final end = tester.getRect(
+          find.byKey(const ValueKey('floating-header-capsule-end')),
+        );
+        // Two capsules, 44 dp tall, 10 dp from the edges; the right one
+        // holds the panel and ⋯ (92 dp).
+        expect(start.height, 44);
+        expect(end.size, const Size(92, 44));
+        expect(start.left, closeTo(10, 0.01));
+        expect(end.right, closeTo(width - 10, 0.01));
+        // Ronda 150: Ajustes' taller target never moves its capsule; both
+        // drawings stay at the same height.
+        expect(end.top, closeTo(start.top, 0.01));
+        // Tramo 16 (the owner): alone in its capsule, the menu is touched on
+        // 48×48 around its 44 dp drawing; the panel and ⋯, side by side,
+        // keep 44 wide (two 48s would step on each other). Ronda 150: both
+        // share one pattern (CapsuleTallTarget): Vistas and Ajustes (which
+        // opens «Buscar») are touched 48 high, 2 dp above and below the
+        // drawing, on their 44 width, so neither steps on the other.
+        for (final (key, capsule, touch) in [
+          ('chat-menu-button', start, const Size.square(48)),
+          ('chat-views-button', end, const Size(44, 48)),
+          ('chat-settings-button', end, const Size(44, 48)),
+        ]) {
+          final target = tester.getRect(find.byKey(ValueKey(key)));
+          expect(target.size, touch, reason: key);
+          expect(capsule.contains(target.center), isTrue, reason: key);
+          // The drawing stays 44: the button's ink.
+          final ink = tester.getRect(
+            find
+                .descendant(
+                  of: find.byKey(ValueKey(key)),
+                  matching: find.byType(InkWell),
+                )
+                .first,
+          );
+          expect(ink.size, const Size.square(44), reason: key);
+          // Ronda 150: the right capsule's buttons are drawn where its 44 dp
+          // cells put them, whatever their touch target.
+          if (capsule == end) {
+            if (key == 'chat-views-button') {
+              expect(
+                ink.topLeft,
+                end.topLeft + const Offset(2, 0),
+                reason: key,
+              );
+            } else {
+              expect(
+                ink.topRight,
+                end.topRight - const Offset(2, 0),
+                reason: key,
+              );
+            }
+            // Touched 1 dp above and below the drawing.
+            for (final y in const [-0.96, 0.96]) {
+              expect(
+                find.byKey(ValueKey(key)).hitTestable(at: Alignment(0, y)),
+                findsOneWidget,
+                reason: '$key at $y',
+              );
+            }
+            expect(target.top, lessThan(end.top - 1), reason: key);
+            expect(target.bottom, greaterThan(end.bottom + 1), reason: key);
+          }
+          final icon = find.descendant(
+            of: find.byKey(ValueKey(key)),
+            matching: find.byType(Icon),
+          );
+          expect(tester.widget<Icon>(icon.first).size, 22, reason: key);
+        }
+        // Negative: the title never steps on a capsule; no circle, no
+        // face, no island at rest.
+        expect(titleRect.overlaps(start), isFalse);
+        expect(titleRect.overlaps(end), isFalse);
+        expect(
+          find.byKey(const ValueKey('floating-header-button-face')),
+          findsNothing,
+        );
+        expect(find.byKey(const ValueKey('chat-header-pill')), findsNothing);
+        expect(find.byKey(const ValueKey('chat-pill-identity-slot')), findsNothing);
+        expect(find.byKey(const ValueKey('floating-header-faces')), findsNothing);
+        expect(
+          find.descendant(of: header, matching: find.byKey(const ValueKey('island'))),
+          findsNothing,
+        );
+        expect(tester.takeException(), isNull);
+      });
+    }
 
     testWidgets('a normal chat gets the same floating header: menu left, '
         '[Vistas] [Ajustes] right; no model selector, search or ⋮ in it', (
@@ -45141,8 +47499,24 @@ void main() {
       final settings = tester.getRect(
         find.byKey(const ValueKey('chat-settings-button')),
       );
-      expect(views.left, greaterThan(tester.getRect(pill).right));
-      expect(settings.left, greaterThan(views.right));
+      // barra-1463 tramo 11: the header's title (no island at rest) sits
+      // between the capsules and never reaches the buttons.
+      final islandRect = tester.getRect(pill);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('chat-header')),
+          matching: find.byKey(const ValueKey('island')),
+        ),
+        findsNothing,
+      );
+      expect(views.left, greaterThan(islandRect.right));
+      // Icon buttons without a circle sit flush: they may touch, never cross.
+      expect(settings.left, greaterThanOrEqualTo(views.right));
+      expect(settings.overlaps(views), isFalse);
+      // Negative: neither button overlaps the island or the title's box.
+      expect(views.overlaps(islandRect), isFalse);
+      expect(settings.overlaps(islandRect), isFalse);
+      expect(views.overlaps(tester.getRect(pill)), isFalse);
       // The idle island is only the name: a tap opens nothing; search and
       // controls live in Ajustes, the model in the bottom status pill.
       await tester.tap(pill, warnIfMissed: false);
@@ -45346,11 +47720,17 @@ void main() {
       await startTurn(tester, chat, gateway);
       FocusNode composerFocus() =>
           tester.widget<EditableText>(find.byType(EditableText).last).focusNode;
-      // The island opens nothing over a turn: no card, no panel.
-      await tester.tap(
-        find.byKey(const ValueKey('island')),
-        warnIfMissed: false,
+      // The header opens nothing over a turn: no card, no panel.
+      // barra-1463 tramo 11: no island at rest (negative); its title is what
+      // a finger finds there.
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('chat-header')),
+          matching: find.byKey(const ValueKey('island-rest')),
+        ),
+        findsNothing,
       );
+      await tester.tap(pill, warnIfMissed: false);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.byKey(const ValueKey('island-card')), findsNothing);
@@ -45529,7 +47909,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
 
     expect(chat.queuedEntries.map((e) => e.text), ['mensaje antiguo']);
-    expect(find.byKey(const ValueKey('chat-queue-chip')), findsOneWidget);
+    expect(find.byKey(const ValueKey('work-pill-queue')), findsOneWidget);
     await _openQueueActivity(tester);
     expect(find.text('En pausa'), findsOneWidget);
     expect(find.byKey(const ValueKey('chat-queue-resume')).hitTestable(), findsOneWidget);
@@ -47878,7 +50258,7 @@ void main() {
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 350));
-      expect(find.byKey(const ValueKey('chat-queue-chip')), findsOneWidget);
+      expect(find.byKey(const ValueKey('work-pill-queue')), findsOneWidget);
       expect(find.byKey(const ValueKey('chat-queue-panel')), findsNothing);
       expect(tester.getRect(find.byType(ConsoleComposer)), composerBefore);
       final id = chat.queuedEntries.single.id;
@@ -48601,7 +50981,7 @@ void main() {
             });
             await tester.pump();
             final goalActivity = find.byKey(
-              const ValueKey('delegates-capsule'),
+              const ValueKey('work-pill'),
             );
             expect(goalActivity, findsOneWidget);
             // fh1215: in the narrow header slot the action may ellipsize
@@ -48664,13 +51044,15 @@ void main() {
             await tester.tap(find.byKey(const ValueKey('send')).hitTestable());
             await tester.pump();
             expect(
-              find.byKey(const ValueKey('chat-queue-chip')),
+              find.byKey(const ValueKey('work-pill-queue')),
               findsOneWidget,
             );
             final text = find.descendant(
-              of: find.byKey(const ValueKey('chat-queue-chip')),
+              of: find.byKey(const ValueKey('work-pill-queue')),
+              // The pill's «N en cola» (the chip's «En cola» before); the
+              // durable queue keeps the earlier loop's turn, so N grows.
               matching: find.textContaining(
-                locale == 'es' ? 'En cola' : 'Queued',
+                locale == 'es' ? ' en cola' : ' queued',
               ),
             );
             expect(text, findsOneWidget);
@@ -48685,14 +51067,6 @@ void main() {
 
   // ---------------------------------------------------------------------
   // Geometría del overlay inferior del transcript.
-  //
-  // La flecha «bajar al final» y las pastillas flotantes de actividad
-  // (`activity-pill`, la pastilla única de actividad) vive anclada abajo y al
-  // centro del mismo Stack. Las pastillas se pintan después, así que se
-  // quedaban justo encima de la flecha: invisible y, cuando la pastilla se
-  // queda con el gesto, sin poder pulsarla (reportado en dispositivo real).
-  // El contrato es que nunca se solapen y que la flecha siga bajando el
-  // transcript, con pastilla o sin ella.
   // ---------------------------------------------------------------------
 
   /// Hace que una pulsación que no aterrice en el widget buscado sea un fallo
@@ -48703,11 +51077,8 @@ void main() {
     addTearDown(() => WidgetController.hitTestWarningShouldBeFatal = previous);
   }
 
-  Finder scrollToBottomFinder() =>
-      find.byKey(const ValueKey('chat-scroll-to-bottom'));
-
-  /// Aparta el transcript del fondo y suelta el dedo, para que aparezca la
-  /// flecha. Se mueve en DOS tramos a propósito: el reconocedor de arrastre
+  /// Aparta el transcript del fondo con el dedo y lo suelta: un scroll del
+  /// lector. Se mueve en DOS tramos a propósito: el reconocedor de arrastre
   /// del `ListView` usa `DragStartBehavior.start`, que descarta el tramo que
   /// cruza el slop, así que un único `moveBy` deja el scroll en el sitio
   /// cuando no hay turno vivo empujando la vista.
@@ -48725,8 +51096,7 @@ void main() {
     await tester.pump();
     await gesture.up();
     await tester.pump();
-    // The arrow fades and scales in (160 ms): measure it once it has landed.
-    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump(const Duration(milliseconds: 300));
     expect(
       controller.position.pixels,
       greaterThan(controller.position.minScrollExtent),
@@ -48734,282 +51104,6 @@ void main() {
     return controller;
   }
 
-  void expectScrollToBottomVisible() {
-    expect(scrollToBottomFinder(), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('scroll-to-bottom-visible')),
-      findsOneWidget,
-    );
-  }
-
-  /// The arrow rides 8 dp above the composer (the bottom group floats over
-  /// the transcript, which runs under it; Vistas v3 took away the notch it
-  /// rode above). Q9-CHAT5
-  /// v2 (ORDEN2-Q9-CHAT5, decisión 1): while a turn runs its pills sit
-  /// there, above the composer; the arrow rides right above them, never on
-  /// them.
-  void expectArrowAtRest(WidgetTester tester) {
-    final arrow = tester.getRect(scrollToBottomFinder());
-    final bars = tester.getRect(find.byKey(const ValueKey('chat-bottom-bars')));
-    final rest = bars.top - 8;
-    final pills = find.byKey(const ValueKey('delegates-capsule'));
-    if (pills.evaluate().isNotEmpty) {
-      final turn = tester.getRect(pills);
-      expect(
-        arrow.overlaps(turn),
-        isFalse,
-        reason: 'arrow $arrow, capsule $turn',
-      );
-      expect(arrow.bottom, lessThanOrEqualTo(turn.top));
-      return;
-    }
-    final activity = find.byKey(const ValueKey('chat-queue-chip'));
-    if (activity.evaluate().isNotEmpty) {
-      expect(arrow.bottom, lessThanOrEqualTo(tester.getRect(activity).top));
-    } else {
-      expect(arrow.bottom, closeTo(rest, 0.01));
-    }
-  }
-
-  /// fh1215: the pill lives in the floating header and the arrow keeps its
-  /// resting place at the bottom: they never touch, and nothing live pushes
-  /// the arrow up any more.
-  void expectArrowClearOf(WidgetTester tester, Finder overlay) {
-    final arrow = tester.getRect(scrollToBottomFinder());
-    final pill = tester.getRect(overlay);
-    expect(
-      pill.height,
-      greaterThan(0),
-      reason: 'la pastilla tiene que estar realmente a la vista',
-    );
-    expect(
-      arrow.overlaps(pill),
-      isFalse,
-      reason: 'la flecha $arrow se solapa con la pastilla $pill',
-    );
-    if (find
-        .ancestor(of: overlay, matching: find.byType(FloatingChatHeader))
-        .evaluate()
-        .isNotEmpty) {
-      _expectPillInHeader(tester, overlay, clearOf: [scrollToBottomFinder()]);
-      expect(arrow.top, greaterThan(pill.bottom));
-    } else {
-      // The capsule rides above the composer; the arrow rides above it.
-      expect(arrow.bottom, lessThanOrEqualTo(pill.top));
-    }
-    expectArrowAtRest(tester);
-  }
-
-  /// Pulsa la flecha y comprueba que el transcript vuelve de verdad al final.
-  Future<void> expectArrowScrollsToBottom(
-    WidgetTester tester,
-    ScrollController controller,
-  ) async {
-    expect(
-      controller.position.pixels,
-      greaterThan(controller.position.minScrollExtent),
-    );
-    await tester.tap(scrollToBottomFinder());
-    await tester.pump();
-    for (
-      var frame = 0;
-      frame < 60 &&
-          controller.position.pixels > controller.position.minScrollExtent;
-      frame++
-    ) {
-      await tester.pump(const Duration(milliseconds: 40));
-    }
-    expect(controller.position.pixels, controller.position.minScrollExtent);
-  }
-
-  testWidgets('la pastilla del turno no tapa la flecha de bajar al final', (
-    tester,
-  ) async {
-    failOnMissedTaps();
-    // Revelar la pastilla exige tiempo real (ver abajo), y con el reloj real
-    // corriendo el Companion llega a pedir su carpeta de soporte: sin este
-    // mock el canal nativo lanza y tumba el test por un motivo ajeno.
-    final temp = Directory.systemTemp.createTempSync('chat-arrow-turn-pill-');
-    addTearDown(() {
-      if (temp.existsSync()) temp.deleteSync(recursive: true);
-    });
-    const pathProvider = MethodChannel('plugins.flutter.io/path_provider');
-    TestWidgetsFlutterBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(pathProvider, (call) async => temp.path);
-    addTearDown(
-      () => TestWidgetsFlutterBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(pathProvider, null),
-    );
-    await pumpChat(
-      tester,
-      chatState: ChatPipelineState.executing,
-      messages: scrollableChatHistory('turno sin texto'),
-    );
-
-    final controller = await holdTranscriptAwayFromBottom(tester);
-    expectScrollToBottomVisible();
-
-    expect(find.byKey(const ValueKey('activity-pill')), findsNothing);
-    expect(find.byKey(const ValueKey('delegates-capsule')), findsNothing);
-    expectArrowAtRest(tester);
-    await expectArrowScrollsToBottom(tester, controller);
-    expect(liveInlineActivity, findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('la tarjeta de subagentes no tapa la flecha de bajar al final', (
-    tester,
-  ) async {
-    failOnMissedTaps();
-    final gateway = _UiRewindGateway();
-    final chat = await pumpChat(
-      tester,
-      connection: _remoteConn('conn-arrow-vs-subagent-card'),
-      desktopGateway: gateway,
-      messages: scrollableChatHistory('flecha vs subagentes'),
-    );
-    expect(
-      await chat.send(
-        fullText: 'delega el trabajo',
-        model: 'hermes-agent',
-        history: chat.messages,
-      ),
-      isTrue,
-    );
-    gateway.emit('message.start');
-    gateway.emit('subagent.start', const {
-      'subagent_id': 'arrow-overlap-child',
-      'delegation_id': 'arrow-overlap-delegation',
-      'goal': 'TRABAJO DELEGADO',
-      'status': 'running',
-    });
-    await tester.pump();
-
-    final card = find.byKey(const ValueKey('delegates-capsule'));
-    expect(card, findsOneWidget);
-
-    final controller = await holdTranscriptAwayFromBottom(tester);
-    expectScrollToBottomVisible();
-
-    // The subagent group sits above the composer now: the arrow rides right
-    // above it (the pill area measures it), never on it, and never on the
-    // island either.
-    final group = tester.getRect(
-      find.byKey(const ValueKey('chat-subagent-status')),
-    );
-    final arrow = tester.getRect(scrollToBottomFinder());
-    expect(group.height, greaterThan(0));
-    expect(arrow.overlaps(group), isFalse);
-    expectArrowClearOf(tester, card);
-    expect(arrow.bottom, lessThanOrEqualTo(group.top));
-    expect(arrow.overlaps(tester.getRect(card)), isFalse);
-    await expectArrowScrollsToBottom(tester, controller);
-    expect(tester.takeException(), isNull);
-
-    // Cierra el turno y el hijo para que no queden timers vivos del servicio.
-    gateway.emit('subagent.complete', const {
-      'subagent_id': 'arrow-overlap-child',
-      'status': 'completed',
-    });
-    gateway.emit('message.complete', const {'text': 'TRABAJO ENTREGADO'});
-    await tester.pump();
-    await tester.pump(const Duration(minutes: 2));
-  });
-
-  testWidgets('sin pastillas la flecha conserva su sitio de reposo', (
-    tester,
-  ) async {
-    // Control: el arreglo no puede mover la flecha cuando no hay nada que
-    // esquivar. Reposa 8 px por encima del compositor (Vistas v3: sin la
-    // rayita sobre la que reposaba).
-    failOnMissedTaps();
-    await pumpChat(tester, messages: scrollableChatHistory('flecha en reposo'));
-
-    final controller = await holdTranscriptAwayFromBottom(tester);
-    expectScrollToBottomVisible();
-
-    final arrow = tester.getRect(scrollToBottomFinder());
-    final bars = tester.getRect(find.byKey(const ValueKey('chat-bottom-bars')));
-    expect(arrow.height, 48);
-    expect(arrow.bottom, closeTo(bars.top - 8, 0.01));
-    // fh1215: idle, the header shows the name pill, never an activity pill.
-    expect(find.byKey(const ValueKey('activity-pill')), findsNothing);
-    expect(find.byKey(const ValueKey('delegates-capsule')), findsNothing);
-    expect(find.byKey(const ValueKey('chat-header-pill')), findsOneWidget);
-
-    await expectArrowScrollsToBottom(tester, controller);
-    expect(tester.takeException(), isNull);
-  });
-
-  // QA 9493 (owner): the jump arrow sat centred right above the notch, two
-  // stacked chevrons with a dark shadow over the text. Now: ONE small round
-  // button at the end of the row, clear of the composer, with no heavy
-  // shadow, and a short fade above the composer instead of a dark blotch.
-  // (Vistas v3 took the notch away: the arrow keeps clear of the composer
-  // it sits above.)
-  testWidgets('QA 9493: one small jump button at the end, clear of the '
-      'composer, over a short fade', (tester) async {
-    failOnMissedTaps();
-    await pumpChat(tester, messages: scrollableChatHistory('salto al final'));
-    final controller = await holdTranscriptAwayFromBottom(tester);
-    expectScrollToBottomVisible();
-
-    final arrow = tester.getRect(scrollToBottomFinder());
-    final body = tester.getRect(find.byKey(const ValueKey('chat-stable-body')));
-    final composer = tester.getRect(find.byType(HermesComposerSurface));
-    expect(
-      arrow.overlaps(composer),
-      isFalse,
-      reason: '$arrow vs composer $composer',
-    );
-    expect(
-      arrow.right,
-      closeTo(body.right - 8, 0.5),
-      reason: 'right-aligned at the end of the transcript',
-    );
-    expect(arrow.center.dx, greaterThan(body.center.dx), reason: 'the end');
-    expect(
-      find.descendant(
-        of: scrollToBottomFinder(),
-        matching: find.byIcon(HIcons.keyboard_arrow_down),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.byIcon(HIcons.keyboard_arrow_down),
-      findsOneWidget,
-      reason: 'a single jump control',
-    );
-    final circle = tester.getRect(
-      find
-          .descendant(
-            of: scrollToBottomFinder(),
-            matching: find.byType(Container),
-          )
-          .first,
-    );
-    expect(circle.width, lessThanOrEqualTo(34), reason: 'small');
-    for (final container in tester.widgetList<Container>(
-      find.descendant(
-        of: scrollToBottomFinder(),
-        matching: find.byType(Container),
-      ),
-    )) {
-      final shadows =
-          (container.decoration as BoxDecoration?)?.boxShadow ?? const [];
-      for (final shadow in shadows) {
-        expect(shadow.color.a, lessThanOrEqualTo(0.12), reason: 'no dark halo');
-      }
-    }
-
-    // pm1215 (owner, QA 9494; QA 9529): nothing painted above the composer
-    // (no fade, no band); the foot behind the bars is dimmed.
-    expect(find.byKey(const ValueKey('chat-bottom-scrim')), findsNothing);
-    expect(find.byKey(const ValueKey('chat-foot-scrim')), findsOneWidget);
-
-    await expectArrowScrollsToBottom(tester, controller);
-    expect(tester.takeException(), isNull);
-  });
   // ---------------------------------------------------------------------
   // Avisos transitorios: en un chat los dice la ISLA, arriba, entre el menú
   // y «+». Nada flota sobre el chat, y nunca tapan el composer, el teclado,
@@ -49049,22 +51143,45 @@ void main() {
       ..viewPadding = const FakeViewPadding(top: 24, bottom: 24);
     addTearDown(tester.view.reset);
     await pumpChat(tester, messages: scrollableChatHistory('aviso reposo'));
-    final rest = tester.getRect(island);
+    // barra-1463 tramo 11 (the owner, final): no island at rest (negative); a
+    // notice comes in the top lane, between the capsules, over the title.
+    expect(island, findsNothing);
+    final header = find.byKey(const ValueKey('chat-header'));
+    final inset = FloatingChatHeader.insetFor(tester.element(header));
 
     await showChatNotice(tester, 'Aviso transitorio');
     final notice = noticeRect(tester);
+    final pillSurface = tester.getRect(
+      find.descendant(
+        of: island,
+        matching: find.byKey(const ValueKey('hermes-notice-pill-surface')),
+      ),
+    );
     final composer = composerHostRect(tester);
     expect(find.byType(SnackBar), findsNothing);
     expect(find.text('Aviso transitorio'), findsOneWidget);
-    // In place: the island grew from where it was, inside the header.
-    expect(notice.top, rest.top);
-    expect(notice.center.dx, closeTo(rest.center.dx, 0.5));
-    expect(notice.height, IslandMetrics.eventHeight);
-    expect(notice.top, greaterThan(24), reason: 'bajo la barra de estado');
-    expect(
-      notice.bottom,
-      lessThanOrEqualTo(FloatingChatHeader.insetFor(tester.element(island))),
+    // Ronda 150 (v71 C): subtle 30 dp pill just below the header row, leaving
+    // the title and capsules clear, with a 48 dp touch envelope.
+    expect(pillSurface.height, ChatStatusPill.capsuleHeight);
+    expect(notice.top, closeTo(24 + FloatingChatHeader.laneTop, 0.5));
+    // Below the capsules, never over them: the menu, the panel and ⋯ stay
+    // reachable.
+    final start = tester.getRect(
+      find.byKey(const ValueKey('floating-header-capsule-start')),
     );
+    final end = tester.getRect(
+      find.byKey(const ValueKey('floating-header-capsule-end')),
+    );
+    expect(notice.overlaps(start), isFalse);
+    expect(notice.overlaps(end), isFalse);
+    expect(
+      find.byKey(const ValueKey('chat-settings-button')).hitTestable(),
+      findsOneWidget,
+    );
+    expect(notice.top, greaterThan(24), reason: 'bajo la barra de estado');
+    // Inside the header's own extent: the transcript reserves it, so the
+    // notice never covers (or takes the touch of) its first row.
+    expect(notice.bottom, lessThanOrEqualTo(inset));
     expect(notice.bottom, lessThan(800 / 4), reason: 'arriba, no abajo');
     expect(notice.bottom, lessThan(composer.top));
     expect(find.byType(HermesNoticeCard).hitTestable(), findsOneWidget);
@@ -49173,13 +51290,17 @@ void main() {
     );
     await frames();
     expect(find.byType(HermesNoticeCard), findsNothing);
-    expect(find.byKey(const ValueKey('chat-header-pill')), findsOneWidget);
+    // barra-1463 tramo 11: at rest again the island draws nothing (no pill,
+    // negative); the title stays.
+    expect(find.byKey(const ValueKey('island-rest-hidden')), findsOneWidget);
+    expect(find.byKey(const ValueKey('chat-header-pill')), findsNothing);
+    expect(find.byKey(const ValueKey('chat-header-title')), findsOneWidget);
     expect(probe.screenBuilds, builds, reason: 'the island is at rest again');
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('aviso, trabajo en curso y flecha: uno a la vez en la isla, la '
-      'flecha y el composer libres', (tester) async {
+  testWidgets('aviso y trabajo en curso: uno a la vez en la isla, '
+      'el composer libre', (tester) async {
     failOnMissedTaps();
     tester.view
       ..devicePixelRatio = 1
@@ -49208,15 +51329,13 @@ void main() {
       'status': 'running',
     });
     await tester.pump();
-    final card = find.byKey(const ValueKey('delegates-capsule'));
+    final card = find.byKey(const ValueKey('work-pill'));
     expect(card, findsOneWidget);
     _expectPillInHeader(tester, card);
     await holdTranscriptAwayFromBottom(tester);
-    expectScrollToBottomVisible();
 
     await showChatNotice(tester, 'Aviso con pila completa');
     final notice = noticeRect(tester);
-    final arrow = tester.getRect(scrollToBottomFinder());
     final composer = composerHostRect(tester);
     // One at a time: the notice has the island; that work goes on is on
     // the dot.
@@ -49225,11 +51344,9 @@ void main() {
       tester.widget<ChatIsland>(find.byType(ChatIsland)).status,
       IslandStatus.idle,
     );
-    expect(notice.overlaps(arrow), isFalse, reason: '$notice vs $arrow');
     expect(notice.overlaps(composer), isFalse, reason: '$notice vs $composer');
-    // Vertical order: island (top) > arrow > composer.
-    expect(notice.bottom, lessThanOrEqualTo(arrow.top));
-    expect(arrow.bottom, lessThanOrEqualTo(composer.top));
+    // Vertical order: island (top) > composer.
+    expect(notice.bottom, lessThanOrEqualTo(composer.top));
     expect(tester.takeException(), isNull);
 
     // The notice gone, the work has the island again.
@@ -49237,7 +51354,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     expect(card, findsOneWidget);
-    _expectPillInHeader(tester, card, clearOf: [scrollToBottomFinder()]);
+    _expectPillInHeader(tester, card);
 
     gateway.emit('subagent.complete', const {
       'subagent_id': 'notice-overlap-child',
@@ -50129,8 +52246,20 @@ void main() {
     void expectSettingsInHeader(WidgetTester tester) {
       final target = tester.getRect(settingsButton);
       final host = tester.getRect(composerHost());
-      expect(target.height, greaterThanOrEqualTo(48));
-      expect(target.width, greaterThanOrEqualTo(48));
+      // barra-1463 tramo 11 (the owner): its 44 dp zone inside the right capsule
+      // (the capsule's own height), never less; ronda 150: touched 48 high
+      // (it opens «Buscar»), its width still the capsule's cell.
+      expect(target.size, const Size(FloatingChatHeader.capsuleHeight, 48));
+      expect(
+        tester
+            .getRect(
+              find.byKey(const ValueKey('floating-header-capsule-end')),
+            )
+            .contains(target.center),
+        isTrue,
+      );
+      expect(target.height, greaterThanOrEqualTo(44));
+      expect(target.width, greaterThanOrEqualTo(44));
       expect(
         target.bottom,
         lessThanOrEqualTo(
@@ -50333,7 +52462,9 @@ void main() {
     testWidgets('pulled up, Ajustes follows the finger and then goes', (
       tester,
     ) async {
-      phone(tester);
+      // Tall enough for the whole list of Ajustes: a list that overflows
+      // takes part of the pull first, and this measures the sheet's own.
+      phone(tester, const Size(390, 1000));
       await pumpChat(tester);
       await openSheet(tester);
       final rest = tester.getRect(sheet);
@@ -50741,6 +52872,338 @@ void main() {
       });
     }
 
+    testWidgets('«Último turno»: a turn begun in the open chat records the '
+        'HEAD of its folder once, on the idle→busy edge', (tester) async {
+      phone(tester, const Size(390, 844));
+      mockCompanionStorage();
+      addTearDown(GitTurnBaselines.instance.clear);
+      const folder = '/public-fixture';
+      const connectionId = 'last-turn-front';
+      final gateway = _LastTurnGitGateway();
+      gateway.git.heads[folder] = 'aaaaaaa1111111';
+      final base = _session();
+      final chat = await pumpChat(
+        tester,
+        connection: _remoteConn(connectionId),
+        desktopGateway: gateway,
+        session: Session(
+          id: base.id,
+          title: base.title,
+          model: base.model,
+          source: base.source,
+          messageCount: base.messageCount,
+          isActive: base.isActive,
+          preview: base.preview,
+          startedAt: base.startedAt,
+          cwd: folder,
+        ),
+      );
+      await tester.pump();
+      List<String> headReads() =>
+          gateway.git.calls.where((c) => c.startsWith('rev-parse:')).toList();
+      // Opening the chat reads no HEAD: no turn began.
+      expect(headReads(), isEmpty);
+      expect(GitTurnBaselines.instance.baseFor(connectionId, folder), isNull);
+
+      Future<void> beginTurn(String text) async {
+        await chat.send(fullText: text, model: 'hermes-agent', history: const []);
+        gateway.emit('message.start');
+        await tester.pump();
+        await tester.pump();
+      }
+
+      await beginTurn('cambia algo');
+      expect(chat.isStreaming, isTrue);
+      expect(headReads(), ['rev-parse:$folder']);
+      expect(
+        GitTurnBaselines.instance.baseFor(connectionId, folder),
+        'aaaaaaa1111111',
+      );
+
+      // The same turn goes on (the agent commits): no second read.
+      gateway.git.heads[folder] = 'bbbbbbb2222222';
+      gateway.emit('message.delta', {'text': 'Hecho.'});
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(headReads(), ['rev-parse:$folder']);
+      expect(
+        GitTurnBaselines.instance.baseFor(connectionId, folder),
+        'aaaaaaa1111111',
+      );
+
+      gateway.emit('message.complete', {'text': 'Hecho.'});
+      for (var frame = 0; frame < 60 && chat.isStreaming; frame++) {
+        await tester.pump(const Duration(milliseconds: 33));
+      }
+      expect(chat.isStreaming, isFalse);
+
+      // The next turn has its own base.
+      await beginTurn('otra cosa');
+      expect(headReads(), ['rev-parse:$folder', 'rev-parse:$folder']);
+      expect(
+        GitTurnBaselines.instance.baseFor(connectionId, folder),
+        'bbbbbbb2222222',
+      );
+      gateway.emit('message.complete', {'text': 'Listo.'});
+      for (var frame = 0; frame < 60 && chat.isStreaming; frame++) {
+        await tester.pump(const Duration(milliseconds: 33));
+      }
+      expect(tester.takeException(), isNull);
+    });
+
+    // «Trabajar» in «Cambios» (the owner, 7 Dec): this chat's agent is asked to
+    // create the thread. The request is its own message: the composer's text,
+    // its pending attachment and its saved draft are the user's and stay,
+    // with the chat free (sent now) and with a turn running (queued, never a
+    // steer nor a cut, whatever the busy mode).
+    final base = _session();
+    final trabajarSession = Session(
+      id: base.id,
+      title: base.title,
+      model: base.model,
+      source: base.source,
+      messageCount: base.messageCount,
+      isActive: base.isActive,
+      preview: base.preview,
+      startedAt: base.startedAt,
+      cwd: '/public-fixture',
+    );
+    Future<({_RedirectGitGateway gateway, ActiveChat chat})> pumpWithDraft(
+      WidgetTester tester, {
+      required String connectionId,
+      required bool withAttachment,
+      String busyMode = 'queue',
+    }) async {
+      phone(tester, const Size(1280, 800));
+      mockCompanionStorage();
+      final before = ConsoleAgentsDirectory.instance;
+      ConsoleAgentsDirectory.instance = ConsoleAgentsDirectory(
+        hub: FakeWork().hub,
+      );
+      addTearDown(() => ConsoleAgentsDirectory.instance = before);
+      final temp = Directory.systemTemp.createTempSync('chat-trabajar-');
+      addTearDown(() {
+        if (temp.existsSync()) temp.deleteSync(recursive: true);
+      });
+      const pathProvider = MethodChannel('plugins.flutter.io/path_provider');
+      TestWidgetsFlutterBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(pathProvider, (call) async => temp.path);
+      addTearDown(
+        () => TestWidgetsFlutterBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(pathProvider, null),
+      );
+      final png = File('${temp.path}/pendiente.png')
+        ..writeAsBytesSync([
+          ...base64Decode(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwC'
+            'AAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+          ),
+          1,
+        ]);
+      final pending = AttachmentDraft(
+        localId: 'pending-image',
+        type: AttachmentType.image,
+        name: 'pendiente.png',
+        mimeType: 'image/png',
+        sizeBytes: png.lengthSync(),
+        localPath: png.path,
+      );
+      final connection = _remoteConn(connectionId);
+      secureStore[ChatDraftStore.keyForTesting(
+        connection.id,
+        trabajarSession.id,
+        profile: 'default',
+      )] = jsonEncode({
+        'savedAt': DateTime.now().millisecondsSinceEpoch,
+        'text': 'mi borrador',
+        'attachments': [if (withAttachment) pending.toJson()],
+      });
+      final gateway = _RedirectGitGateway();
+      final chat = await pumpChat(
+        tester,
+        connection: connection,
+        desktopGateway: gateway,
+        session: trabajarSession,
+        transcriptDashboard: busyInputConfig(busyMode),
+        attachmentMaterializer: (attachment) async => attachment,
+      );
+      await chat.refreshBusyInputMode();
+      for (
+        var frame = 0;
+        frame < 20 &&
+            withAttachment &&
+            find.byType(AttachmentCard).evaluate().isEmpty;
+        frame++
+      ) {
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+      return (gateway: gateway, chat: chat);
+    }
+
+    Future<void> expectComposerKept(
+      WidgetTester tester,
+      String connectionId,
+      String when, {
+      List<String> attachments = const ['pendiente.png'],
+    }) async {
+      expect(
+        tester.widget<TextField>(_composerField()).controller!.text,
+        'mi borrador',
+        reason: when,
+      );
+      expect(
+        tester
+            .widgetList<AttachmentCard>(
+              find.descendant(
+                of: find.byKey(const ValueKey('composer-attachment-preview')),
+                matching: find.byType(AttachmentCard),
+              ),
+            )
+            .map((card) => card.name),
+        attachments,
+        reason: when,
+      );
+      final saved = await tester
+          .widget<ChatScreen>(find.byType(ChatScreen))
+          .draftStoreOverride!
+          .load(connectionId, trabajarSession.id);
+      expect(saved.text, 'mi borrador', reason: when);
+      expect(
+        saved.attachments.map((a) => a.name),
+        attachments,
+        reason: when,
+      );
+    }
+
+    Future<Future<bool> Function(String)> openCambios(
+      WidgetTester tester,
+    ) async {
+      await pickPanel(tester, 'git');
+      await tester.pump(const Duration(milliseconds: 400));
+      return tester
+          .widget<WorkChatCambiosPanel>(find.byType(WorkChatCambiosPanel))
+          .askChat!;
+    }
+
+    for (final busyMode in ['queue', 'steer', 'interrupt']) {
+      testWidgets('«Trabajar» de Cambios no se lleva el borrador ni el adjunto '
+          'del compositor, ni con el chat libre ni con un turno en marcha '
+          '(modo ocupado $busyMode: a la cola)', (tester) async {
+        final connectionId = 'cambios-trabajar-$busyMode';
+        final (:gateway, :chat) = await pumpWithDraft(
+          tester,
+          connectionId: connectionId,
+          withAttachment: true,
+          busyMode: busyMode,
+        );
+        expect(chat.busyInputMode.name, busyMode);
+        await expectComposerKept(tester, connectionId, 'antes de «Trabajar»');
+        final askChat = await openCambios(tester);
+
+        // The chat is free: the request goes now, alone.
+        final asked = <bool>[];
+        unawaited(askChat('Crea un hilo para el issue #1').then(asked.add));
+        await _pumpUntilRealWork(tester, () => asked.isNotEmpty);
+        expect(asked, [true]);
+        expect(gateway.submissions, ['Crea un hilo para el issue #1']);
+        expect(gateway.attachedImages, isEmpty);
+        expect(gateway.attachedFiles, isEmpty);
+        await tester.pump(const Duration(milliseconds: 600));
+        await expectComposerKept(
+          tester,
+          connectionId,
+          'enviado con el chat libre',
+        );
+
+        // The agent is still answering it: the next request waits in the
+        // queue, never a steer into the running turn nor a cut.
+        expect(chat.isStreaming, isTrue);
+        unawaited(askChat('Crea un hilo para el issue #2').then(asked.add));
+        await _pumpUntilRealWork(tester, () => asked.length == 2);
+        expect(asked, [true, true]);
+        expect(gateway.submissions, ['Crea un hilo para el issue #1']);
+        expect(gateway.steers, isEmpty);
+        expect(gateway.redirects, isEmpty);
+        expect(gateway.interruptCalls, 0);
+        await tester.pump(const Duration(milliseconds: 600));
+        await expectComposerKept(
+          tester,
+          connectionId,
+          'en la cola tras el turno en marcha',
+        );
+
+        gateway.emit('message.complete', const {'text': 'hecho'});
+        await _pumpUntilRealWork(
+          tester,
+          () => gateway.submissions.length == 2,
+          minFrames: 20,
+        );
+        expect(gateway.submissions, [
+          'Crea un hilo para el issue #1',
+          'Crea un hilo para el issue #2',
+        ]);
+        expect(gateway.attachedImages, isEmpty);
+        expect(gateway.attachedFiles, isEmpty);
+        expect(gateway.steers, isEmpty);
+        expect(gateway.redirects, isEmpty);
+        expect(gateway.interruptCalls, 0);
+        await expectComposerKept(tester, connectionId, 'la cola ya enviada');
+        expect(tester.takeException(), isNull);
+        gateway.emit('message.complete', const {'text': 'hecho'});
+        await tester.pump(const Duration(seconds: 10));
+      });
+    }
+
+    // A request the chat refused is withdrawn: nothing of it waits as a
+    // recovered turn in front of the user's own next send, and the user's
+    // draft never took part in it.
+    testWidgets('«Trabajar» rechazado por el chat no deja un turno oculto que '
+        'bloquee el envío del borrador del usuario', (tester) async {
+      const connectionId = 'cambios-trabajar-rechazo';
+      final (:gateway, :chat) = await pumpWithDraft(
+        tester,
+        connectionId: connectionId,
+        withAttachment: false,
+      );
+      final askChat = await openCambios(tester);
+      // Proven not taken (failedBeforeAcceptance), as the mention retry's.
+      gateway.submitError = const _ReasonedPromptRejection(
+        reason: 'SESSION_NOT_OWNED',
+      );
+      final asked = <bool>[];
+      unawaited(askChat('Crea un hilo para el issue #1').then(asked.add));
+      await _pumpUntilRealWork(tester, () => asked.isNotEmpty);
+      expect(asked, [false]);
+      expect(gateway.submissions, ['Crea un hilo para el issue #1']);
+      await tester.pump(const Duration(milliseconds: 600));
+      await expectComposerKept(
+        tester,
+        connectionId,
+        'tras el rechazo',
+        attachments: const [],
+      );
+      // Nothing of the request is kept to recover (it never reached Hermes).
+      expect(
+        await TurnOutboxStore().loadAllForChat(
+          connectionId,
+          trabajarSession.id,
+          profile: 'default',
+        ),
+        isEmpty,
+      );
+      expect(find.byKey(const ValueKey('recovered-turn-banner')), findsNothing);
+
+      // The user's own send is never held behind a hidden «Trabajar» turn
+      // (the recovered-turn notice); the chat's own state decides it.
+      gateway.submitError = null;
+      await tester.tap(find.byKey(const ValueKey('send')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.byKey(const ValueKey('recovered-turn-banner')), findsNothing);
+      expect(tester.takeException(), isNull);
+      gateway.emit('message.complete', const {'text': 'hecho'});
+      await tester.pump(const Duration(seconds: 10));
+    });
+
     for (final fromSplit in [false, true]) {
       testWidgets('QA9716 Git callback and Back keep the same panel '
           '(fromSplit=$fromSplit)', (tester) async {
@@ -50837,10 +53300,11 @@ void main() {
       final review = find.byType(GitHubScreen);
       expect(tester.widget<GitHubScreen>(review).repoPath, '/work/repo-a');
 
+      // m1472: the diff opens in the file's own row.
       await tester.tap(find.text('conflict.txt').first);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 450));
-      final stage = find.byKey(const ValueKey('git-diff-stage'));
+      final stage = find.byKey(const ValueKey('cambios-diff'));
       expect(stage, findsOneWidget);
 
       gateway.emit('session.info', const {
@@ -50906,22 +53370,65 @@ void main() {
       final review = find.byType(GitHubScreen);
       expect(review, findsOneWidget);
       expect(tester.widget<GitHubScreen>(review).repoPath, '/srv/notes');
-      final notRepo = find.byKey(const ValueKey('git-state-not-repo'));
-      expect(notRepo, findsOneWidget);
+      // m1472: the one «Cambios» says the folder does not use git, and the
+      // folder is still named (its place line).
+      expect(find.byKey(const ValueKey('cambios-no-git')), findsOneWidget);
       expect(
-        find.descendant(of: notRepo, matching: find.text('/srv/notes')),
-        findsOneWidget,
+        tester.widget<Text>(find.byKey(const ValueKey('cambios-place'))).data,
+        contains('notes'),
         reason: 'the folder is named',
-      );
-      expect(
-        find.descendant(
-          of: notRepo,
-          matching: find.byKey(const ValueKey('git-retry')),
-        ),
-        findsOneWidget,
       );
       expect(tester.takeException(), isNull);
     });
+
+    // Carril cambios r2, point 3 (the owner, 29 Nov: «Cambios» empty in
+    // work mode): the panel reads the live runtime's cwd, not the folder
+    // the session list published, and lists its changes; on a phone over
+    // the chat and on a tablet beside it («Dividido»).
+    for (final split in [false, true]) {
+      testWidgets('«Cambios» reads the live cwd over the listed folder and '
+          'is not empty${split ? ' (Dividido)' : ''}', (tester) async {
+        phone(tester, split ? const Size(933, 704) : const Size(390, 844));
+        mockCompanionStorage();
+        final gateway = _Qa9715GitGateway();
+        final base = _session();
+        final chat = await pumpChat(
+          tester,
+          connection: _remoteConn('ws-panel-git-live-cwd'),
+          desktopGateway: gateway,
+          session: Session(
+            id: base.id,
+            title: base.title,
+            model: base.model,
+            source: base.source,
+            messageCount: base.messageCount,
+            isActive: base.isActive,
+            preview: base.preview,
+            startedAt: base.startedAt,
+            cwd: '/srv/listed',
+          ),
+        );
+        gateway.emit('session.info', const {
+          'info': {'cwd': '/srv/live'},
+        });
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(chat.desktopRuntimeInfo.cwd, '/srv/live');
+        await pickPanel(tester, 'git');
+        final review = find.byType(GitHubScreen);
+        expect(review, findsOneWidget);
+        expect(tester.widget<GitHubScreen>(review).repoPath, '/srv/live');
+        expect(find.text('conflict.txt'), findsWidgets);
+        expect(find.byKey(const ValueKey('git-state-not-repo')), findsNothing);
+        if (split) {
+          final workspace = ChatWorkspacePaneScope.controllerOf(
+            tester.element(review),
+          )!;
+          expect(workspace.mode, ChatWorkspaceMode.split);
+        }
+        expect(tester.takeException(), isNull);
+      });
+    }
 
     testWidgets('a Hermes without the git routes is never offered Git', (
       tester,
@@ -55390,6 +57897,220 @@ void main() {
   );
   }
 
+  // CHAT-01 (ronda 150): one return to the foreground binds the session once.
+  // The chat ran its own turn, went away and parked its socket; a prompt is
+  // queued right at the return and another surface starts a turn between the
+  // cut of the return's resume and its answer (as fid20b cut-race). The
+  // queued prompt must not send its own session.resume beside the return's,
+  // and the chat follows the turn started while away.
+  testWidgets(
+    'CHAT-01 return: one return to the foreground sends one session.resume '
+    'and follows the turn started while away',
+    (tester) async {
+      await HttpOverrides.runZoned(() async {
+        late LegacyTuiGatewayServer gateway;
+        await tester.runAsync(() async {
+          gateway = await LegacyTuiGatewayServer.start();
+        });
+        addTearDown(() => tester.runAsync(gateway.close));
+        gateway.heartbeat = true;
+        gateway.running = false;
+        gateway.rows.add({
+          'id': 4,
+          'message_id': 'm4',
+          'role': 'assistant',
+          'content': 'AIDLE',
+          'timestamp': 2001.0,
+        });
+        final realClock = Stopwatch()..start();
+        var fakeElapsed = Duration.zero;
+        Future<bool> waitReal(
+          bool Function() done, {
+          required Duration timeout,
+        }) async {
+          final until = realClock.elapsed + timeout;
+          var lastBroadcast = realClock.elapsed;
+          while (!done() && realClock.elapsed < until) {
+            if (realClock.elapsed - lastBroadcast >= const Duration(seconds: 2)) {
+              lastBroadcast = realClock.elapsed;
+              gateway.broadcast('sessions.changed');
+            }
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 20)),
+            );
+            final lag = realClock.elapsed - fakeElapsed;
+            if (lag > Duration.zero) {
+              fakeElapsed += lag;
+              await tester.pump(lag);
+            }
+          }
+          return done();
+        }
+
+        Future<void> lifecycle(List<AppLifecycleState> states) async {
+          for (final state in states) {
+            tester.binding.handleAppLifecycleStateChanged(state);
+            await tester.pump();
+          }
+        }
+
+        Map<String, dynamic>? liveRow(ActiveChat chat) {
+          for (final message in chat.messages) {
+            if (message['role'] == 'user') return null;
+            if (message['role'] == 'assistant') return message;
+          }
+          return null;
+        }
+
+        bool followsN1(ActiveChat chat) {
+          final trace = liveRow(chat)?[assistantActivityTraceKey];
+          final tools = trace is List
+              ? {
+                  for (final step in trace)
+                    if (step is Map && step['kind'] == 'tool') '${step['id']}',
+                }
+              : const <String>{};
+          return chat.isStreaming &&
+              tools.contains('n1') &&
+              ((liveRow(chat)?['content'] as String?) ?? '').contains('N1');
+        }
+
+        int resumes() =>
+            gateway.calls('session.resume').length +
+            gateway.calls('session.activate').length;
+
+        final connection = SavedConnection(
+          id: 'conn-live-loss',
+          label: 'Live loss',
+          host: '127.0.0.1',
+          port: gateway.server.port,
+          apiKey: 'key',
+          dashboardUrl: 'http://127.0.0.1:${gateway.server.port}',
+          kind: InstanceKind.tailscale,
+        );
+        mockCompanionStorage();
+        final chat = await pumpChat(
+          tester,
+          connection: connection,
+          session: const Session(
+            id: LegacyTuiGatewayServer.stored,
+            title: 'Live',
+            model: 'hermes-agent',
+            source: 'cli',
+            messageCount: 4,
+            isActive: true,
+            preview: '',
+            startedAt: 1000,
+          ),
+          preAttach: false,
+          sharedChatGatewayFactory: (c) =>
+              TuiGatewayClient(c, dashboard: LegacyTicketDashboardClient()),
+        );
+        try {
+          expect(
+            await waitReal(
+              () => find
+                  .textContaining('AIDLE', findRichText: true)
+                  .evaluate()
+                  .isNotEmpty,
+              timeout: const Duration(seconds: 20),
+            ),
+            isTrue,
+            reason: 'fixture: the chat opened on the idle session',
+          );
+          // The chat's own turn, served by the fake and ended live.
+          chat.enqueue('OWN');
+          expect(
+            await waitReal(
+              () =>
+                  chat.messages.any(
+                    (m) => m['role'] == 'assistant' && m['content'] == 'R:OWN',
+                  ) &&
+                  !chat.isStreaming &&
+                  !gateway.running,
+              timeout: const Duration(seconds: 20),
+            ),
+            isTrue,
+            reason: 'fixture: the own turn ended live',
+          );
+          gateway.serveDelay = const Duration(milliseconds: 300);
+          await lifecycle(const [
+            AppLifecycleState.inactive,
+            AppLifecycleState.hidden,
+            AppLifecycleState.paused,
+          ]);
+          // Away past chatTransportBackgroundGrace: the idle socket parks.
+          await waitReal(() => false, timeout: const Duration(seconds: 35));
+          // Another surface starts a turn between the cut of the return's
+          // resume (running=false) and its answer.
+          gateway.onResume = (phase) async {
+            if (phase != 'afterCut') return;
+            gateway.onResume = null;
+            final userId = gateway.nextRowId();
+            gateway.rows.add({
+              'id': userId,
+              'message_id': 'm$userId',
+              'role': 'user',
+              'content': 'QNEW',
+              'timestamp': 2000.0 + userId,
+            });
+            gateway.inflightUser = 'QNEW';
+            gateway.running = true;
+            gateway.emit('message.start', const {});
+            gateway.persistToolRound('n1');
+            gateway.emit('tool.start', {'tool_id': 'n1', 'name': 'terminal'});
+            gateway.emit('tool.complete', {
+              'tool_id': 'n1',
+              'name': 'terminal',
+              'duration_s': 0.1,
+              'summary': 'ok',
+            });
+            gateway.emit('message.delta', const {'text': 'N1'});
+          };
+          final resumesBeforeReturn = resumes();
+          await lifecycle(const [
+            AppLifecycleState.hidden,
+            AppLifecycleState.inactive,
+            AppLifecycleState.resumed,
+          ]);
+          chat.enqueue('QUEUED-KEEP');
+          final followed = await waitReal(
+            () => followsN1(chat),
+            timeout: const Duration(seconds: 20),
+          );
+          final resumesForReturn = resumes() - resumesBeforeReturn;
+          // ignore: avoid_print
+          print(
+            '[CHAT-01-RETURN] followed=$followed '
+            'resumesForReturn=$resumesForReturn '
+            'submits=${gateway.submitLog}',
+          );
+          expect(resumesForReturn, 1,
+              reason: 'one return binds the session once: the prompt queued '
+                  "at the return sends no session.resume beside the return's");
+          expect(followed, isTrue,
+              reason: 'the turn started while away is followed on return');
+          expect(
+            find.textContaining('N1', findRichText: true).evaluate(),
+            isNotEmpty,
+            reason: "the followed turn's live output is on the screen",
+          );
+          expect(
+            gateway.submitLog.where(
+              (e) => e.contains('text=QUEUED-KEEP') &&
+                  e.contains('serverRunning=true'),
+            ),
+            isEmpty,
+            reason: 'the queued prompt is not submitted over the running turn',
+          );
+        } finally {
+          await _fid10TearDown(tester, gateway, waitReal);
+        }
+      }, createHttpClient: _RealHttpOverrides().createHttpClient);
+    },
+    timeout: const Timeout(Duration(minutes: 4)),
+  );
+
   // F2b early arm (focus2) with the REAL ChatScreen mounted. Production
   // defaults: ChatScreen attaches the chat itself (no injected api, loader,
   // gateway or unowned-snapshot allowance), the real ApiClient parses the
@@ -55711,6 +58432,127 @@ void main() {
     },
     timeout: const Timeout(Duration(minutes: 8)),
   );
+
+  testWidgets(
+    'defectos-h D1: etiqueta [console-work] con campos extra se pinta como aviso',
+    (tester) async {
+      await pumpChat(
+        tester,
+        messages: const [
+          {'role': 'assistant', 'content': 'El hilo sigue en marcha.'},
+          {
+            'role': 'user',
+            'content':
+                '[console-work] wrk_YOSzCLLt7WwXIkHw6ABMYQ: running verdict=none round=1/2',
+          },
+        ],
+      );
+
+      expect(find.byType(WorkWakeNotice), findsOneWidget);
+      expect(find.textContaining('[console-work]'), findsNothing);
+      expect(find.textContaining('wrk_YOSzCLLt7WwXIkHw6ABMYQ'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'defectos-h D2: adjunto del usuario con prefijo vision_analyze se oculta y pinta tarjeta',
+    (tester) async {
+      // Exact persisted shape from state.db session 20261204_123753_4d36ac msg 580317.
+      const content =
+          '[The user attached an image: upload_3jad4r_h.jpg]\n'
+          '[Examine it with the vision_analyze tool using image_url: /home/user/.hermes/images/upload_3jad4r_h.jpg]\n\n'
+          '[📎 pasted-image.jpg · 24.5 KB]\n'
+          'Mira este botón quedo raro no?';
+      await pumpChat(
+        tester,
+        messages: const [
+          {'role': 'assistant', 'content': 'Lo reviso ahora.'},
+          {'role': 'user', 'content': content},
+        ],
+      );
+
+      expect(find.textContaining('Mira este botón quedo raro no?'), findsOneWidget);
+      expect(find.textContaining('[The user attached an image:'), findsNothing);
+      expect(find.textContaining('vision_analyze'), findsNothing);
+      expect(find.textContaining('[📎 pasted-image.jpg'), findsNothing);
+      expect(find.byType(UserServerAttachmentCard), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'defectos-h D3: image_generate remota + MEDIA local en el mismo turno pinta una sola imagen',
+    (tester) async {
+      // Exact persisted shape from state.db session 20261204_123753_4d36ac msg 580145.
+      const remoteUrl =
+          'https://v3b.fal.media/files/b/0ab512cd/aiVByaVGfPsSwVGxtCHlo_XiECKqfT.png';
+      const localPath = '/home/user/.hermes/cache/scratch/galaxia_obsidian.png';
+      await pumpChat(
+        tester,
+        messages: const [
+          {
+            'role': 'assistant',
+            'content':
+                'Aquí la tienes — galaxia realista sobre fondo obsidiana.\n\n'
+                'MEDIA:$localPath\n\n'
+                'Dime si la quieres en otra resolución.',
+            '_generatedImages': [
+              {
+                'kind': 'https',
+                'source': remoteUrl,
+                'tool_call_id': 'call-galaxy-1',
+                'echo_sources': [remoteUrl],
+              },
+            ],
+          },
+          {'role': 'user', 'content': 'Genera una galaxia realista'},
+        ],
+      );
+
+      // Only the canonical MEDIA: card renders; the remote structured duplicate
+      // from the same single-image turn is omitted (total visual slots = 1).
+      expect(find.byType(GeneratedMediaAttachmentCard), findsOneWidget);
+      expect(find.byType(GeneratedImageCard), findsNothing);
+      expect(find.byType(StackedImageCards), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'defectos-h D3: dos image_generate distintas en un turno siguen pintando dos imágenes',
+    (tester) async {
+      await pumpChat(
+        tester,
+        messages: const [
+          {
+            'role': 'assistant',
+            'content': 'Aquí tienes las dos imágenes pedidas.',
+            '_generatedImages': [
+              {
+                'kind': 'https',
+                'source': 'https://v3b.fal.media/files/b/1/primera.png',
+                'tool_call_id': 'call-gen-1',
+                'echo_sources': ['https://v3b.fal.media/files/b/1/primera.png'],
+              },
+              {
+                'kind': 'https',
+                'source': 'https://v3b.fal.media/files/b/2/segunda.png',
+                'tool_call_id': 'call-gen-2',
+                'echo_sources': ['https://v3b.fal.media/files/b/2/segunda.png'],
+              },
+            ],
+          },
+          {'role': 'user', 'content': 'Genera dos imágenes distintas'},
+        ],
+      );
+
+      final stack = find.byType(StackedImageCards);
+      expect(stack, findsOneWidget);
+      expect(tester.widget<StackedImageCards>(stack).children, hasLength(2));
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
 /// fid10: the normal end of a real-socket ChatScreen test. Leave the screen,
@@ -55973,7 +58815,7 @@ void _expectPillInHeader(
     final inline =
         tester.widget(pill).key == const ValueKey('chat-inline-activity');
     expect(
-      find.byKey(const ValueKey('delegates-capsule')),
+      find.byKey(const ValueKey('work-pill')),
       inline && !taskCapsule ? findsNothing : findsOneWidget,
     );
     if (inline) {
@@ -56080,3 +58922,75 @@ List<Map<String, dynamic>> _fid35InternalTurnRows(ActiveChat chat) => [
   for (final m in chat.internalMessagesForTesting)
     if (m['role'] == 'user' || m['role'] == 'assistant') m,
 ];
+
+/// A server that offers agents to a new chat (nuevochat): the offer without
+/// a socket.
+class _OfferingAgentsDirectory extends ConsoleAgentsDirectory {
+  _OfferingAgentsDirectory({super.hub});
+
+  @override
+  Future<ConsoleAgentsOffer> look(SavedConnection connection) async =>
+      const ConsoleAgentsOffer(
+        agents: [
+          ConsoleAgent(
+            id: 'claude',
+            label: 'Claude Code',
+            kind: 'builtin',
+            custom: false,
+            program: 'claude',
+            installed: true,
+            login: 'claude login',
+            install: 'install claude',
+            mark: 'claude',
+            continues: true,
+            asksChecked: true,
+            signedIn: true,
+          ),
+        ],
+      );
+}
+
+class _FolderUiGateway extends _UiRewindGateway
+    implements HermesDesktopControlGateway, HermesSessionWorkspaceGateway {
+  @override
+  Future<ProjectTreeSnapshot> projectTree({String? profile}) async =>
+      ProjectTreeSnapshot.fromJson(const {
+        'projects': [
+          {'id': 'p_app', 'label': 'App', 'path': '/srv/app'},
+        ],
+      });
+
+  @override
+  Future<SessionFolderInfo> projectFolderInfo(
+    String cwd, {
+    String? profile,
+  }) async => SessionFolderInfo(cwd: cwd);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      super.noSuchMethod(invocation);
+}
+
+/// The chat transcript's scroll position. The list is reversed: its
+/// `minScrollExtent` is the end of the conversation.
+ScrollPosition _transcriptPosition(WidgetTester tester) => tester
+    .widget<ListView>(
+      find.descendant(
+        of: find.byType(ChatScrollInteractionGuard),
+        matching: find.byType(ListView),
+      ),
+    )
+    .controller!
+    .position;
+
+/// The reader is at the end of the conversation.
+void _expectReaderAtEnd(WidgetTester tester) {
+  final position = _transcriptPosition(tester);
+  expect(position.pixels, closeTo(position.minScrollExtent, .5));
+}
+
+/// The reader is well away from the end of the conversation.
+void _expectReaderAwayFromEnd(WidgetTester tester) {
+  final position = _transcriptPosition(tester);
+  expect(position.pixels - position.minScrollExtent, greaterThan(100));
+}

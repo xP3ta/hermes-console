@@ -1,0 +1,73 @@
+{
+  "method": "repos.clone.status",
+  "request": {
+    "jsonrpc": "2.0",
+    "id": 86,
+    "method": "repos.clone.status",
+    "params": {
+      "op": "clo_Cl0neAAAAAAAAAAAAAAAAA"
+    }
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 86,
+    "result": {
+      "op": "clo_Cl0neAAAAAAAAAAAAAAAAA",
+      "state": "done",
+      "host": "ssh_CasaAAAAAAAAAAAAAAAAAA",
+      "name": "tienda",
+      "folder": "/home/me/src/tienda",
+      "error": null,
+      "reason": null
+    }
+  },
+  "examples": [
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 87,
+        "method": "repos.clone.status",
+        "params": {
+          "op": "clo_Cl0neBAAAAAAAAAAAAAAAA"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 87,
+        "result": {
+          "op": "clo_Cl0neBAAAAAAAAAAAAAAAA",
+          "state": "failed",
+          "host": "local",
+          "name": "notas-2",
+          "folder": null,
+          "error": "fatal: could not read Username for 'https://gitlab.com': terminal prompts disabled",
+          "reason": "refused"
+        }
+      }
+    }
+  ],
+  "errors": [
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 88,
+        "method": "repos.clone.status",
+        "params": {
+          "op": "clo_UnknownAAAAAAAAAAAAAA"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 88,
+        "error": {
+          "code": -32000,
+          "message": "no such clone",
+          "data": {
+            "reason": "not_found"
+          }
+        }
+      }
+    }
+  ],
+  "notes": "§10.19: `state` running|done|failed. `done`: `folder` is the new repository (use it as work.create `folder` on that `host`). Kept 1 h after it ends; at most 2 clones at once (`limit`)."
+}

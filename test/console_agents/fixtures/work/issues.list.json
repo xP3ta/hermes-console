@@ -1,0 +1,138 @@
+{
+  "method": "issues.list",
+  "request": {
+    "jsonrpc": "2.0",
+    "id": 35,
+    "method": "issues.list",
+    "params": {
+      "folder": "/home/me/work/tienda",
+      "source": "github",
+      "kind": "issues",
+      "filter": "open",
+      "page": 0
+    }
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 35,
+    "result": {
+      "items": [
+        {
+          "number": 41,
+          "title": "La sesión caduca a las 2 horas",
+          "state": "open",
+          "url": "https://github.com/acme/tienda/issues/41",
+          "labels": [
+            {
+              "name": "bug",
+              "color": "d73a4a"
+            }
+          ],
+          "author": "ana",
+          "created": 1795700000,
+          "updated": 1795790000,
+          "checks": null
+        }
+      ],
+      "more": false
+    }
+  },
+  "errors": [
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 36,
+        "method": "issues.list",
+        "params": {
+          "folder": "/home/me/work/tienda",
+          "source": "gitlab",
+          "kind": "issues",
+          "filter": "open"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 36,
+        "error": {
+          "code": -32000,
+          "message": "glab is not installed on the server",
+          "data": {
+            "reason": "forge_missing"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 37,
+        "method": "issues.list",
+        "params": {
+          "folder": "/home/me/work/tienda",
+          "source": "github",
+          "kind": "prs",
+          "filter": "open"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 37,
+        "error": {
+          "code": -32000,
+          "message": "gh is not signed in on the server",
+          "data": {
+            "reason": "forge_signed_out"
+          }
+        }
+      }
+    }
+  ],
+  "examples": [
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 80,
+        "method": "issues.list",
+        "params": {
+          "work": "wrk_Lg1nF1xAAAAAAAAAAAAAAA",
+          "source": "github",
+          "kind": "prs",
+          "filter": "closed",
+          "page": 0
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 80,
+        "result": {
+          "items": [
+            {
+              "number": 37,
+              "title": "Pedidos duplicados al pagar",
+              "state": "merged",
+              "url": "https://github.com/acme/tienda/pull/37",
+              "labels": [
+                {
+                  "name": "bug",
+                  "color": "d73a4a"
+                }
+              ],
+              "author": "ana",
+              "created": 1795700000,
+              "updated": 1795790000,
+              "checks": {
+                "passed": 3,
+                "failed": 0,
+                "pending": 0,
+                "total": 3
+              }
+            }
+          ],
+          "more": false
+        }
+      },
+      "note": "§10.22: `filter: closed` (issues closed; pull/merge requests closed or merged) and `work` instead of `folder` (any thread, also on an SSH host)"
+    }
+  ],
+  "notes": " §10.22 (`issues_closed`): filter `closed`. (`forges_work`): `work` instead of `folder` in issues.list/view/comment/create, prs.merge, prs.files, prs.diff."
+}

@@ -34,7 +34,7 @@ jobs:
           [[ "$RELEASE_REF_TYPE" == "tag" ]]
           [[ "$GITHUB_REF" == "refs/tags/$RELEASE_TAG" ]]
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
-          echo "d4ca77fba619727e1b824c604c50ade17000a419eb4513d6a606db6200b6f8da  pubspec.lock" \
+          echo "90de607a3f18a7a360891df7d5c4a910ea47f04caf2074dcd437ee5015f5a816  pubspec.lock" \
             | sha256sum --strict -c -
           checkout_commit="$(git rev-parse "$GITHUB_SHA^{commit}")"
           tag_commit="$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")"

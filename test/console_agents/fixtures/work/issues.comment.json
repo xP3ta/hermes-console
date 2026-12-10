@@ -1,0 +1,50 @@
+{
+  "method": "issues.comment",
+  "request": {
+    "jsonrpc": "2.0",
+    "id": 39,
+    "method": "issues.comment",
+    "params": {
+      "folder": "/home/me/work/tienda",
+      "source": "github",
+      "kind": "issues",
+      "number": 41,
+      "body": "Arreglado en #42.",
+      "confirm": true
+    }
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 39,
+    "result": {
+      "url": "https://github.com/acme/tienda/issues/41#issuecomment-1"
+    }
+  },
+  "errors": [
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 40,
+        "method": "issues.comment",
+        "params": {
+          "folder": "/home/me/work/tienda",
+          "source": "github",
+          "kind": "issues",
+          "number": 41,
+          "body": "x"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 40,
+        "error": {
+          "code": -32602,
+          "message": "writing to GitHub needs confirm: true",
+          "data": {
+            "reason": "confirm_required"
+          }
+        }
+      }
+    }
+  ]
+}

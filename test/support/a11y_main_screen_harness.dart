@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -222,8 +223,9 @@ Future<void> expectA11yLayoutUsable(
     }
     expect(tester.takeException(), isNull, reason: name);
 
-    // fh1215: the floating chat header clamps its pill like an app bar
-    // title (1.34x).
+    // fh1215: the floating chat header clamps its text like an app bar
+    // title (1.34x); tramo 11: its title, which took the pill's place.
+    // [expectA11yChatHeaderUsable] checks that clamp is the header's own.
     final inAppBar =
         find
             .ancestor(of: target, matching: find.byType(AppBar))
@@ -305,6 +307,93 @@ Future<void> expectA11yLayoutUsable(
         reason: '$name $rect overlaps ${other.key} $otherRect',
       );
     }
+  }
+}
+
+/// Tramo 11 (the owner): the chat's header is a title centred between two
+/// capsules (the menu; [Vistas] [Ajustes]); no pill, no face, no island at
+/// rest. What `'header pill'` proved in [expectA11yLayoutUsable] (the
+/// header says who you talk to, on screen, at the header's text size)
+/// this proves of the title, and that the capsule buttons are there to be
+/// touched:
+///
+/// * the title is drawn, not only said to a screen reader (the header
+///   drops it, keeping its semantics, where it would not fit);
+/// * the chat's own title ([a11ySession]), on one line. Carril J
+///   (ae85a029, b57e9bab: «a long title at 360 dp: the same title, cut on
+///   one line»): the title is the chat's, of any length, no longer the
+///   profile's short name, so one too long for the room between the
+///   capsules is cut by its ellipsis, never wrapped or clipped; a screen
+///   reader still hears it whole, as a header;
+/// * at the reader's text size up to the header's clamp
+///   ([FloatingChatHeader.maxTextScale]), never below it;
+/// * its touch target is 48 dp high (tramo 15);
+/// * the menu (alone in its capsule) is touched on 48×48 (tramo 16); the
+///   panel and Ajustes (which opens «Buscar»), side by side in theirs, are
+///   touched 48 high on their 44 width (ronda 150, one pattern for both).
+///
+/// Visibility, hit testing and overlaps are [expectA11yLayoutUsable]'s:
+/// name the title and the buttons among its targets.
+Future<void> expectA11yChatHeaderUsable(
+  WidgetTester tester, {
+  double textScale = 2,
+}) async {
+  expect(
+    find.byKey(const ValueKey('chat-header-title-hidden')),
+    findsNothing,
+    reason: 'the header title is only said to a screen reader, not drawn',
+  );
+  final title = find.byKey(const ValueKey('chat-header-title'));
+  expect(title, findsOneWidget, reason: 'header title is not on screen');
+  final paragraph = tester.renderObject<RenderParagraph>(title);
+  final text = paragraph.text.toPlainText();
+  final whole = a11ySession().title;
+  expect(text, whole, reason: 'header title is not the chat\'s title');
+  expect(paragraph.maxLines, 1, reason: 'header title "$text" wraps');
+  if (paragraph.didExceedMaxLines) {
+    expect(
+      paragraph.overflow,
+      TextOverflow.ellipsis,
+      reason: 'header title "$text" is cut without its ellipsis',
+    );
+    final semantics = tester.ensureSemantics();
+    try {
+      await tester.pump();
+      expect(
+        tester.getSemantics(title),
+        isSemantics(label: whole, isHeader: true),
+        reason: 'a screen reader does not hear the whole cut title',
+      );
+    } finally {
+      semantics.dispose();
+    }
+  }
+  final scale = math.min(textScale, FloatingChatHeader.maxTextScale);
+  expect(
+    paragraph.textScaler.scale(14) / 14,
+    greaterThanOrEqualTo(scale - 0.01),
+    reason:
+        'header title "$text" renders with ${paragraph.textScaler}, '
+        'not at ${scale}x text',
+  );
+  expect(
+    tester
+        .getSize(find.byKey(const ValueKey('chat-header-title-target')))
+        .height,
+    greaterThanOrEqualTo(48),
+    reason: 'header title touch target',
+  );
+  for (final (key, width, height) in const [
+    ('chat-menu-button', 48.0, 48.0),
+    ('chat-views-button', 44.0, 48.0),
+    ('chat-settings-button', 44.0, 48.0),
+  ]) {
+    final button = find.byKey(ValueKey(key));
+    expect(button, findsOneWidget, reason: '$key is not on screen');
+    expect(button.hitTestable(), findsOneWidget, reason: '$key is covered');
+    final size = tester.getSize(button);
+    expect(size.width, greaterThanOrEqualTo(width), reason: '$key width');
+    expect(size.height, greaterThanOrEqualTo(height), reason: '$key height');
   }
 }
 

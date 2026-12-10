@@ -681,8 +681,13 @@ class RichNotificationBuilder {
         ).toMap(),
       ],
       'actions': [for (final a in actions) a.toMap()],
-      // Lock screen: who, and that it waits. Never the command.
+      // Lock screen: who, and that it waits. Never the command, nor the
+      // chat's or room's title: a plain card from [botName], with no
+      // conversation (its title and its shortcut's label are the chat's).
       'publicTitle': botName,
+      'publicConversationTitle': botName,
+      'publicIsGroup': false,
+      'publicShortcut': false,
       'publicText': t.publicNeedsYou,
       'openPayload': open.toPayload(),
       'actionPayload': action.encode(),
@@ -754,7 +759,12 @@ class RichNotificationBuilder {
           ).toMap(),
         RichAction('open', t.actOpen).toMap(),
       ],
+      // Lock screen: as an approval, who and that it asks; never the
+      // question nor the chat's or room's title.
       'publicTitle': botName,
+      'publicConversationTitle': botName,
+      'publicIsGroup': false,
+      'publicShortcut': false,
       'publicText': t.publicNeedsYou,
       'openPayload': open.toPayload(),
       'actionPayload': ?answerAction?.encode(),
@@ -841,6 +851,10 @@ class RichNotificationBuilder {
         RichAction('open', openLabel ?? t.actOpen).toMap(),
       ],
       'publicTitle': lockName,
+      // The lock-screen conversation is titled the same: a chat's own title
+      // stays off it (review 4 M-3); a room, with no [publicTitle], keeps
+      // its name.
+      'publicConversationTitle': lockName,
       'publicText': switch (accent) {
         RichAccent.done => t.publicDone,
         RichAccent.failed => t.publicFailed,
@@ -861,9 +875,12 @@ class RichNotificationBuilder {
   /// The end of a chat turn found by the background check (the app's socket
   /// was cut): one silent card titled «xPeta · terminó»
   /// ([liveTurnFinishedCopy]) at [tag]/[id], the address the chat's reply
-  /// notice uses, so one replaces the other instead of stacking. The chat's
-  /// conversation keeps its own name ([conversationTitle]; the agent's when
-  /// content is hidden) and the lock screen shows only who and «Terminó».
+  /// notice uses, so one replaces the other instead of stacking. With content
+  /// shown it says [line] (the reply, already shaped by
+  /// `notificationExpandedText`) under the chat's title; with no line, the
+  /// chat's title. The chat's conversation keeps its own name
+  /// ([conversationTitle]; the agent's when content is hidden) and the lock
+  /// screen shows only who and «Terminó».
   Map<String, Object?> turnFinished({
     required String? tag,
     required int id,
@@ -874,6 +891,7 @@ class RichNotificationBuilder {
     required bool hideSensitive,
     required NotificationOpen open,
     required int nowMs,
+    String line = '',
     NotificationActionPayload? action,
     String? iconPath,
     String? shortcutIconPath,
@@ -885,6 +903,7 @@ class RichNotificationBuilder {
       hideSensitive: hideSensitive,
     );
     final named = hideSensitive ? '' : plainNotificationText(chatTitle, max: 80);
+    final reply = hideSensitive ? '' : line.trim();
     final args = conversation(
       tag: tag ?? '',
       conversationId: conversationId,
@@ -896,7 +915,7 @@ class RichNotificationBuilder {
         RichMessage(
           senderKey: 'hermes:$ownerKey',
           senderName: copy.title,
-          text: copy.body,
+          text: reply.isEmpty ? copy.body : reply,
           iconPath: iconPath,
           timeMs: nowMs,
         ),
@@ -905,6 +924,8 @@ class RichNotificationBuilder {
       action: action,
       extraActions: [RichAction('read', t.actMarkRead)],
       accent: RichAccent.done,
+      // The reply takes the body: the chat it belongs to stays named.
+      subText: reply.isEmpty || named.isEmpty ? null : named,
       publicTitle: copy.who,
       shortcutIconPath: shortcutIconPath,
     );
@@ -965,7 +986,10 @@ class RichNotificationBuilder {
         if (!hideSensitive || a.id == 'open') a.toMap(),
     ],
     'subText': ?subText,
+    // Lock screen: only who and the state, never the job's, goal's or
+    // task's name (the conversation title of the private card).
     'publicTitle': senderName,
+    'publicConversationTitle': senderName,
     'publicText': switch (accent) {
       RichAccent.done => t.publicDone,
       RichAccent.failed => t.publicFailed,

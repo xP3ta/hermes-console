@@ -327,6 +327,12 @@ void main() {
     }
   }
 
+  test('English keeps the 1.4.4 plural of the short command count', () {
+    final s = lookupStrings(const Locale('en'));
+    expect(s.turnLineCommandsShort(1), '1 cmd');
+    expect(s.turnLineCommandsShort(2), '2 cmds');
+  });
+
   test('the abbreviated counts exist in the nine languages', () {
     for (final locale in Strings.supportedLocales) {
       final s = lookupStrings(locale);

@@ -66,9 +66,21 @@ void main() {
   });
 
   test('every swept site renders the Console loader', () {
+    // WorkLoading (the second-level screens' shared loading state) is the
+    // Console loader too.
+    expect(
+      File(
+        'lib/core/console_agents/ui/work/work_chrome.dart',
+      ).readAsStringSync(),
+      contains('ConsoleLoader.'),
+    );
     for (final path in _sites) {
       final src = File(path).readAsStringSync();
-      expect(src, contains('ConsoleLoader.'), reason: path);
+      expect(
+        src.contains('ConsoleLoader.') || src.contains('WorkLoading('),
+        isTrue,
+        reason: path,
+      );
     }
   });
 

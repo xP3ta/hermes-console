@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../models/git_review.dart';
 import 'desktop_control_gateway.dart';
 import 'git_review_gateway.dart';
+import 'git_turn_baselines.dart';
 
 /// Last repository status read per connection and folder: the notch's Git
 /// pill shows it (number of changed files) without asking the server again.
@@ -48,9 +49,13 @@ final class GitStatusCache extends ChangeNotifier {
     final known = _byRepo.containsKey(key);
     final before = _byRepo[key];
     _byRepo[key] = status;
+    // L11: the chat's header says the branch, so another branch (or a
+    // detached HEAD) with the same count is news too.
     if (!known ||
         (before == null) != (status == null) ||
-        before?.changed != status?.changed) {
+        before?.changed != status?.changed ||
+        before?.branch != status?.branch ||
+        before?.detached != status?.detached) {
       notifyListeners();
     }
     return true;
@@ -91,6 +96,17 @@ final class GitStatusCache extends ChangeNotifier {
       // panel it offered goes.
       if (gateway.gitReviewKnownUnsupported) notifyListeners();
     }
+  }
+
+  /// Forgets what was read of the folder: those who count it go back to
+  /// their own count until it is read again.
+  void forget(String connectionId, String repoPath) {
+    final key = _key(connectionId, repoPath);
+    // A read in flight started before: it would say the old count.
+    beginRead(connectionId, repoPath);
+    if (!_byRepo.containsKey(key)) return;
+    _byRepo.remove(key);
+    notifyListeners();
   }
 
   @visibleForTesting
@@ -156,12 +172,15 @@ class GitReviewController extends ChangeNotifier {
     required this.connectionId,
     required this.repoPath,
     GitStatusCache? cache,
-  }) : _cache = cache ?? GitStatusCache.instance;
+    GitTurnBaselines? baselines,
+  }) : _cache = cache ?? GitStatusCache.instance,
+       _baselines = baselines ?? GitTurnBaselines.instance;
 
   final HermesGitReviewGateway gateway;
   final String connectionId;
   final String repoPath;
   final GitStatusCache _cache;
+  final GitTurnBaselines _baselines;
 
   GitReviewPhase _phase = GitReviewPhase.loading;
   GitReviewPhase get phase => _phase;
@@ -207,10 +226,45 @@ class GitReviewController extends ChangeNotifier {
   GitReviewScope get scope => _scope;
   bool get isUncommittedScope => _scope == GitReviewScope.uncommitted;
 
+  /// The «último turno» scope needs the gateway's last-turn reads, and a
+  /// server that has them: on one whose `rev-parse` answered 404 the scope
+  /// would only say this phone was not listening (review 3 F2-1).
+  bool get supportsLastTurn {
+    final reads = gateway;
+    if (reads is! HermesGitLastTurnGateway) return false;
+    // Dart does not promote to an unrelated interface, hence the cast.
+    return reads is! HermesGitLastTurnSupport ||
+        !(reads as HermesGitLastTurnSupport).gitLastTurnKnownUnsupported;
+  }
+
+  /// The gateway's last-turn reads, when it has them (Dart does not promote
+  /// to an unrelated interface, hence the cast behind the check).
+  HermesGitLastTurnGateway? get _lastTurnReads {
+    final reads = gateway;
+    return reads is HermesGitLastTurnGateway
+        ? reads as HermesGitLastTurnGateway
+        : null;
+  }
+
+  /// The sha the last-turn scope compares against: the HEAD captured when
+  /// the last turn began in this folder, or null when this phone was not
+  /// listening then (the scope is then empty, never a guessed diff).
+  String? get lastTurnBase => _baselines.baseFor(connectionId, repoPath);
+
+  /// The last-turn scope is selected and has no base to compare against.
+  bool get lastTurnWithoutBase =>
+      _scope == GitReviewScope.lastTurn && lastTurnBase == null;
+
+  /// The base the shown list was read with.
+  String? _usedBase;
+  String? get shownBase => _usedBase;
+
   /// Changes the scope and re-reads the list.
   Future<void> setScope(GitReviewScope scope) async {
     if (scope == _scope) return;
+    if (scope == GitReviewScope.lastTurn && !supportsLastTurn) return;
     _scope = scope;
+    _usedBase = null;
     _files = const [];
     _notify();
     await refresh();
@@ -231,7 +285,17 @@ class GitReviewController extends ChangeNotifier {
     _notify();
     try {
       final statusRead = gateway.gitRepoStatus(repoPath);
-      final listRead = gateway.gitReviewList(repoPath, scope: _scope);
+      final base = _scope == GitReviewScope.lastTurn ? lastTurnBase : null;
+      final lastTurnReads = _lastTurnReads;
+      final Future<GitReviewList> listRead;
+      if (_scope != GitReviewScope.lastTurn) {
+        listRead = gateway.gitReviewList(repoPath, scope: _scope);
+      } else if (base != null && lastTurnReads != null) {
+        listRead = lastTurnReads.gitReviewListSince(repoPath, base);
+      } else {
+        // No base: nothing to ask the server, nothing to show.
+        listRead = Future.value(const GitReviewList(files: []));
+      }
       // Both reads run at once. When the status read fails (or says "not a
       // repository") the list read is never awaited, and its own failure
       // would escape as an unhandled error: give it a listener now. Awaiting
@@ -252,6 +316,7 @@ class GitReviewController extends ChangeNotifier {
       _cache.recordRead(ticket, connectionId, repoPath, status);
       _status = status;
       _files = list.files;
+      _usedBase = base;
       _failure = null;
       _phase = GitReviewPhase.ready;
     } on DesktopControlFailure catch (failure) {
@@ -274,8 +339,15 @@ class GitReviewController extends ChangeNotifier {
 
   /// One file's diff; the file's [GitReviewFile.staged] picks the staged or
   /// the working-tree side, as in Desktop.
-  Future<GitReviewDiff> diffOf(GitReviewFile file) async =>
-      gateway.gitReviewDiff(repoPath, file, scope: _scope);
+  Future<GitReviewDiff> diffOf(GitReviewFile file) async {
+    if (_scope == GitReviewScope.lastTurn) {
+      final base = _usedBase;
+      final lastTurnReads = _lastTurnReads;
+      if (base == null || lastTurnReads == null) return const GitReviewDiff();
+      return lastTurnReads.gitReviewDiffSince(repoPath, file, base);
+    }
+    return gateway.gitReviewDiff(repoPath, file, scope: _scope);
+  }
 
   /// Desktop's per-file stage / unstage toggle, then a re-read.
   Future<void> toggleStaged(GitReviewFile file) async {

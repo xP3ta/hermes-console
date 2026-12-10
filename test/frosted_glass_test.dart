@@ -1,10 +1,12 @@
 // Q9-CHAT5 v2 (the owner): the glass of what floats, and the rules on its cost,
-// as requirements. (1) a moderate blur, the light veil does the effect;
-// (2) ONE blurring layer per zone; (3) every frosted surface in its own
-// repaint boundary; (4) without blur (low end, battery saver, the system's
-// blur switch, reduced motion, high contrast standing for reduced
-// transparency) the veil, a hairline and a shadow; (6) a mid or low range
-// device has no blur by default until the measured cost says otherwise.
+// as requirements. solido-1459 (the owner: solid surfaces like the official app,
+// the same on every phone): no surface blurs any more, on any device, in any
+// zone. (1) the glass is the light veil laid on the page, opaque, with its
+// hairline; (2) no blurring layer in any zone; (3) every frosted surface in
+// its own repaint boundary; (4) the same solid look whatever the device or
+// the person asked for (low end, battery saver, the system's blur switch,
+// reduced motion, high contrast), with no shadow; (6) the device report is
+// still read and logged.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -66,6 +68,31 @@ Widget _glass(
 /// Backdrop layers actually pushed to the compositor (what costs raster).
 int _backdropLayers(WidgetTester tester) =>
     tester.layers.whereType<BackdropFilterLayer>().length;
+
+/// solido-1459, solido-1464: what every glass surface wears, on any
+/// device: the chrome's opaque surface, no veil laid on the page.
+final _solid = HermesChrome.of(_colors).opaque;
+
+/// solido-1459: no blur anywhere: no layer pushed, no filter in the tree.
+void _expectNoBlur(WidgetTester tester) {
+  expect(_backdropLayers(tester), 0);
+  expect(find.byType(BackdropFilter), findsNothing);
+}
+
+/// solido-1459: the surface [id] is solid: the veil laid on the page, its
+/// hairline, no shadow.
+void _expectSolid(WidgetTester tester, String id) {
+  final surface = _surface(tester, id);
+  expect(surface.color, _solid, reason: id);
+  expect(surface.color!.a, 1, reason: '$id: nothing reads through');
+  expect(
+    (surface.border! as Border).top.color,
+    HermesChrome.of(_colors).line,
+    reason: id,
+  );
+  expect(_shadow(tester, id), HermesChrome.floatingShadow, reason: id);
+  expect(_shadow(tester, id), isEmpty, reason: id);
+}
 
 BoxDecoration _surface(WidgetTester tester, String id) =>
     tester
@@ -163,8 +190,12 @@ void main() {
         );
         await tester.pump();
         expect(tester.takeException(), isNull);
-        expect(_backdropLayers(tester), 1);
+        // solido-1459: the zone still has an owner, but nothing blurs.
+        _expectNoBlur(tester);
         final beforeOwner = ownerKey.currentState;
+        bool retainedOwns() =>
+            FrostedZones.owns(ownerKey.currentState! as FrostedZoneMember);
+        expect(retainedOwns(), isFalse, reason: 'old-high owns the zone');
         final beforeField = tester.state(find.byKey(fieldKey));
         final selection = controller.selection;
 
@@ -187,7 +218,8 @@ void main() {
         );
         await tester.pump();
         expect(tester.takeException(), isNull);
-        expect(_backdropLayers(tester), 1);
+        _expectNoBlur(tester);
+        expect(retainedOwns(), isFalse, reason: 'the competitor owns it');
         expect(ownerKey.currentState, same(beforeOwner));
         expect(tester.state(find.byKey(fieldKey)), same(beforeField));
         expect(controller.text, 'borrador conservado');
@@ -201,7 +233,8 @@ void main() {
         );
         await tester.pump();
         expect(tester.takeException(), isNull);
-        expect(_backdropLayers(tester), 1);
+        _expectNoBlur(tester);
+        expect(retainedOwns(), isTrue, reason: 'eligible again, still solid');
         expect(ownerKey.currentState, same(beforeOwner));
         expect(tester.state(find.byKey(fieldKey)), same(beforeField));
         expect(controller.selection, selection);
@@ -215,33 +248,37 @@ void main() {
         );
         await tester.pump();
         expect(tester.takeException(), isNull);
-        expect(_backdropLayers(tester), 1, reason: 'no inactive ghost owner');
+        _expectNoBlur(tester);
+        expect(
+          FrostedZones.owns(
+            tester.state(find.byKey(const ValueKey('fresh')))
+                as FrostedZoneMember,
+          ),
+          isTrue,
+          reason: 'no inactive ghost owner',
+        );
+        _expectSolid(tester, 'fresh');
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump();
       },
     );
   }
 
-  testWidgets('(1) a moderate blur under the chrome\'s light veil, with '
-      'its hairline', (tester) async {
+  testWidgets('(1) solido-1459: the chrome\'s light veil laid on the page, '
+      'opaque, with its hairline; no blur', (tester) async {
+    // The token stays; nothing uses it to blur.
     expect(FrostedBackdrop.glassSigma, inInclusiveRange(16, 20));
     await tester.pumpWidget(_host(_glass('g')));
-    expect(_backdropLayers(tester), 1);
-    final filter = tester.widget<BackdropFilter>(find.byType(BackdropFilter));
-    expect(filter.enabled, isTrue);
-    final surface = _surface(tester, 'g');
-    expect(surface.color, FrostedBackdrop.glassVeil(_colors));
-    expect(surface.color!.a, lessThan(1), reason: 'a veil, not a wall');
+    _expectNoBlur(tester);
+    _expectSolid(tester, 'g');
     expect(
-      (surface.border! as Border).top.color,
-      HermesChrome.of(_colors).line,
+      _surface(tester, 'g').color,
+      isNot(FrostedBackdrop.glassVeil(_colors)),
     );
-    // Blurred, it needs no shadow to float.
-    expect(_shadow(tester, 'g'), isEmpty);
   });
 
-  testWidgets('(2) one blurring layer per zone: the highest priority blurs, '
-      'the others keep the translucent veil', (tester) async {
+  testWidgets('(2) solido-1459: no blurring layer in a zone; every surface, '
+      'whatever its priority, is solid', (tester) async {
     await tester.pumpWidget(
       _host(
         Column(
@@ -255,20 +292,12 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(_backdropLayers(tester), 1, reason: 'one blur at the foot');
-    BackdropFilter filterOf(String id) => tester.widget<BackdropFilter>(
-      find.descendant(
-        of: find.byKey(ValueKey(id)),
-        matching: find.byType(BackdropFilter),
-      ),
-    );
-    expect(filterOf('status').enabled, isTrue);
-    expect(filterOf('step').enabled, isFalse);
-    expect(filterOf('dock').enabled, isFalse);
-    expect(_surface(tester, 'step').color, HermesChrome.of(_colors).fill);
-    expect(_surface(tester, 'step').color!.a, lessThan(1));
+    _expectNoBlur(tester);
+    for (final id in ['step', 'status', 'dock']) {
+      _expectSolid(tester, id);
+    }
 
-    // The one that blurred goes: another of the zone takes the blur.
+    // The highest priority goes: the others stay solid, none blurs.
     await tester.pumpWidget(
       _host(
         Column(
@@ -281,14 +310,13 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(_backdropLayers(tester), 1);
-    expect(filterOf('step').enabled, isTrue);
-    expect(filterOf('dock').enabled, isFalse);
+    _expectNoBlur(tester);
+    _expectSolid(tester, 'step');
+    _expectSolid(tester, 'dock');
   });
 
-  testWidgets('(2) surfaces of no zone, or of different zones, each blur', (
-    tester,
-  ) async {
+  testWidgets('(2) solido-1459: surfaces of no zone, or of different zones, '
+      'are each solid; none blurs', (tester) async {
     await tester.pumpWidget(
       _host(
         Column(
@@ -301,11 +329,13 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(_backdropLayers(tester), 2);
+    _expectNoBlur(tester);
+    _expectSolid(tester, 'a');
+    _expectSolid(tester, 'b');
   });
 
-  testWidgets('(2) a surface on a route covered by another never keeps the '
-      'blur from the one on screen (two chats, REVIEW-Q9-CHAT5)', (
+  testWidgets('(2) solido-1459: a surface on a route covered by another and '
+      'the one on screen are both solid (two chats, REVIEW-Q9-CHAT5)', (
     tester,
   ) async {
     final navigator = GlobalKey<NavigatorState>();
@@ -336,25 +366,14 @@ void main() {
     );
     await tester.pumpAndSettle();
     await tester.pump();
-    final second = tester.widget<BackdropFilter>(
-      find.descendant(
-        of: find.byKey(const ValueKey('second')),
-        matching: find.byType(BackdropFilter),
-      ),
-    );
-    expect(second.enabled, isTrue, reason: 'the chat on screen blurs');
-    expect(_backdropLayers(tester), 1);
-    // Back on the first chat, it blurs again.
+    _expectNoBlur(tester);
+    _expectSolid(tester, 'second');
+    // Back on the first chat, it is solid too.
     navigator.currentState!.pop();
     await tester.pumpAndSettle();
     await tester.pump();
-    final first = tester.widget<BackdropFilter>(
-      find.descendant(
-        of: find.byKey(const ValueKey('first')),
-        matching: find.byType(BackdropFilter),
-      ),
-    );
-    expect(first.enabled, isTrue);
+    _expectNoBlur(tester);
+    _expectSolid(tester, 'first');
   });
 
   testWidgets('(3) without blur (sigma 0) a surface is in a boundary too', (
@@ -406,18 +425,29 @@ void main() {
         matching: find.byKey(const ValueKey('frosted-backdrop-boundary')),
       );
       expect(boundary, findsOneWidget);
+      // solido-1459: the same boundary and clip, no filter inside.
       expect(
         find.descendant(of: boundary, matching: find.byType(BackdropFilter)),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: boundary, matching: find.byType(ClipRRect)),
         findsOneWidget,
       );
       expect(tester.widget(boundary), isA<RepaintBoundary>());
+      _expectSolid(tester, id);
     }
+    expect(_backdropLayers(tester), 0);
   });
 
   for (final (name, motion, contrast, arrange)
       in <(String, bool, bool, void Function())>[
         ('reduced motion', true, false, () {}),
-        ('high contrast (reduced transparency)', false, true, () {}),
+        // r150-contraste (the owner): the system's high contrast no longer changes
+        // the look (HermesContrast.isHigh is always false). The veil without
+        // blur below still holds because every surface is solid anyway
+        // (solido-1459), not because of high contrast.
+        ('high contrast (ignored: solid anyway)', false, true, () {}),
         (
           'a low-RAM device or battery saver',
           false,
@@ -432,7 +462,7 @@ void main() {
         ),
       ]) {
     testWidgets('(4) $name: no blur; the veil laid on the page, the '
-        'hairline and the chrome\'s shadow', (tester) async {
+        'hairline and no shadow (solido-1459)', (tester) async {
       arrange();
       await tester.pumpWidget(
         _host(
@@ -444,23 +474,19 @@ void main() {
       await tester.pump();
       expect(_backdropLayers(tester), 0);
       final surface = _surface(tester, 'g');
-      expect(
-        surface.color,
-        Color.alphaBlend(
-          FrostedBackdrop.glassVeil(_colors),
-          _colors.background,
-        ),
-      );
+      // solido-1464: the chrome's opaque surface, not the veil on the page.
+      expect(surface.color, HermesChrome.of(_colors).opaque);
       expect(surface.color!.a, 1, reason: 'nothing reads through');
       expect(surface.border, isNotNull);
-      expect(_shadow(tester, 'g'), HermesChrome.of(_colors).shadow);
-      expect(_shadow(tester, 'g'), isNotEmpty);
+      // solido-1459: what floats over a chat has no shadow.
+      expect(_shadow(tester, 'g'), HermesChrome.floatingShadow);
+      expect(_shadow(tester, 'g'), isEmpty);
+      _expectSolid(tester, 'g');
     });
   }
 
-  testWidgets('(4) a policy change keeps what sits on the glass', (
-    tester,
-  ) async {
+  testWidgets('(4) a policy change keeps what sits on the glass, and the '
+      'glass solid (solido-1459)', (tester) async {
     final field = GlobalKey<EditableTextState>();
     final controller = TextEditingController(text: 'a medio escribir');
     addTearDown(controller.dispose);
@@ -480,13 +506,18 @@ void main() {
       ),
     );
     final before = tester.state(find.byType(EditableText));
+    _expectNoBlur(tester);
+    _expectSolid(tester, 'g');
     FrostedBackdropPolicy.blurAllowed.value = false;
     await tester.pump();
-    expect(_backdropLayers(tester), 0);
+    _expectNoBlur(tester);
+    _expectSolid(tester, 'g');
     expect(identical(tester.state(find.byType(EditableText)), before), isTrue);
     FrostedBackdropPolicy.blurAllowed.value = true;
     await tester.pump();
-    expect(_backdropLayers(tester), 1);
+    // Blur allowed again: still solid.
+    _expectNoBlur(tester);
+    _expectSolid(tester, 'g');
     expect(identical(tester.state(find.byType(EditableText)), before), isTrue);
   });
 

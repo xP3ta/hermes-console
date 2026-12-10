@@ -8,6 +8,14 @@
 // [redactLogLine] antes de imprimirse; en debug no se toca nada.
 import 'package:flutter/foundation.dart';
 
+// Credenciales en una query: el ticket de un solo uso del WebSocket de
+// Console Agents (`/v1/ws?ticket=`, 1.5.0), el `?token=` del socket heredado
+// del Dashboard y un `access_token`. Va antes que [_url] porque también tapa
+// rutas sin esquema (`/v1/ws?ticket=…`) que [_url] no ve.
+final RegExp _querySecret = RegExp(
+  r'([?&](?:ticket|token|access_token)=)[^&\s#"<>]+',
+  caseSensitive: false,
+);
 final RegExp _url = RegExp(r'\b[a-zA-Z][a-zA-Z0-9+.-]*://[^\s<>"]+');
 final RegExp _mail = RegExp(r'[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}');
 final RegExp _ipv4 = RegExp(r'\b(?:\d{1,3}\.){3}\d{1,3}\b');
@@ -21,9 +29,11 @@ final RegExp _hasLetter = RegExp(r'[A-Za-z]');
 /// Longitud máxima de una línea de log en release.
 const int kReleaseLogMaxChars = 320;
 
-/// Quita de [line] URLs, correos, IPs y tokens largos y la acorta.
+/// Quita de [line] credenciales de query, URLs, correos, IPs y tokens largos
+/// y la acorta.
 String redactLogLine(String line) {
   var out = line
+      .replaceAllMapped(_querySecret, (m) => '${m[1]}<secret>')
       .replaceAll(_url, '<url>')
       .replaceAll(_mail, '<email>')
       .replaceAll(_ipv6, '<ip>')

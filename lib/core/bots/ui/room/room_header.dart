@@ -102,12 +102,12 @@ class RoomHeaderBar extends StatelessWidget {
     final said = line ?? status;
     // How long the one replying has been at it: after the room's name at
     // rest, and at the end of the line that says who replies.
-    final clock = elapsed == null || idle
+    Widget? clockOf(Key key) => elapsed == null || idle
         ? null
         : ExcludeSemantics(
             child: Text(
               elapsed!,
-              key: const ValueKey('room-header-elapsed'),
+              key: key,
               maxLines: 1,
               style: TextStyle(
                 fontSize: 12,
@@ -118,8 +118,25 @@ class RoomHeaderBar extends StatelessWidget {
               ),
             ),
           );
+    final clock = clockOf(const ValueKey('room-header-elapsed'));
     return FloatingChatHeader(
       key: const ValueKey('room-header-bar'),
+      // barra-1463 tramo 12 (the owner): the chat's header of tramo 11, the
+      // room's logo (its avatar, or its members' faces) and name in one
+      // plain line between the capsules; no pill. The island only says the
+      // room's events (who replies, how long), in the top lane.
+      title: name,
+      // What the pill at rest said after the name and to a screen reader.
+      titleTrailing: clockOf(const ValueKey('room-header-title-elapsed')),
+      titleSemanticsLabel: status.isEmpty ? name : '$name. $status',
+      titleLogo:
+          roomAvatar ??
+          RoomFaceCluster(
+            members: members,
+            states: states,
+            profileFor: profileFor,
+            avatarCache: avatarCache,
+          ),
       // The chat's header treatment (chat_screen.dart): the composer's
       // glass, one strip with its soft fade, and the solid header only
       // where the blur policy says no. Without it a room painted an opaque
@@ -159,6 +176,7 @@ class RoomHeaderBar extends StatelessWidget {
           ),
       pill: ChatIsland(
         key: const ValueKey('room-header'),
+        restHidden: true,
         name: name,
         status: idle ? IslandStatus.idle : tone.islandStatus,
         // Who is in the room and how the last round ended is for the screen

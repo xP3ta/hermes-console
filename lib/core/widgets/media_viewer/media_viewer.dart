@@ -4,13 +4,12 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../design/hermes_design.dart';
-import '../../design/glass_strip.dart';
-import '../../design/liquid_glass.dart';
 import '../../design/liquid_sheen.dart';
 import '../../feedback/feedback_policy.dart';
 import '../../services/artifact_media.dart';
@@ -30,7 +29,6 @@ import '../attachment_card.dart'
         shareMediaFile;
 import '../chat_content_thumbnail.dart' show artifactFetchReason;
 import '../console_loader.dart';
-import '../frosted_backdrop.dart';
 import '../generated_video_card.dart';
 import '../hermes_ui.dart' show HermesPrimaryButton, HermesSecondaryButton;
 import '../save_to_device_feedback.dart' show saveFileToDevice;
@@ -124,10 +122,20 @@ Future<void> showMediaViewer(
   );
 }
 
-/// Desktop's zoom range and button step (`use-zoom-pan.ts`).
-const double _minScale = 0.25;
+/// Zoom range of the image viewer (carril M: fuera el mando central − / + y
+/// su paso fijo; el zoom se hace con los dedos, doble toque o acciones de
+/// accesibilidad).
+///
+/// El reposo mínimo es el encaje exacto (`_fitScale = 1.0`). Durante el
+/// pellizco se permite una ligera compresión elástica hasta `_minPinchScale`
+/// que al soltar vuelve sola a `1.0×` en vez de dejar la foto flotando en
+/// 0,25×.
+const double _fitScale = 1.0;
+const double _minPinchScale = 0.72;
 const double _maxScale = 8;
-const double _buttonStep = 1.25;
+const double _fitScaleThreshold = 1.01;
+const double _doubleTapScale = 3.0;
+const double _a11yZoomStep = 1.5;
 
 /// A picture is decoded at most at this side (and at twice the stage)
 /// until it is zoomed past [_fullResolutionScale]: a 8000×6000 photo is not
@@ -225,6 +233,11 @@ class _MediaViewerScreenState extends State<MediaViewerScreen> {
   final ScrollController _strip = ScrollController();
   late int _index = widget.initialIndex;
   bool _zoomed = false;
+  bool _pinching = false;
+
+  /// The details card, shown only when asked (L6·3): closed, the picture
+  /// has the whole stage.
+  bool _details = false;
   final Map<int, _Slot> _slots = {};
   final Map<int, TransformationController> _transforms = {};
   final Set<int> _autoplay = {};
@@ -235,9 +248,6 @@ class _MediaViewerScreenState extends State<MediaViewerScreen> {
   final List<int> _stripQueue = [];
   int _stripRunning = 0;
   bool _stripPumpScheduled = false;
-
-  /// Size of the pages, the zoom buttons' centre.
-  Size _stage = Size.zero;
 
   int get _count => widget.items.length;
   MediaViewerItem get _item => widget.items[_index];
@@ -415,6 +425,7 @@ class _MediaViewerScreenState extends State<MediaViewerScreen> {
     setState(() {
       _index = index;
       _zoomed = false;
+      _pinching = false;
       // «Reproducir» starts a clip once; coming back to it does not.
       _autoplay.clear();
     });
@@ -425,6 +436,10 @@ class _MediaViewerScreenState extends State<MediaViewerScreen> {
 
   void _setZoomed(bool zoomed) {
     if (zoomed != _zoomed) setState(() => _zoomed = zoomed);
+  }
+
+  void _setPinching(bool pinching) {
+    if (pinching != _pinching) setState(() => _pinching = pinching);
   }
 
   void _close() => unawaited(Navigator.of(context).maybePop());
@@ -456,28 +471,6 @@ class _MediaViewerScreenState extends State<MediaViewerScreen> {
     _strip.jumpTo(
       centred.clamp(position.minScrollExtent, position.maxScrollExtent),
     );
-  }
-
-  /// Zooms the image on screen around its centre, as Desktop's buttons.
-  void _zoomBy(double factor) {
-    final transform = _transform(_index);
-    final scale = transform.value.getMaxScaleOnAxis();
-    final next = (scale * factor).clamp(_minScale, _maxScale);
-    if (next == scale) return;
-    final f = next / scale;
-    final cx = _stage.width / 2;
-    final cy = _stage.height / 2;
-    final around = Matrix4.identity()
-      ..translateByDouble(cx, cy, 0, 1)
-      ..scaleByDouble(f, f, 1, 1)
-      ..translateByDouble(-cx, -cy, 0, 1);
-    transform.value = around.multiplied(transform.value);
-    _setZoomed((next - 1).abs() > 0.01);
-  }
-
-  void _resetZoom() {
-    _transform(_index).value = Matrix4.identity();
-    _setZoomed(false);
   }
 
   // ---- Actions -----------------------------------------------------------
@@ -608,16 +601,18 @@ class _MediaViewerScreenState extends State<MediaViewerScreen> {
           Positioned.fill(child: _entering(_Scrim(onTap: _close))),
           SafeArea(
             child: Padding(
+              // L6·3: thin margins, so the picture is as wide as the screen
+              // allows (8 dp a side, sheet and card together).
               padding: const EdgeInsets.fromLTRB(
-                HermesSpace.x2,
+                HermesSpace.x1,
                 _sheetTop,
-                HermesSpace.x2,
-                HermesSpace.x2,
+                HermesSpace.x1,
+                HermesSpace.x1,
               ),
               child: _rising(
                 _DragToClose(
                   onClose: _close,
-                  enabled: !_zoomed,
+                  enabled: !_zoomed && !_pinching,
                   child: _sheet(context),
                 ),
               ),
@@ -670,10 +665,10 @@ class _MediaViewerScreenState extends State<MediaViewerScreen> {
           child: LayoutBuilder(
             builder: (context, box) => Padding(
               padding: const EdgeInsets.fromLTRB(
-                HermesSpace.x3,
+                HermesSpace.x1,
                 0,
-                HermesSpace.x3,
-                HermesSpace.x3,
+                HermesSpace.x1,
+                HermesSpace.x1,
               ),
               child: _sheetColumn(context, box.maxHeight),
             ),
@@ -683,8 +678,9 @@ class _MediaViewerScreenState extends State<MediaViewerScreen> {
     );
   }
 
-  /// Handle, «n de N» with the capsule, the details card, the element and,
-  /// when the sheet is tall enough (not a phone on its side), the strip.
+  /// Handle, «n de N» with the details button and the capsule, the element
+  /// (with the details card over it when asked) and, when the sheet is tall
+  /// enough (not a phone on its side), the strip.
   Widget _sheetColumn(BuildContext context, double height) {
     final strings = Strings.of(context);
     final colors = Theme.of(context).hermes;
@@ -697,7 +693,23 @@ class _MediaViewerScreenState extends State<MediaViewerScreen> {
         _Handle(onClose: _close),
         Row(
           children: [
-            Expanded(child: _position(strings, colors)),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsetsDirectional.only(
+                  start: HermesSpace.x3,
+                ),
+                child: _position(strings, colors),
+              ),
+            ),
+            IconButton(
+              key: const ValueKey('media-viewer-details-button'),
+              icon: const Icon(HIcons.info_outline_rounded),
+              tooltip: strings.mvDetails,
+              isSelected: _details,
+              color: colors.textPrimary,
+              onPressed: () => setState(() => _details = !_details),
+            ),
+            const SizedBox(width: HermesSpace.x1),
             _Capsule(
               onCopy: item.location == null
                   ? null
@@ -713,19 +725,40 @@ class _MediaViewerScreenState extends State<MediaViewerScreen> {
             ),
           ],
         ),
-        const SizedBox(height: HermesSpace.x2),
-        _InfoCard(
-          key: ValueKey<int>(_index),
-          title: _title(strings, item, _index),
-          meta: _meta(strings, _index),
-          item: item,
-          detailsHeight: height * .2,
-          onOpenChat: openChat == null ? null : () => _openChat(openChat),
+        const SizedBox(height: HermesSpace.x1),
+        Expanded(
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: Semantics(
+                  container: true,
+                  label:
+                      '${_title(strings, item, _index)}, '
+                      '${_meta(strings, _index)}',
+                  child: _stageCard(colors),
+                ),
+              ),
+              if (_details)
+                PositionedDirectional(
+                  top: HermesSpace.x2,
+                  start: HermesSpace.x2,
+                  end: HermesSpace.x2,
+                  child: _InfoCard(
+                    key: ValueKey<int>(_index),
+                    title: _title(strings, item, _index),
+                    meta: _meta(strings, _index),
+                    item: item,
+                    detailsHeight: height * .4,
+                    onOpenChat: openChat == null
+                        ? null
+                        : () => _openChat(openChat),
+                  ),
+                ),
+            ],
+          ),
         ),
-        const SizedBox(height: HermesSpace.x3),
-        Expanded(child: _stageCard(colors)),
         if (strip) ...[
-          const SizedBox(height: HermesSpace.x3),
+          const SizedBox(height: HermesSpace.x2),
           _Strip(
             controller: _strip,
             items: widget.items,
@@ -744,7 +777,10 @@ class _MediaViewerScreenState extends State<MediaViewerScreen> {
   /// «n de N», read again by TalkBack when it changes.
   Widget _position(Strings strings, HermesThemeColors colors) {
     if (_count < 2) return const SizedBox.shrink();
+    // Its own node: without the details card between them, TalkBack would
+    // merge it into the sheet's «Close».
     return Semantics(
+      container: true,
       liveRegion: true,
       child: Text(
         strings.mvPosition(_index + 1, _count),
@@ -775,14 +811,9 @@ class _MediaViewerScreenState extends State<MediaViewerScreen> {
     ].join('  ');
   }
 
-  /// The element in its card: the pages, and Desktop's zoom bar over a
-  /// picture.
+  /// The element in its card (carril M: sin mando flotante − / +, el zoom se
+  /// controla con los dedos, doble toque o acciones del lector de pantalla).
   Widget _stageCard(HermesThemeColors colors) {
-    final item = _item;
-    final zoomable =
-        item.kind == MediaViewerKind.image &&
-        !_isSvg(item) &&
-        _slot(_index).state == _Load.ready;
     return DecoratedBox(
       decoration: BoxDecoration(
         color: _inset(colors),
@@ -791,40 +822,15 @@ class _MediaViewerScreenState extends State<MediaViewerScreen> {
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(_cardRadius),
-        child: Stack(
-          children: [
-            Positioned.fill(
-              child: LayoutBuilder(
-                builder: (context, box) {
-                  _stage = box.biggest;
-                  return PageView.builder(
-                    key: const ValueKey<String>('image-gallery-pages'),
-                    controller: _pages,
-                    physics: _zoomed || _count < 2
-                        ? const NeverScrollableScrollPhysics()
-                        : const PageScrollPhysics(),
-                    itemCount: _count,
-                    onPageChanged: _onPage,
-                    itemBuilder: (_, i) => _page(i),
-                  );
-                },
-              ),
-            ),
-            if (zoomable)
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: HermesSpace.x3,
-                child: Center(
-                  child: _ZoomBar(
-                    transform: _transform(_index),
-                    onZoomOut: () => _zoomBy(1 / _buttonStep),
-                    onReset: _resetZoom,
-                    onZoomIn: () => _zoomBy(_buttonStep),
-                  ),
-                ),
-              ),
-          ],
+        child: PageView.builder(
+          key: const ValueKey<String>('image-gallery-pages'),
+          controller: _pages,
+          physics: _zoomed || _pinching || _count < 2
+              ? const NeverScrollableScrollPhysics()
+              : const PageScrollPhysics(),
+          itemCount: _count,
+          onPageChanged: _onPage,
+          itemBuilder: (_, i) => _page(i),
         ),
       ),
     );
@@ -856,6 +862,7 @@ class _MediaViewerScreenState extends State<MediaViewerScreen> {
           transform: _transform(i),
           zoomed: i == _index && _zoomed,
           onZoomChanged: _setZoomed,
+          onPinchingChanged: _setPinching,
         );
       case MediaViewerKind.video:
       case MediaViewerKind.audio:
@@ -1001,7 +1008,8 @@ BoxDecoration _chrome(HermesThemeColors colors) {
   );
 }
 
-/// The chat behind the sheet, dimmed and blurred; a tap on it closes.
+/// The chat behind the sheet, dimmed (carril M: sin cristal líquido ni
+/// FrostedBackdrop; usa el mismo scrim sólido-atenuado que el resto de hojas).
 class _Scrim extends StatelessWidget {
   const _Scrim({required this.onTap});
 
@@ -1013,14 +1021,7 @@ class _Scrim extends StatelessWidget {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
-        child: FrostedBackdrop(
-          sigma: 12,
-          zone: FrostedZone.overlay,
-          zonePriority: -1,
-          tint: HermesScrim.sheet.color,
-          borderRadius: BorderRadius.zero,
-          builder: (_, fill) => ColoredBox(color: fill),
-        ),
+        child: ColoredBox(color: HermesScrim.sheet.color),
       ),
     );
   }
@@ -1067,8 +1068,9 @@ class _Handle extends StatelessWidget {
   }
 }
 
-/// Copy, share and save, in the mockup's capsule. Each one only when it
-/// can act: a path or URL to copy, a file in the app to share or save.
+/// Copy, save (download) and share, in that order (L6·3), in the mockup's
+/// capsule. Each one only when it can act: a path or URL to copy, a file in
+/// the app to save or share.
 class _Capsule extends StatelessWidget {
   const _Capsule({
     required this.onCopy,
@@ -1108,19 +1110,19 @@ class _Capsule extends StatelessWidget {
                 tooltip: copyLabel,
                 onPressed: copy,
               ),
-            if (share != null)
-              IconButton(
-                key: const ValueKey('media-viewer-share'),
-                icon: const Icon(HIcons.ios_share),
-                tooltip: strings.commonShare,
-                onPressed: share,
-              ),
             if (save != null)
               IconButton(
                 key: const ValueKey('media-viewer-save'),
                 icon: const Icon(HIcons.download_rounded),
                 tooltip: saveLabel,
                 onPressed: save,
+              ),
+            if (share != null)
+              IconButton(
+                key: const ValueKey('media-viewer-share'),
+                icon: const Icon(HIcons.ios_share),
+                tooltip: strings.commonShare,
+                onPressed: share,
               ),
           ],
         ),
@@ -1129,10 +1131,10 @@ class _Capsule extends StatelessWidget {
   }
 }
 
-/// The details card: its title and «JPEG  1200 × 800 px  98 KB». A tap
-/// opens the rest: path or URL, conversation (with Desktop's «Chat») and
-/// date.
-class _InfoCard extends StatefulWidget {
+/// The details card, shown over the stage when asked (L6·3): its title,
+/// «JPEG  1200 × 800 px  98 KB», and the rest: path or URL, conversation
+/// (with Desktop's «Chat») and date.
+class _InfoCard extends StatelessWidget {
   const _InfoCard({
     required this.title,
     required this.meta,
@@ -1146,23 +1148,16 @@ class _InfoCard extends StatefulWidget {
   final String meta;
   final MediaViewerItem item;
 
-  /// Most the open details take; they scroll beyond.
+  /// Most the details take; they scroll beyond.
   final double detailsHeight;
   final VoidCallback? onOpenChat;
-
-  @override
-  State<_InfoCard> createState() => _InfoCardState();
-}
-
-class _InfoCardState extends State<_InfoCard> {
-  bool _open = false;
 
   @override
   Widget build(BuildContext context) {
     final strings = Strings.of(context);
     final colors = Theme.of(context).hermes;
+    final chrome = HermesChrome.of(colors);
     final locale = Localizations.localeOf(context).toLanguageTag();
-    final item = widget.item;
     final when = item.timestamp;
     final conversation = item.conversation;
     final rows = <(String, String)>[
@@ -1171,94 +1166,65 @@ class _InfoCardState extends State<_InfoCard> {
       if (when != null)
         (strings.mvDate, DateFormat.yMMMd(locale).add_Hm().format(when)),
     ];
-    final expandable = rows.isNotEmpty;
-    final radius = BorderRadius.circular(HermesRadius.control);
-    final summary = Padding(
-      padding: const EdgeInsets.symmetric(
-        horizontal: HermesSpace.x4,
-        vertical: HermesSpace.x3,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            widget.title,
-            key: const ValueKey('media-viewer-title'),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: HermesType.support.copyWith(color: colors.textSecondary),
-          ),
-          const SizedBox(height: HermesSpace.x1),
-          Text(
-            widget.meta,
-            key: const ValueKey('media-viewer-meta'),
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            // the owner: the viewer's metadata in mono (L3).
-            style: HermesType.text.copyWith(
-              color: colors.textPrimary,
-              fontFamily: HermesType.monoFamily,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
-        ],
-      ),
-    );
     return DecoratedBox(
       key: const ValueKey('media-viewer-info'),
+      // Over the picture: the sheet's own opaque chrome, not a tint.
       decoration: BoxDecoration(
-        color: _inset(colors),
-        borderRadius: radius,
-        border: Border.all(color: colors.divider),
+        color: chrome.opaque,
+        borderRadius: BorderRadius.circular(HermesRadius.control),
+        border: Border.all(color: chrome.line),
+        boxShadow: chrome.shadow,
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Semantics(
-            button: expandable,
-            expanded: expandable ? _open : null,
-            hint: expandable ? strings.mvDetails : null,
-            child: InkWell(
-              borderRadius: radius,
-              onTap: expandable ? () => setState(() => _open = !_open) : null,
-              child: summary,
-            ),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: detailsHeight),
+        child: SingleChildScrollView(
+          key: const ValueKey('media-viewer-details'),
+          padding: const EdgeInsets.symmetric(
+            horizontal: HermesSpace.x4,
+            vertical: HermesSpace.x3,
           ),
-          if (_open)
-            ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: widget.detailsHeight),
-              child: SingleChildScrollView(
-                key: const ValueKey('media-viewer-details'),
-                padding: const EdgeInsets.fromLTRB(
-                  HermesSpace.x4,
-                  0,
-                  HermesSpace.x4,
-                  HermesSpace.x3,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (final (label, value) in rows)
-                      _DetailRow(label: label, value: value),
-                    if (widget.onOpenChat != null && conversation != null)
-                      Align(
-                        alignment: AlignmentDirectional.centerStart,
-                        child: TextButton.icon(
-                          key: const ValueKey('media-viewer-open-chat'),
-                          onPressed: widget.onOpenChat,
-                          icon: const Icon(HIcons.forum_outlined, size: 18),
-                          label: Text(
-                            strings.artChat,
-                            semanticsLabel: strings.artOpenChat(conversation),
-                          ),
-                        ),
-                      ),
-                  ],
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                title,
+                key: const ValueKey('media-viewer-title'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: HermesType.support.copyWith(color: colors.textSecondary),
+              ),
+              const SizedBox(height: HermesSpace.x1),
+              Text(
+                meta,
+                key: const ValueKey('media-viewer-meta'),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                // the owner: the viewer's metadata in mono (L3).
+                style: HermesType.text.copyWith(
+                  color: colors.textPrimary,
+                  fontFamily: HermesType.monoFamily,
+                  fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
-            ),
-        ],
+              if (rows.isNotEmpty) const SizedBox(height: HermesSpace.x2),
+              for (final (label, value) in rows)
+                _DetailRow(label: label, value: value),
+              if (onOpenChat != null && conversation != null)
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: TextButton.icon(
+                    key: const ValueKey('media-viewer-open-chat'),
+                    onPressed: onOpenChat,
+                    icon: const Icon(HIcons.forum_outlined, size: 18),
+                    label: Text(
+                      strings.artChat,
+                      semanticsLabel: strings.artOpenChat(conversation),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -1290,85 +1256,6 @@ class _DetailRow extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
-}
-
-/// Desktop's zoom bar: −, the scale (tap resets it) and +.
-class _ZoomBar extends StatelessWidget {
-  const _ZoomBar({
-    required this.transform,
-    required this.onZoomOut,
-    required this.onReset,
-    required this.onZoomIn,
-  });
-
-  final TransformationController transform;
-  final VoidCallback onZoomOut;
-  final VoidCallback onReset;
-  final VoidCallback onZoomIn;
-
-  @override
-  Widget build(BuildContext context) {
-    final strings = Strings.of(context);
-    final colors = Theme.of(context).hermes;
-    final locale = Localizations.localeOf(context).toLanguageTag();
-    return ValueListenableBuilder<Matrix4>(
-      valueListenable: transform,
-      builder: (context, matrix, _) {
-        final scale = matrix.getMaxScaleOnAxis();
-        final percent = NumberFormat.percentPattern(locale).format(scale);
-        return HermesLiquidSurface(
-          liquid: HermesLiquid.overlay,
-          tint: _chrome(colors).color,
-          zone: FrostedZone.overlay,
-          priority: 1,
-          // The viewer's drag-to-close owner is not this toolbar.
-          shaderEnabled: false,
-          maxFilterArea: HermesLiquid.overlayFilterArea,
-          builder: (context, fill) => DecoratedBox(
-            key: const ValueKey('media-viewer-zoom'),
-            decoration: _chrome(colors).copyWith(color: fill),
-            child: IconTheme.merge(
-              data: IconThemeData(color: colors.textPrimary),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    key: const ValueKey('media-viewer-zoom-out'),
-                    icon: const Icon(HIcons.zoom_out_rounded),
-                    tooltip: strings.mvZoomOut,
-                    onPressed: scale <= _minScale + 0.001 ? null : onZoomOut,
-                  ),
-                  Semantics(
-                    button: true,
-                    label: strings.mvZoomReset(percent),
-                    excludeSemantics: true,
-                    onTap: onReset,
-                    child: TextButton(
-                      key: const ValueKey('media-viewer-zoom-reset'),
-                      onPressed: onReset,
-                      child: Text(
-                        percent,
-                        style: HermesType.support.copyWith(
-                          color: colors.textPrimary,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    key: const ValueKey('media-viewer-zoom-in'),
-                    icon: const Icon(HIcons.zoom_in_rounded),
-                    tooltip: strings.mvZoomIn,
-                    onPressed: scale >= _maxScale - 0.001 ? null : onZoomIn,
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
     );
   }
 }
@@ -1677,6 +1564,7 @@ class _ImagePage extends StatefulWidget {
     required this.transform,
     required this.zoomed,
     required this.onZoomChanged,
+    required this.onPinchingChanged,
     super.key,
   });
 
@@ -1687,17 +1575,44 @@ class _ImagePage extends StatefulWidget {
   /// At fit size the picture does not pan: a drag pages or closes.
   final bool zoomed;
   final ValueChanged<bool> onZoomChanged;
+  final ValueChanged<bool> onPinchingChanged;
 
   @override
   State<_ImagePage> createState() => _ImagePageState();
 }
 
-class _ImagePageState extends State<_ImagePage> {
+class _ImagePageState extends State<_ImagePage>
+    with SingleTickerProviderStateMixin {
   TapDownDetails? _doubleTapDetails;
   bool _broken = false;
 
-  /// Zoomed past 2× once: from then on the picture's own resolution.
+  /// Carril M: precargamos la resolución completa en segundo plano cuando el
+  /// zoom supera [_fullResolutionScale], pero nunca cambiamos de ImageProvider
+  /// en mitad del pellizco. Solo intercambiamos cuando ya está decodificada en
+  /// caché (`_fullResolutionReady`) y los dedos se han levantado
+  /// (`!_interacting && !_pinching`), evitando el atasco de decodificado en
+  /// medio del gesto.
   bool _fullResolution = false;
+  bool _fullResolutionReady = false;
+  ImageStream? _preloadStream;
+  ImageStreamListener? _preloadListener;
+  ImageInfo? _preloadedInfo;
+
+  /// Dedos activos sobre la foto; con 2+ dedos pausamos el carrusel y el
+  /// cierre vertical para que el pellizco no pelee en la arena de gestos.
+  final Set<int> _activePointers = {};
+  bool _pinching = false;
+  bool _interacting = false;
+  bool _clamping = false;
+  Size _viewport = Size.zero;
+
+  late final AnimationController _snapController = AnimationController(
+    vsync: this,
+    duration: HermesMotion.base,
+  )
+    ..addListener(_onSnapTick)
+    ..addStatusListener(_onSnapStatus);
+  Animation<Matrix4>? _snapAnimation;
 
   double get _scale => widget.transform.value.getMaxScaleOnAxis();
 
@@ -1714,34 +1629,253 @@ class _ImagePageState extends State<_ImagePage> {
       oldWidget.transform.removeListener(_onTransform);
       widget.transform.addListener(_onTransform);
     }
+    if (oldWidget.item != widget.item || oldWidget.file != widget.file) {
+      _clearPreload();
+      _fullResolution = false;
+      _fullResolutionReady = false;
+      _broken = false;
+    }
   }
 
   @override
   void dispose() {
+    _clearPreload();
+    _snapController.dispose();
     widget.transform.removeListener(_onTransform);
     super.dispose();
   }
 
-  void _onTransform() {
-    if (_fullResolution || _scale <= _fullResolutionScale) return;
+  void _clearPreload() {
+    final stream = _preloadStream;
+    final listener = _preloadListener;
+    if (stream != null && listener != null) {
+      stream.removeListener(listener);
+    }
+    _preloadStream = null;
+    _preloadListener = null;
+    _preloadedInfo?.dispose();
+    _preloadedInfo = null;
+  }
+
+  void _ensureFullResolutionPreload() {
+    if (_fullResolution || _fullResolutionReady || _preloadStream != null) {
+      return;
+    }
+    final provider = _imageProvider(widget.item, widget.file);
+    if (provider == null) return;
+    final stream = provider.resolve(createLocalImageConfiguration(context));
+    late final ImageStreamListener listener;
+    listener = ImageStreamListener(
+      (info, synchronousCall) {
+        _preloadedInfo?.dispose();
+        _preloadedInfo = info;
+        _fullResolutionReady = true;
+        if (!mounted || _interacting || _pinching || _fullResolution) return;
+        if (synchronousCall) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && !_interacting && !_pinching && !_fullResolution) {
+              setState(() => _fullResolution = true);
+            }
+          });
+        } else {
+          setState(() => _fullResolution = true);
+        }
+      },
+      onError: (_, _) {
+        _clearPreload();
+      },
+    );
+    _preloadStream = stream;
+    _preloadListener = listener;
+    stream.addListener(listener);
+  }
+
+  void _commitPreloadedIfIdle() {
+    if (_fullResolution || !_fullResolutionReady) return;
+    if (_interacting || _pinching || !mounted) return;
     setState(() => _fullResolution = true);
   }
 
-  void _toggleZoom() {
-    if (widget.transform.value != Matrix4.identity()) {
-      widget.transform.value = Matrix4.identity();
+  void _onSnapTick() {
+    final anim = _snapAnimation;
+    if (anim == null) return;
+    _clamping = true;
+    widget.transform.value = anim.value;
+    _clamping = false;
+  }
+
+  void _onSnapStatus(AnimationStatus status) {
+    if (status != AnimationStatus.completed) return;
+    _snapAnimation = null;
+    if (!_interacting && _scale <= _fitScaleThreshold) {
+      _setMatrix(Matrix4.identity());
+      widget.onZoomChanged(false);
+    }
+    if (mounted) setState(() {});
+  }
+
+  void _setMatrix(Matrix4 matrix) {
+    _clamping = true;
+    widget.transform.value = matrix;
+    _clamping = false;
+  }
+
+  Matrix4 _clampTranslation(Matrix4 matrix) {
+    if (_viewport.isEmpty) return matrix;
+    final scale = matrix.getMaxScaleOnAxis();
+    if (scale < _fitScale) return matrix;
+    final tx = matrix.storage[12];
+    final ty = matrix.storage[13];
+    final minX = _viewport.width * (1 - scale);
+    final minY = _viewport.height * (1 - scale);
+    final clampedX = tx.clamp(minX, 0.0);
+    final clampedY = ty.clamp(minY, 0.0);
+    if (clampedX == tx && clampedY == ty) return matrix;
+    final next = matrix.clone();
+    next.storage[12] = clampedX;
+    next.storage[13] = clampedY;
+    return next;
+  }
+
+  void _animateTo(Matrix4 target, {required bool zoomed}) {
+    _snapController.stop();
+    final clamped = target == Matrix4.identity()
+        ? Matrix4.identity()
+        : _clampTranslation(target);
+    widget.onZoomChanged(zoomed);
+    if (HermesMotion.reduced(context)) {
+      _setMatrix(clamped);
+      if (mounted) setState(() {});
+      return;
+    }
+    _snapAnimation = Matrix4Tween(begin: widget.transform.value.clone(), end: clamped)
+        .animate(
+          CurvedAnimation(
+            parent: _snapController,
+            curve: HermesMotion.emphasized,
+          ),
+        );
+    _snapController.forward(from: 0);
+  }
+
+  void _updatePointers() {
+    final nextPinching = _activePointers.length >= 2;
+    if (nextPinching != _pinching) {
+      _pinching = nextPinching;
+      widget.onPinchingChanged(nextPinching);
+      if (!_pinching) _commitPreloadedIfIdle();
+      if (mounted) setState(() {});
+    }
+  }
+
+  void _onTransform() {
+    if (_clamping) return;
+    final scale = _scale;
+    if (scale > _fullResolutionScale) {
+      _ensureFullResolutionPreload();
+    }
+    if (_interacting || _snapController.isAnimating) return;
+    // Si la inercia tras soltar baja del encaje, devolvemos al encaje 1.0×
+    // y reactivamos el carrusel; si sigue ampliada, acotamos el paneo.
+    if (scale <= _fitScaleThreshold) {
+      if (widget.transform.value != Matrix4.identity()) {
+        _setMatrix(Matrix4.identity());
+      }
       widget.onZoomChanged(false);
       return;
     }
-    final point = _doubleTapDetails?.localPosition ?? Offset.zero;
-    widget.transform.value = Matrix4.identity()
-      ..translateByDouble(-point.dx * 2, -point.dy * 2, 0, 1)
-      ..scaleByDouble(3, 3, 1, 1);
-    widget.onZoomChanged(true);
+    final clamped = _clampTranslation(widget.transform.value);
+    if (!identical(clamped, widget.transform.value)) {
+      _setMatrix(clamped);
+    }
+    _commitPreloadedIfIdle();
   }
 
-  void _onInteractionEnd(ScaleEndDetails details) =>
-      widget.onZoomChanged((_scale - 1).abs() > 0.01);
+  void _onInteractionStart(ScaleStartDetails details) {
+    _interacting = true;
+    _snapController.stop();
+    _snapAnimation = null;
+  }
+
+  void _onInteractionUpdate(ScaleUpdateDetails details) {
+    final scale = _scale;
+    if (scale >= _fitScale) {
+      final clamped = _clampTranslation(widget.transform.value);
+      if (!identical(clamped, widget.transform.value)) {
+        _setMatrix(clamped);
+      }
+    }
+    if (scale > _fullResolutionScale) {
+      _ensureFullResolutionPreload();
+    }
+    widget.onZoomChanged(scale > _fitScaleThreshold);
+  }
+
+  void _onInteractionEnd(ScaleEndDetails details) {
+    _interacting = false;
+    final scale = _scale;
+    if (scale <= _fitScaleThreshold) {
+      _animateTo(Matrix4.identity(), zoomed: false);
+      return;
+    }
+    final clamped = _clampTranslation(widget.transform.value);
+    if (!identical(clamped, widget.transform.value)) {
+      _setMatrix(clamped);
+    }
+    widget.onZoomChanged(true);
+    if (scale > _fullResolutionScale) {
+      _ensureFullResolutionPreload();
+      _commitPreloadedIfIdle();
+    }
+    if (mounted) setState(() {});
+  }
+
+  Matrix4 _scaledAround(Offset focal, double targetScale) {
+    final clampedScale = targetScale.clamp(_fitScale, _maxScale);
+    if (clampedScale <= _fitScaleThreshold) return Matrix4.identity();
+    final current = _scale;
+    final factor = clampedScale / current;
+    final around = Matrix4.identity()
+      ..translateByDouble(focal.dx, focal.dy, 0, 1)
+      ..scaleByDouble(factor, factor, 1, 1)
+      ..translateByDouble(-focal.dx, -focal.dy, 0, 1);
+    return _clampTranslation(around.multiplied(widget.transform.value));
+  }
+
+  void _toggleZoom() {
+    if (_scale > _fitScaleThreshold) {
+      _resetZoom();
+      return;
+    }
+    final point =
+        _doubleTapDetails?.localPosition ??
+        Offset(_viewport.width / 2, _viewport.height / 2);
+    final target = _scaledAround(point, _doubleTapScale);
+    _ensureFullResolutionPreload();
+    _animateTo(target, zoomed: true);
+    _commitPreloadedIfIdle();
+  }
+
+  void _stepZoom(double factor) {
+    final next = (_scale * factor).clamp(_fitScale, _maxScale);
+    if (next <= _fitScaleThreshold) {
+      _resetZoom();
+      return;
+    }
+    final center = Offset(_viewport.width / 2, _viewport.height / 2);
+    final target = _scaledAround(center, next);
+    if (next > _fullResolutionScale) {
+      _ensureFullResolutionPreload();
+    }
+    _animateTo(target, zoomed: true);
+    if (next > _fullResolutionScale) {
+      _commitPreloadedIfIdle();
+    }
+  }
+
+  void _resetZoom() {
+    _animateTo(Matrix4.identity(), zoomed: false);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1759,6 +1893,7 @@ class _ImagePageState extends State<_ImagePage> {
     }
     return LayoutBuilder(
       builder: (context, box) {
+        _viewport = box.biggest;
         final ratio = MediaQuery.devicePixelRatioOf(context);
         final side = _decodeSide(box.biggest.longestSide * ratio * 2);
         final shown = _fullResolution
@@ -1769,18 +1904,27 @@ class _ImagePageState extends State<_ImagePage> {
                 height: side,
                 policy: ResizeImagePolicy.fit,
               );
-        return _zoomable(strings, shown);
+        return _zoomable(context, strings, shown);
       },
     );
   }
 
-  Widget _zoomable(Strings strings, ImageProvider image) {
+  Widget _zoomable(
+    BuildContext context,
+    Strings strings,
+    ImageProvider image,
+  ) {
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    final scale = _scale.clamp(_fitScale, _maxScale);
+    final percent = NumberFormat.percentPattern(locale).format(scale);
+    final canZoomIn = scale < _maxScale - 0.01;
+    final canZoomOut = scale > _fitScaleThreshold;
     Widget picture = Image(
       image: image,
       fit: BoxFit.contain,
-      // Switching to the full resolution keeps the picture on screen.
+      // Switching once full resolution is already cached keeps the frame smooth.
       gaplessPlayback: true,
-      semanticLabel: _displayName(strings, widget.item),
+      excludeFromSemantics: true,
       errorBuilder: (_, _, _) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted && !_broken) setState(() => _broken = true);
@@ -1790,17 +1934,49 @@ class _ImagePageState extends State<_ImagePage> {
     );
     final hero = widget.item.heroTag;
     if (hero != null) picture = Hero(tag: hero, child: picture);
-    return GestureDetector(
-      onDoubleTapDown: (details) => _doubleTapDetails = details,
-      onDoubleTap: _toggleZoom,
-      child: InteractiveViewer(
-        transformationController: widget.transform,
-        minScale: _minScale,
-        maxScale: _maxScale,
-        boundaryMargin: const EdgeInsets.all(double.infinity),
-        panEnabled: widget.zoomed,
-        onInteractionEnd: _onInteractionEnd,
-        child: SizedBox.expand(child: Center(child: picture)),
+    return Semantics(
+      container: true,
+      image: true,
+      label: _displayName(strings, widget.item),
+      customSemanticsActions: {
+        if (canZoomIn)
+          CustomSemanticsAction(label: strings.mvZoomIn): () =>
+              _stepZoom(_a11yZoomStep),
+        if (canZoomOut)
+          CustomSemanticsAction(label: strings.mvZoomOut): () =>
+              _stepZoom(1 / _a11yZoomStep),
+        if (canZoomOut)
+          CustomSemanticsAction(label: strings.mvZoomReset(percent)):
+              _resetZoom,
+      },
+      child: Listener(
+        onPointerDown: (e) {
+          _activePointers.add(e.pointer);
+          _updatePointers();
+        },
+        onPointerUp: (e) {
+          _activePointers.remove(e.pointer);
+          _updatePointers();
+        },
+        onPointerCancel: (e) {
+          _activePointers.remove(e.pointer);
+          _updatePointers();
+        },
+        child: GestureDetector(
+          onDoubleTapDown: (details) => _doubleTapDetails = details,
+          onDoubleTap: _toggleZoom,
+          child: InteractiveViewer(
+            transformationController: widget.transform,
+            minScale: _minPinchScale,
+            maxScale: _maxScale,
+            boundaryMargin: const EdgeInsets.all(double.infinity),
+            panEnabled: widget.zoomed || _pinching,
+            onInteractionStart: _onInteractionStart,
+            onInteractionUpdate: _onInteractionUpdate,
+            onInteractionEnd: _onInteractionEnd,
+            child: SizedBox.expand(child: Center(child: picture)),
+          ),
+        ),
       ),
     );
   }

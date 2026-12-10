@@ -1,5 +1,8 @@
+import '../services/screen_read_timing.dart';
 import 'package:hermes_android/core/design/hicons.dart';
 import 'dart:async';
+import 'dart:math' as math;
+
 import '../bots/data/gateway_socket_meter.dart';
 import '../services/app_lock_sensitive_read_fence.dart';
 import '../services/connection_status.dart';
@@ -11,6 +14,28 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../console_agents/agent_chats_feed.dart';
+import '../console_agents/agent_thread_controller.dart';
+import '../console_agents/console_agents_directory.dart';
+import '../console_agents/console_agents_errors.dart';
+import '../console_agents/console_agents_hub.dart' show ConsoleAgentsLease;
+import '../console_agents/console_agents_models.dart' show AgentSession;
+import '../console_agents/ui/agent_rename_dialog.dart';
+import '../console_agents/ui/agent_thread_title.dart';
+import '../console_agents/ui/agents_texts.dart';
+import '../console_agents/ui/console_agents_entry.dart' show openServerAgents;
+import '../console_agents/ui/server_agents_screen.dart' show openAgentThread;
+import '../console_agents/console_agents_work_models.dart';
+import '../console_agents/ui/work/work_actions.dart';
+import '../console_agents/ui/work/work_card_threads.dart';
+import '../console_agents/ui/work/work_clock.dart';
+import '../widgets/gum_swipe.dart' show GumSwipe, GumSwipeAction;
+import '../console_agents/ui/work/work_list_view.dart';
+import '../console_agents/ui/work/work_navigation.dart';
+import '../console_agents/ui/work/work_texts.dart' show WorkTexts, WorkTone;
+import '../console_agents/ui/work/work_nesting.dart';
+import '../console_agents/ui/work/work_widgets.dart';
+import '../console_agents/work_feed.dart';
 import '../../main.dart';
 import '../models/calendar_bucket.dart';
 import 'recover_access_page.dart';
@@ -43,6 +68,7 @@ import '../services/chat_draft_store.dart';
 import '../services/drawer_gesture_exclusion.dart';
 import '../services/roster_known_filter.dart';
 import '../services/session_archive.dart';
+import '../services/session_swipe_prefs.dart';
 import '../services/session_export_service.dart';
 import '../services/session_deletion.dart';
 import '../services/session_repository.dart';
@@ -50,12 +76,12 @@ import '../services/tui_gateway_client.dart';
 import '../services/shared_gateway_pool.dart';
 import '../utils/home_recent_sessions.dart';
 import '../utils/session_title.dart';
+import '../utils/short_server_path.dart';
 import '../utils/session_timestamp.dart';
 import '../theme/app_theme.dart';
 import '../theme/hermes_tokens.dart';
 import '../theme/text_scale.dart';
 import '../widgets/onstage_gate.dart';
-import '../widgets/working_ring.dart';
 import '../widgets/accent_card.dart';
 import '../utils/responsive.dart';
 import '../widgets/adaptive_list_detail.dart';
@@ -76,7 +102,6 @@ import '../widgets/loading_skeleton.dart';
 import '../widgets/read_only.dart';
 import '../widgets/session_deletion_dialogs.dart';
 import '../widgets/session_title_editor_route.dart';
-import '../widgets/session_row_stop_control.dart';
 import 'chat_screen.dart';
 import 'cron_screen.dart';
 import 'mission_control_screen.dart';
@@ -86,7 +111,6 @@ import 'foreign_session_import_screen.dart';
 import 'session_branches_screen.dart';
 import 'session_detail_screen.dart';
 import '../widgets/hermes_app_bar.dart';
-import '../widgets/session_status_tone.dart';
 import '../widgets/console_loader.dart';
 import '../design/hermes_design.dart'
     show
@@ -95,7 +119,8 @@ import '../design/hermes_design.dart'
         HermesDialogAction,
         HermesDialogActionStyle,
         HermesMenuButton,
-        showHermesDialog;
+        showHermesDialog,
+        showHermesSurface;
 import '../feedback/feedback_policy.dart';
 
 const sessionLibraryRefreshGap = Duration(seconds: 10);
@@ -132,11 +157,23 @@ extension _SessionCategoryLabel on SessionCategory {
 /// Combina la vista autoritativa del servidor con borradores que todavía no
 /// existen allí. Un borrador local nunca debe eclipsar metadatos remotos (por
 /// ejemplo, [Session.parentSessionId]) aunque tenga una fecha más reciente.
+///
+/// Una fila de borrador solo se pinta sola cuando la conversación no existe en
+/// el servidor, es decir cuando su id es el provisional `mob-*`, o cuando su
+/// id es uno anterior (rotación por compresión) de una fila listada
+/// ([Session.draftRowAgainst]). El borrador de una conversación que el
+/// servidor ya conoce viaja sobre la fila que el servidor lista (como chip de
+/// borrador); si esa fila no viene —archivada, oculta o fuera de la página— el
+/// borrador NO la resucita como «chat recuperable». Era el caso reportado:
+/// archivar con el compositor lleno y ver la conversación volver a la lista.
+/// [rescuePersistedDrafts] es la excepción sin lista del servidor (lectura
+/// offline), donde ese borrador es la única fila que hay.
 @visibleForTesting
 List<Session> mergeRemoteSessionsWithDrafts(
   Iterable<Session> authoritative,
-  Iterable<Session> drafts,
-) {
+  Iterable<Session> drafts, {
+  bool rescuePersistedDrafts = false,
+}) {
   (String, String) identity(Session session) =>
       (Session.profileOwner(session.profile), session.id);
   final byId = <(String, String), Session>{};
@@ -148,9 +185,13 @@ List<Session> mergeRemoteSessionsWithDrafts(
   for (final draft in drafts) {
     final key = identity(draft);
     final authoritativeSession = byId[key];
-    byId[key] = authoritativeSession == null
-        ? draft.copyWith(hasLocalDraft: true)
-        : authoritativeSession.copyWith(hasLocalDraft: true);
+    if (authoritativeSession != null) {
+      byId[key] = authoritativeSession.copyWith(hasLocalDraft: true);
+      continue;
+    }
+    final row = draft.draftRowAgainst(authoritative);
+    if (row == null && !rescuePersistedDrafts) continue;
+    byId[key] = (row ?? draft).copyWith(hasLocalDraft: true);
   }
   return byId.values.toList(growable: false);
 }
@@ -265,10 +306,19 @@ List<Session> changedDurableSessions(
 // Screen
 // ─────────────────────────────────────────────────────────────────────────────
 
+enum _ArchiveOutcome { server, localOnly, failed }
+
+/// v3: the filters above the list (Todos · Sin leer · Trabajando).
+enum _QuickFilter { all, unread, working }
+
 class SessionListScreen extends StatefulWidget {
   /// How many times the filtered/sorted session view was recomputed.
   @visibleForTesting
   static int debugFilterPasses = 0;
+
+  /// How many times the agent threads were merged into the list.
+  @visibleForTesting
+  static int debugAgentMerges = 0;
 
   /// Forgets which connections answered method-not-found to a workspace move.
   @visibleForTesting
@@ -314,9 +364,14 @@ class SessionListScreen extends StatefulWidget {
     @visibleForTesting this.sessionExporter,
     @visibleForTesting this.chatScreenBuilderOverride,
     @visibleForTesting this.railChatsOverride,
+    @visibleForTesting this.agentsDirectory,
     this.autofocusSearch = false,
     super.key,
   });
+
+  /// Where the server's agents are watched from (tests); the app's is
+  /// [ConsoleAgentsDirectory.instance].
+  final ConsoleAgentsDirectory? agentsDirectory;
 
   /// Opens with the search field focused (the chat notch's "Buscar chats").
   final bool autofocusSearch;
@@ -400,10 +455,69 @@ class _SessionListScreenState extends State<SessionListScreen>
   /// Bumped by in-place mutations of [_sessions], [_searchResults] or
   /// [_pendingArchiveByLogicalId]; reassignments are caught by identity.
   int _listRevision = 0;
+
+  /// The server's agent threads, when the app watches the server's agents
+  /// ([ConsoleAgentsDirectory.instance] or
+  /// [SessionListScreen.agentsDirectory]).
+  AgentChatsFeed? _agentChats;
+
+  /// The agent threads painted among the chats, by their row id.
+  final Map<String, AgentSession> _agentRows = {};
+
+  /// Hilos of this server, on the cards of their chats.
+  WorkFeed? _hilFeed;
+
+  String? _paneWorkId;
+
+  /// Hilos painted among the chats because their own chat is not listed, by
+  /// their row id.
+  final Map<String, Work> _workRows = {};
+  Object? _byChatKey;
+  Map<String, List<Work>> _byChatCache = const {};
+  Object? _listedKey;
+  List<Session> _listedCache = const [];
+
+  void _watchAgentChats() {
+    final directory = widget.agentsDirectory ?? ConsoleAgentsDirectory.instance;
+    if (directory == null || widget.connection.sshGateway) return;
+    _hilFeed = WorkFeed.acquire(widget.connection, hub: directory.effectiveHub)
+      ..addListener(_onWorksChanged);
+    final feed = _agentChats = AgentChatsFeed(
+      widget.connection,
+      hub: directory.effectiveHub,
+    );
+    feed.addListener(() {
+      if (mounted) setState(() {});
+    });
+    // After the frame: the list never waits on it.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(feed.refresh());
+    });
+  }
+
+  void _onWorksChanged() {
+    if (!mounted) return;
+    setState(() {});
+  }
+
   Object? _filteredKey;
   List<Session> _filteredCache = const [];
   SessionCategory _activeCategory = SessionCategory.chats;
   bool _showArchived = false;
+
+  /// Logical ids picked to archive (or restore) together; null outside the
+  /// selection mode. Only the picked rows the list shows are acted on.
+  Set<String>? _selection;
+
+  /// L11: «Terminados» opened at the list's foot (folded at first).
+  bool _settledOpen = false;
+
+  /// v3: the filter chosen above the list (all, at first).
+  _QuickFilter _quickFilter = _QuickFilter.all;
+
+  /// M6: the bot's threads opened at the list's foot (folded at first).
+  bool _botsOpen = false;
+  bool _bulkArchiving = false;
 
   /// Archive shows the hidden chats instead of the archived ones. Hermes'
   /// listing omits hidden rows and Desktop has no hidden view, so this is
@@ -475,6 +589,13 @@ class _SessionListScreenState extends State<SessionListScreen>
   /// the route status and rebuild in the first frame of every push over it
   /// and every pop back to it.
   void _attachRoute(ModalRoute<Object?>? route) {
+    // `[lecturas]`: the list's opening is its own only when it is the screen
+    // shown. Mounted below a chat (`openChatWithParent`), the reads of the
+    // chat are not the list's (coordinación, 8 dic: they counted as
+    // `sessions`); the chat starts its own load.
+    if (_route == null && route != null && route.isCurrent) {
+      ScreenReadTiming.opened('sessions', owner: this);
+    }
     if (route is PageRoute<dynamic> && !identical(route, _route)) {
       hermesRouteObserver.unsubscribe(this);
       _route = route;
@@ -491,6 +612,9 @@ class _SessionListScreenState extends State<SessionListScreen>
   @override
   void didPopNext() {
     unawaited(DrawerGestureExclusion.setEnabled(true));
+    // `[lecturas]`: back from a chat the list is the screen shown again;
+    // its return refresh is its own load, not the chat's.
+    ScreenReadTiming.revealed('sessions', owner: this, route: _route);
     // After the back transition, not inside it (see [runWhenUncovered]).
     runWhenUncovered(context, _route, () {
       if (!mounted) return;
@@ -499,6 +623,7 @@ class _SessionListScreenState extends State<SessionListScreen>
         unawaited(_checkHealth());
       }
       unawaited(_fetchSessions(showLoader: false));
+      unawaited(_agentChats?.refresh());
       if (_remoteActivityDirty || _listHasLiveActivity) {
         _remoteActivityDirty = false;
         unawaited(_refreshRemoteActivity());
@@ -547,6 +672,7 @@ class _SessionListScreenState extends State<SessionListScreen>
       random: widget.eventReconnectRandomOverride,
     );
     _armSessionSafetyTimer();
+    _watchAgentChats();
     _activeChats = widget.activeChatsOverride;
     _globalActivity = widget.globalActivityOverride;
     _client =
@@ -597,20 +723,25 @@ class _SessionListScreenState extends State<SessionListScreen>
     widget.connection.id,
   );
 
-  /// A profile switch is a workspace switch: read the new profile's list
-  /// (behind the loader). Reads still on the wire for the previous profile
-  /// are dropped by the query fingerprint and the fetch epoch.
+  /// A profile switch is a workspace switch: the new profile's last list
+  /// paints at once (what this phone kept of it) and the read refreshes it
+  /// behind, as on opening; with nothing kept, behind the loader. Reads
+  /// still on the wire for the previous profile are dropped by the query
+  /// fingerprint and the fetch epoch.
   void _onActiveProfileChanged() {
     if (!mounted) return;
+    _paintProfileColdList();
     _refreshLibraryScope();
     unawaited(_refreshRemoteActivity());
   }
 
+  /// Applied in `initState` itself: the archive and the sort live in
+  /// [SharedPreferences], already in memory ([SessionArchive.loadSync], as
+  /// Home does), so the first frame paints the list it has (the last one
+  /// read) instead of the skeleton while a preferences await resolves.
   Future<void> _loadPrefs() async {
-    final prefs = await SharedPreferences.getInstance();
-    if (!mounted) return;
-    final archive = await SessionArchive.load(prefs, widget.connection.id);
-    if (!mounted) return;
+    final prefs = widget.connManager.prefs;
+    final archive = SessionArchive.loadSync(prefs, widget.connection.id);
     final storedSort = SessionListSort.fromWire(prefs.getString(_sortPrefKey));
     final repository = _repository;
     final pinSync = SessionPinSync(
@@ -627,16 +758,16 @@ class _SessionListScreenState extends State<SessionListScreen>
       final writer = _stateWriter = repository.patchSessionState;
       archive.attachRemoteState(writer, httpStatusOf: dashboardHttpStatusOf);
     }
-    setState(() {
-      // Shared per-connection store: a rename, archive, pin or hide made on
-      // another screen (Home, chat auto-title, detail) repaints this list.
-      _archive?.removeListener(_onArchiveChanged);
-      _archive = archive;
-      archive.addListener(_onArchiveChanged);
-      _pinSync = pinSync;
-      _sort = storedSort;
-      _archiveReady = true;
-    });
+    // Shared per-connection store: a rename, archive, pin or hide made on
+    // another screen (Home, chat auto-title, detail) repaints this list.
+    _archive?.removeListener(_onArchiveChanged);
+    _archive = archive;
+    archive.addListener(_onArchiveChanged);
+    _pinSync = pinSync;
+    _sort = storedSort;
+    _archiveReady = true;
+    await Future<void>.value();
+    if (!mounted) return;
     await _migrateLineagePreferences(_sessions);
     await pinSync.updateSessions(_sessions);
     if (mounted) setState(() {});
@@ -766,7 +897,13 @@ class _SessionListScreenState extends State<SessionListScreen>
             Session.profileOwner(session.profile) == owner,
       );
       _sessions = _withoutDeleted(
-        mergeRemoteSessionsWithDrafts(visibleRemote, drafts),
+        mergeRemoteSessionsWithDrafts(
+          visibleRemote,
+          drafts,
+          // Sin lista del servidor, el borrador de una conversación ya conocida
+          // sigue siendo la única fila que la pantalla puede ofrecer.
+          rescuePersistedDrafts: true,
+        ),
       )..sort(compareSessionsByRecentActivity);
       _loading = false;
       _error = null;
@@ -803,6 +940,10 @@ class _SessionListScreenState extends State<SessionListScreen>
 
   @override
   void dispose() {
+    _agentChats?.dispose();
+    _hilFeed
+      ?..removeListener(_onWorksChanged)
+      ..release();
     _views.dispose();
     _railChats.cancel(this);
     ConnectionStatusRegistry.instance.changes.removeListener(_onLinkChanged);
@@ -1316,6 +1457,8 @@ class _SessionListScreenState extends State<SessionListScreen>
   Future<void> _refreshSessionsAndActivity() async {
     // No loader swap: it would unmount the RefreshIndicator mid-gesture and
     // replace the rows with the skeleton (an empty list still shows it).
+    unawaited(_agentChats?.refresh());
+    unawaited(_hilFeed?.refresh());
     await _fetchSessions(showLoader: false);
     await _refreshRemoteActivity();
   }
@@ -1362,7 +1505,11 @@ class _SessionListScreenState extends State<SessionListScreen>
   }
 
   void _toggleArchived() {
-    setState(() => _showArchived = !_showArchived);
+    setState(() {
+      _showArchived = !_showArchived;
+      // v3: the quick filters are the main list's; the archive shows all.
+      _quickFilter = _QuickFilter.all;
+    });
     _refreshLibraryScope();
   }
 
@@ -1399,6 +1546,39 @@ class _SessionListScreenState extends State<SessionListScreen>
 
   Future<void> _loadNextPage() => _underListRead(_loadNextPageRead);
 
+  /// v3: under a quick filter the loaded pages may leave the list short,
+  /// and a list that does not fill the screen never scrolls: read the next
+  /// page after this frame, as a scroll to the end would. The list asks
+  /// for it on every build under a filter, so a refresh that reads only
+  /// the first page again reads ahead once more; [_onLibraryScroll] stops
+  /// once the list fills or no page is left.
+  void _fillQuickFilter() {
+    if (_activeQuickFilter == _QuickFilter.all ||
+        _quickFillScheduled ||
+        _loadingMore ||
+        !_morePagesToRead) {
+      return;
+    }
+    _quickFillScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _quickFillScheduled = false;
+      if (mounted) _onLibraryScroll();
+    });
+  }
+
+  bool _quickFillScheduled = false;
+
+  /// The last read of a next page failed: no reading ahead until the list
+  /// is read again or another filter is chosen (a scroll still retries).
+  bool _nextPageFailed = false;
+
+  /// Whether the library may still bring more rows (pages left to read).
+  bool get _morePagesToRead =>
+      _librarySource == SessionLibrarySource.dashboard &&
+      !_libraryExhaustive &&
+      !_nextPageFailed &&
+      _searchQuery.trim().isEmpty;
+
   Future<void> _loadNextPageRead(SessionListRead listRead) async {
     final repository = _repository;
     if (repository == null ||
@@ -1429,8 +1609,10 @@ class _SessionListScreenState extends State<SessionListScreen>
       });
       _replayDeferredRoster();
       listRead.end(rows: snapshot.sessions);
+      _nextPageFailed = false;
     } catch (_) {
       // Mantén la página visible y permite reintentar al volver a hacer scroll.
+      _nextPageFailed = true;
     } finally {
       if (mounted) setState(() => _loadingMore = false);
     }
@@ -1497,6 +1679,20 @@ class _SessionListScreenState extends State<SessionListScreen>
       chatSettledAt: chat?.lastTerminalAt,
       global: globalActive ? _globalForSession(session) : null,
     );
+  }
+
+  /// v3: the start of [session]'s turn, for the time at the right of its
+  /// row. Read as Home reads it: the chat's clock origin, else the start
+  /// a past visit remembered. None for a turn that waits for the user, a
+  /// stale state, or a chat at work on another surface (no client here).
+  DateTime? _turnStartedAt(Session session, SessionLiveStatus status) {
+    if (!status.turnLive ||
+        status.stale ||
+        status.phase == SessionLivePhase.waitingForUser) {
+      return null;
+    }
+    final chat = _localChatForSession(session);
+    return chat?.turnClockOrigin ?? chat?.provisionalTurnStartedAt;
   }
 
   GlobalActivity? _globalForSession(Session session) {
@@ -1676,6 +1872,24 @@ class _SessionListScreenState extends State<SessionListScreen>
     }
   }
 
+  /// The previous profile's rows leave at once (never shown as the new
+  /// one's) and the new profile's kept list, if any, takes their place.
+  void _paintProfileColdList() {
+    if (_activeCategory != SessionCategory.chats ||
+        _showArchived ||
+        _searchQuery.trim().isNotEmpty) {
+      return;
+    }
+    setState(() {
+      _sessions = <Session>[];
+      _showingColdList = false;
+      _loading = true;
+      _error = null;
+    });
+    _coldListChecked = false;
+    _paintColdStartList();
+  }
+
   Future<void> _loadColdStartList(ColdStartStore store, String owner) async {
     final ticket = AppLockSensitiveReadFence.capture(widget.connManager.prefs);
     try {
@@ -1848,6 +2062,8 @@ class _SessionListScreenState extends State<SessionListScreen>
         _sessions = sorted;
         _librarySource = library?.source ?? SessionLibrarySource.gateway;
         _libraryExhaustive = library?.exhaustive ?? false;
+        // A fresh first page: a quick filter may read ahead again.
+        _nextPageFailed = false;
         _loading = false;
         _showingColdList = false;
       });
@@ -2021,19 +2237,40 @@ class _SessionListScreenState extends State<SessionListScreen>
 
   Future<void> _toggleArchive(Session session) async {
     if (_archive == null) return;
-    final wasArchived = _isArchived(session);
-    final archived = !wasArchived;
+    final archived = !_isArchived(session);
+    final outcome = await _applyArchive(session, archived);
+    if (!mounted) return;
+    if (outcome == _ArchiveOutcome.failed) {
+      await _reportArchiveFailure();
+      return;
+    }
+    setState(() {});
+    _showArchiveResult(
+      archived,
+      localOnly: outcome == _ArchiveOutcome.localOnly,
+    );
+  }
+
+  /// Archives or restores one row, without telling the user. A failed one is
+  /// left as it was on screen; the caller reads the server again.
+  Future<_ArchiveOutcome> _applyArchive(Session session, bool archived) async {
     final repository = _repository;
 
     // En servidores legacy (o cuando la biblioteca ya tuvo que caer al
     // Gateway) el archivo sigue siendo una preferencia local explícita.
     if (repository == null ||
         _librarySource != SessionLibrarySource.dashboard) {
-      await _setLocalArchived(session, archived);
-      if (!mounted) return;
-      setState(() {});
-      _showArchiveResult(archived, localOnly: true);
-      return;
+      try {
+        await _setLocalArchived(session, archived);
+      } catch (_) {
+        return _ArchiveOutcome.failed;
+      }
+      return _ArchiveOutcome.localOnly;
+    }
+
+    void settle() {
+      _pendingArchiveByLogicalId.remove(session.logicalId);
+      _listRevision++;
     }
 
     setState(() {
@@ -2050,44 +2287,276 @@ class _SessionListScreenState extends State<SessionListScreen>
       // legacy para que un desarchivo remoto no quede tapado por ella.
       await _archive!.unarchiveSession(session);
       if (archived) await _archive!.unpinSession(session);
-      if (!mounted) return;
-      setState(() {
-        _replaceSessionArchived(session, archived);
-        _pendingArchiveByLogicalId.remove(session.logicalId);
-        _listRevision++;
-      });
-      _showArchiveResult(archived, localOnly: false);
+      if (mounted) {
+        setState(() {
+          _replaceSessionArchived(session, archived);
+          settle();
+        });
+      }
+      return _ArchiveOutcome.server;
     } on DashboardHttpException catch (error) {
       final unsupported = error.statusCode == 404 || error.statusCode == 405;
       if (unsupported && (archived || !session.archived)) {
         await _setLocalArchived(session, archived);
-        if (!mounted) return;
-        setState(() {
-          _pendingArchiveByLogicalId.remove(session.logicalId);
-          _listRevision++;
-        });
-        _showArchiveResult(archived, localOnly: true);
-        return;
+        if (mounted) setState(settle);
+        return _ArchiveOutcome.localOnly;
       }
-      await _rollbackArchiveChange(session);
     } catch (_) {
       // Un timeout es ambiguo: nunca afirmamos éxito. Quitamos el optimismo y
       // refrescamos para observar el valor realmente persistido en el servidor.
-      await _rollbackArchiveChange(session);
     }
+    if (mounted) setState(settle);
+    return _ArchiveOutcome.failed;
   }
 
-  Future<void> _rollbackArchiveChange(Session session) async {
-    if (!mounted) return;
-    setState(() {
-      _pendingArchiveByLogicalId.remove(session.logicalId);
-      _listRevision++;
-    });
+  Future<void> _reportArchiveFailure([String? message]) async {
     await _fetchSessions(showLoader: false);
     if (!mounted) return;
-    AppFeedback.of(
+    AppFeedback.of(context).notify(
+      FeedbackKind.error,
+      message ?? Strings.of(context).slArchiveSyncFailed,
+    );
+  }
+
+  // ── Selection (archive several at once) ──────────────────────────────────
+
+  /// The rows selection acts on: what the list shows. Archive > Hidden has
+  /// no selection, so nothing there (review 3 F1-7 D1: «select all» there
+  /// picked, and unarchived, the archived rows it does not show).
+  List<Session> get _selectableSessions => _hiddenView
+      ? const []
+      // L11: what «Terminados» keeps folded is not shown, so not picked.
+      : _filteredSessions
+            .where(
+              (s) => (_settledOpen || !_settles(s)) && _passesQuickFilter(s),
+            )
+            .toList();
+
+  List<Session> get _selectedSessions {
+    final selection = _selection;
+    if (selection == null || selection.isEmpty) return const [];
+    return [
+      for (final session in _selectableSessions)
+        if (selection.contains(session.logicalId)) session,
+    ];
+  }
+
+  void _startSelection() => setState(() => _selection = <String>{});
+
+  void _endSelection() {
+    if (_bulkArchiving || _selection == null) return;
+    setState(() => _selection = null);
+  }
+
+  void _toggleSelected(Session session) {
+    final selection = _selection;
+    if (selection == null || _bulkArchiving) return;
+    setState(() {
+      if (!selection.remove(session.logicalId)) {
+        selection.add(session.logicalId);
+      }
+    });
+  }
+
+  /// Picks every row the list shows, or none when they are all picked.
+  void _toggleSelectAll() {
+    if (_selection == null || _bulkArchiving) return;
+    final all = _selectableSessions.map((row) => row.logicalId).toSet();
+    final picked = _selectedSessions.length == all.length;
+    setState(() => _selection = picked ? <String>{} : all);
+  }
+
+  Future<void> _archiveSelected() async {
+    if (_archive == null || _bulkArchiving) return;
+    final targets = _selectedSessions;
+    if (targets.isEmpty) return;
+    final archived = !_showArchived;
+    final strings = Strings.of(context);
+    final confirmed = await showHermesDialog<bool>(
+      context: context,
+      surfaceKey: const ValueKey('session-bulk-archive-dialog'),
+      title: archived
+          ? strings.slBulkArchiveTitle(targets.length)
+          : strings.slBulkRestoreTitle(targets.length),
+      message: archived ? strings.slBulkArchiveBody : strings.slBulkRestoreBody,
+      actions: [
+        HermesDialogAction(
+          key: const ValueKey('session-bulk-cancel'),
+          label: strings.slCancel,
+          value: false,
+          style: HermesDialogActionStyle.cancel,
+        ),
+        HermesDialogAction(
+          key: const ValueKey('session-bulk-confirm'),
+          label: archived ? strings.slMenuArchive : strings.slMenuUnarchive,
+          value: true,
+        ),
+      ],
+    );
+    if (confirmed != true || !mounted || _bulkArchiving) return;
+
+    setState(() => _bulkArchiving = true);
+    final failed = <String>{};
+    var done = 0;
+    var localOnly = 0;
+    // One at a time: the server has no batch call, and a failure of one row
+    // does not stop the rest.
+    for (final session in targets) {
+      _ArchiveOutcome outcome;
+      try {
+        outcome = await _applyArchive(session, archived);
+      } catch (_) {
+        outcome = _ArchiveOutcome.failed;
+      }
+      if (outcome == _ArchiveOutcome.failed) {
+        failed.add(session.logicalId);
+      } else {
+        done++;
+        if (outcome == _ArchiveOutcome.localOnly) localOnly++;
+      }
+      // Leaving the screen stops what has not been sent yet.
+      if (!mounted) return;
+    }
+    setState(() {
+      _bulkArchiving = false;
+      // The failed ones stay picked, to try again.
+      _selection = failed.isEmpty ? null : failed;
+    });
+    final result = Strings.of(context);
+    if (failed.isNotEmpty) {
+      await _reportArchiveFailure(
+        result.slBulkPartial(failed.length, targets.length),
+      );
+      // The read may show that an unconfirmed one did arrive.
+      if (mounted && _selection != null && _selectedSessions.isEmpty) {
+        setState(() => _selection = null);
+      }
+      return;
+    }
+    final summary = archived
+        ? result.slBulkArchived(done)
+        : result.slBulkRestored(done);
+    AppFeedback.notify(
       context,
-    ).notify(FeedbackKind.error, Strings.of(context).slArchiveSyncFailed);
+      localOnly > 0 ? FeedbackKind.error : FeedbackKind.routine,
+      localOnly > 0
+          ? '$summary. ${result.slBulkLocalOnly(localOnly)}'
+          : summary,
+      warning: true,
+    );
+  }
+
+  PreferredSizeWidget _buildSelectionHeader(
+    Strings s,
+    HermesThemeColors colors,
+  ) {
+    final count = _selectedSessions.length;
+    final total = _selectableSessions.length;
+    final all = total > 0 && count == total;
+    return HermesAppBar(
+      automaticallyImplyLeading: false,
+      leading: IconButton(
+        key: const ValueKey('session-selection-close'),
+        icon: Icon(HIcons.close, color: colors.textSecondary),
+        onPressed: _bulkArchiving ? null : _endSelection,
+        tooltip: s.slSelectionClose,
+      ),
+      title: Text(
+        s.slSelectionCount(count),
+        key: const ValueKey('session-selection-count'),
+        style: TextStyle(
+          color: colors.textPrimary,
+          fontSize: 17,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      centerTitle: false,
+      titleSpacing: 0,
+      actions: [
+        IconButton(
+          key: const ValueKey('session-selection-all'),
+          icon: Icon(
+            all
+                ? HIcons.check_box_rounded
+                : HIcons.check_box_outline_blank_rounded,
+            color: colors.textPrimary,
+          ),
+          onPressed: _bulkArchiving || total == 0 ? null : _toggleSelectAll,
+          tooltip: all ? s.slSelectNone : s.slSelectAll,
+        ),
+        if (_bulkArchiving)
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 14),
+            child: ConsoleLoader.small(dimension: 20),
+          )
+        else
+          IconButton(
+            key: const ValueKey('session-selection-apply'),
+            icon: Icon(
+              _showArchived
+                  ? HIcons.unarchive_outlined
+                  : HIcons.archive_outlined,
+              color: count == 0 ? colors.textDisabled : colors.textPrimary,
+            ),
+            onPressed: count == 0 ? null : () => unawaited(_archiveSelected()),
+            tooltip: _showArchived ? s.slMenuUnarchive : s.slMenuArchive,
+          ),
+      ],
+    );
+  }
+
+  /// A row while picking: a tap picks it; no swipe, menu or open.
+  Widget _selectableSessionRow(
+    Session session,
+    Strings s,
+    HermesThemeColors colors,
+  ) {
+    final agent = _agentRows[session.id];
+    final orphan = _workRows[session.id];
+    if (agent != null || orphan != null) {
+      // A server agent's thread cannot be picked: it stays in its place,
+      // dimmed, so the list does not move under the finger.
+      return Semantics(
+        enabled: false,
+        child: IgnorePointer(
+          child: Opacity(
+            opacity: 0.45,
+            child: orphan != null
+                ? _orphanWorkRow(orphan)
+                : _agentRow(session, agent!, s),
+          ),
+        ),
+      );
+    }
+    final picked = _selection?.contains(session.logicalId) ?? false;
+    final status = _liveStatusFor(session);
+    return Semantics(
+      key: ValueKey('session-select-${session.id}'),
+      checked: picked,
+      // L11: the same T3 row, its box in front; the list does not move
+      // under the finger when selection starts.
+      child: _ThreadRow(
+        session: session,
+        leading: Icon(
+          picked
+              ? HIcons.check_box_rounded
+              : HIcons.check_box_outline_blank_rounded,
+          color: picked ? colors.accent : colors.textSecondary,
+        ),
+        folder: folderLeafName(session.gitRepoRoot ?? session.cwd),
+        profile: _profileWordFor(session),
+        title: _titleFor(session),
+        formattedTime: _relativeTime(session.lastActivityAt, s),
+        pinned: _isPinned(session),
+        unread: _showsUnread(session),
+        read: _readOnServer(session),
+        status: status,
+        streamActive: status.isLive,
+        turnStartedAt: _turnStartedAt(session, status),
+        onTap: () => _toggleSelected(session),
+        onLongPress: () => _toggleSelected(session),
+      ),
+    );
   }
 
   Future<void> _togglePin(Session session) async {
@@ -2122,7 +2591,11 @@ class _SessionListScreenState extends State<SessionListScreen>
 
   void _selectArchiveView(bool hidden) {
     if (hidden == _showHiddenInArchive) return;
-    setState(() => _showHiddenInArchive = hidden);
+    // Another view is another list: a selection never carries over.
+    setState(() {
+      _showHiddenInArchive = hidden;
+      _selection = null;
+    });
     // Entering Hidden drops a pending search; leaving it searches the text.
     _onSearchChanged(_searchQuery);
   }
@@ -2420,7 +2893,10 @@ class _SessionListScreenState extends State<SessionListScreen>
   ) async {
     if (_paneSession?.id == session.id && panes.hasDetail) return;
     // The list marks the conversation open beside it.
-    setState(() => _paneSession = session);
+    setState(() {
+      _paneSession = session;
+      _paneWorkId = null;
+    });
     final deleted = await panes.show<bool>(
       MaterialPageRoute<bool>(
         settings: RouteSettings(name: 'session-pane:${session.id}'),
@@ -2438,8 +2914,17 @@ class _SessionListScreenState extends State<SessionListScreen>
   /// the list.
   void _reopenPaneChatFullScreen() {
     final session = _paneSession;
+    final workId = _paneWorkId;
     _paneSession = null;
-    if (session == null || !mounted) return;
+    _paneWorkId = null;
+    if (!mounted) return;
+    if (workId != null) {
+      unawaited(
+        openWork(context, widget.connection, workId, hub: _hilFeed?.hub),
+      );
+      return;
+    }
+    if (session == null) return;
     unawaited(_openChat(session));
   }
 
@@ -2570,6 +3055,11 @@ class _SessionListScreenState extends State<SessionListScreen>
     final pinned = _isPinned(session);
     final hidden = _isHidden(session);
     final unread = _archive?.isSessionUnread(session) ?? false;
+    final live = _liveStatusFor(session);
+    final stoppable =
+        _rowIsThread(session) &&
+        live.isLive &&
+        live.phase != SessionLivePhase.compacting;
     return showHermesFloatingSurface<void>(
       context: context,
       surfaceKey: const ValueKey('session-actions-surface'),
@@ -2597,6 +3087,19 @@ class _SessionListScreenState extends State<SessionListScreen>
               ),
             ),
             Divider(height: 1, color: colors.divider),
+            // v3: the row has no ■ any more (the chat has its own Stop);
+            // a chat at work can still be stopped from here without opening
+            // it. A compaction is no turn to stop.
+            if (stoppable)
+              ListTile(
+                key: const ValueKey('session-menu-stop'),
+                leading: const Icon(HIcons.stop_rounded),
+                title: Text(s.chaStopTooltip),
+                onTap: () async {
+                  Navigator.pop(ctx);
+                  await _stopSession(session);
+                },
+              ),
             // Fijar y archivar son las acciones de organización principales.
             ListTile(
               leading: Icon(
@@ -3082,6 +3585,32 @@ class _SessionListScreenState extends State<SessionListScreen>
   /// lista de grupos para que `ListView.builder` siga construyendo filas de
   /// forma perezosa: la tarjeta se dibuja redondeando solo los extremos de
   /// cada sección.
+  /// L11 (el propietario, 05-dic: T3's «Settled» shelf): whether [s] folds into
+  /// «Terminados» at the list's foot. No new datum: the server closed it
+  /// (`ended_at`) and it is old by the rule [SessionState.stale] already
+  /// applies to a closed session (over a week; a day without a message),
+  /// read on the list's own clock, the one its dated sections use. Never
+  /// a pinned, live, waiting, unread or drafted one; never while
+  /// searching or in the archive.
+  bool _settles(Session s) =>
+      !_showArchived &&
+      _searchQuery.trim().isEmpty &&
+      s.endedAt != null &&
+      _closedLongAgo(s) &&
+      !s.hasLocalDraft &&
+      !_isPinned(s) &&
+      !(_archive?.isSessionUnread(s) ?? false) &&
+      !_agentRows.containsKey(s.id) &&
+      !_workRows.containsKey(s.id) &&
+      !_liveStatusFor(s).isLive;
+
+  bool _closedLongAgo(Session s) {
+    final age = _now().difference(
+      DateTime.fromMillisecondsSinceEpoch((s.lastActivityAt * 1000).round()),
+    );
+    return age.inDays > 7 || (s.messageCount == 0 && age.inDays >= 1);
+  }
+
   List<Object> _groupedEntries(List<Session> sessions) {
     final str = Strings.of(context);
     List<Object> card(String label, List<Session> rows, {required bool first}) {
@@ -3104,11 +3633,50 @@ class _SessionListScreenState extends State<SessionListScreen>
         first: true,
       );
     }
+    // L11 (T3's «Settled»): the closed and old ones leave the dated
+    // sections for a folded group at the foot.
+    // v3 (maqueta aprobada 09-dic, as T3): a chat has one place. Pinned
+    // wins over working and over unread; the rest goes by its date. What
+    // works or is unread says so on its row (the state on the right), it
+    // never moves to a block of its own, so a row does not jump when its
+    // state changes. The «EN VIVO» and «SIN LEER» blocks are gone: «Sin
+    // leer» and «Trabajando» are filters above the list.
+    final settled = <Session>[];
     final pinned = <Session>[];
     final rest = <Session>[];
     for (final s in sessions) {
-      (_isPinned(s) ? pinned : rest).add(s);
+      if (_settles(s)) {
+        settled.add(s);
+      } else {
+        (_isPinned(s) ? pinned : rest).add(s);
+      }
     }
+    // M6: the bot's threads, folded as «Terminados» is and after it, so
+    // nothing above moves and the next page is not kept behind them. Not
+    // under a quick filter: they are no chat of the list.
+    final bots = _activeQuickFilter == _QuickFilter.all
+        ? _botWorks()
+        : const <Work>[];
+    final botName = bots.isEmpty ? '' : WorkTexts.botName(bots.first);
+    List<Object> withShelf(List<Object> out) => [
+      ...out,
+      if (settled.isNotEmpty) _SettledShelfEntry(settled.length),
+      if (settled.isNotEmpty && _settledOpen)
+        for (var i = 0; i < settled.length; i++)
+          _GroupedSessionRow(
+            settled[i],
+            first: i == 0,
+            last: i == settled.length - 1,
+          ),
+      if (bots.isNotEmpty)
+        _BotShelfEntry(
+          '${str.hilDirectedBy(botName.isEmpty ? workOwner(bots.first) : botName)}'
+          ' · ${str.hilThreadsCount(bots.length)}',
+        ),
+      if (bots.isNotEmpty && _botsOpen)
+        for (var i = 0; i < bots.length; i++)
+          _BotWorkRow(bots[i], first: i == 0, last: i == bots.length - 1),
+    ];
     final out = <Object>[];
     out.addAll(card(str.sesPinned, pinned, first: true));
     // Tokens and cost have no date: one section named after the key.
@@ -3122,7 +3690,7 @@ class _SessionListScreenState extends State<SessionListScreen>
           first: out.isEmpty,
         ),
       );
-      return out;
+      return withShelf(out);
     }
     // Human days (04:00 rollover) and the locale's weeks, months and years,
     // cut on the date of the chosen key and kept in the order the list has.
@@ -3153,7 +3721,7 @@ class _SessionListScreenState extends State<SessionListScreen>
         ),
       );
     }
-    return out;
+    return withShelf(out);
   }
 
   // ── Build ────────────────────────────────────────────────────────────────
@@ -3194,8 +3762,8 @@ class _SessionListScreenState extends State<SessionListScreen>
     const today = CalendarBucketKey(CalendarBucket.today);
     var live = 0;
     var todayCount = 0;
-    for (final session in _filteredSessions) {
-      if (_liveStatusFor(session).isLive) live++;
+    for (final session in _withAgentChats(_filteredSessions)) {
+      if (_rowWorks(session)) live++;
       final bucket = calendarBucket(
         _sort.dateFor(session) ?? session.lastActivityAt,
         now,
@@ -3250,91 +3818,101 @@ class _SessionListScreenState extends State<SessionListScreen>
       );
 
   PreferredSizeWidget _buildHeader(Strings s, HermesThemeColors colors) =>
-      HermesAppBar(
-        automaticallyImplyLeading: false,
-        leading: Builder(
-          builder: (ctx) => IconButton(
-            icon: Icon(HIcons.menu, color: colors.textSecondary),
-            onPressed: () => Scaffold.of(ctx).openDrawer(),
-            tooltip: s.slMenuTooltip,
+      _selection != null
+      ? _buildSelectionHeader(s, colors)
+      : HermesAppBar(
+          automaticallyImplyLeading: false,
+          leading: Builder(
+            builder: (ctx) => IconButton(
+              icon: Icon(HIcons.menu, color: colors.textSecondary),
+              onPressed: () => Scaffold.of(ctx).openDrawer(),
+              tooltip: s.slMenuTooltip,
+            ),
           ),
-        ),
-        // the owner (gint72): no state dot of colour in the title pill. The
-        // connection's state is said with the name to a screen reader; on
-        // screen, a server that does not answer is the list's own state
-        // (connecting, the issue), and the socket's is in the ≡ menu.
-        title: _buildHeaderTitle(s, colors),
-        // The instance is not named again here. Read-only, when it is: its
-        // words while they fit beside the title, its icon when the header is
-        // narrow or the text large, down to only said (gint51, gint67).
-        titleBadge: widget.connection.readOnly
-            ? const ReadOnlyBadge(compact: true, fitWidth: true)
-            : null,
-        centerTitle: false,
-        titleSpacing: 0,
-        actions: [
-          // Mock 134-A: a pencil drawn in outline (audit 2.1).
-          IconButton(
-            icon: Icon(HIcons.edit_outlined, color: colors.textPrimary),
-            onPressed: _createNewSession,
-            tooltip: s.slNewSession,
-          ),
-          // Ola 4 (audit 2.1, P2): under the filters «Archivo» took a row of
-          // its own below 410 dp. Mock 134-A has no «Archivo»; of the
-          // audit's two places (the ⋮ menu or an icon in the header) it is
-          // in the header: one tap, as a filter is.
-          _buildArchiveToggle(),
-          HermesMenuButton<String>(
-            icon: Icon(HIcons.more_vert, color: colors.textSecondary),
-            tooltip: s.slMoreOptions,
-            onSelected: (value) {
-              if (value.startsWith('sort:')) {
-                unawaited(
-                  _setSort(SessionListSort.fromWire(value.substring(5))),
-                );
-                return;
-              }
-              switch (value) {
-                case 'refresh':
-                  if (!_loading) _fetchSessions();
-                case 'project-filter':
-                  unawaited(_chooseProjectFilter());
-                case 'import':
-                  _openForeignImport();
-              }
-            },
-            actions: (ctx) => [
-              HermesAction(
-                value: 'refresh',
-                label: s.slMenuRefresh,
-                icon: HIcons.refresh,
-              ),
-              for (final sort in SessionListSort.values)
+          // the owner (gint72): no state dot of colour in the title pill. The
+          // connection's state is said with the name to a screen reader; on
+          // screen, a server that does not answer is the list's own state
+          // (connecting, the issue), and the socket's is in the ≡ menu.
+          title: _buildHeaderTitle(s, colors),
+          // The instance is not named again here. Read-only, when it is: its
+          // words while they fit beside the title, its icon when the header is
+          // narrow or the text large, down to only said (gint51, gint67).
+          titleBadge: widget.connection.readOnly
+              ? const ReadOnlyBadge(compact: true, fitWidth: true)
+              : null,
+          centerTitle: false,
+          titleSpacing: 0,
+          actions: [
+            // Mock 134-A: a pencil drawn in outline (audit 2.1).
+            IconButton(
+              icon: Icon(HIcons.edit_outlined, color: colors.textPrimary),
+              onPressed: _createNewSession,
+              tooltip: s.slNewSession,
+            ),
+            // Ola 4 (audit 2.1, P2): under the filters «Archivo» took a row of
+            // its own below 410 dp. Mock 134-A has no «Archivo»; of the
+            // audit's two places (the ⋮ menu or an icon in the header) it is
+            // in the header: one tap, as a filter is.
+            _buildArchiveToggle(),
+            HermesMenuButton<String>(
+              icon: Icon(HIcons.more_vert, color: colors.textSecondary),
+              tooltip: s.slMoreOptions,
+              onSelected: (value) {
+                if (value.startsWith('sort:')) {
+                  unawaited(
+                    _setSort(SessionListSort.fromWire(value.substring(5))),
+                  );
+                  return;
+                }
+                switch (value) {
+                  case 'refresh':
+                    if (!_loading) _fetchSessions();
+                  case 'project-filter':
+                    unawaited(_chooseProjectFilter());
+                  case 'import':
+                    _openForeignImport();
+                  case 'select':
+                    _startSelection();
+                }
+              },
+              actions: (ctx) => [
                 HermesAction(
-                  value: 'sort:${sort.wire}',
-                  label: _sortLabel(s, sort),
-                  selected: _sort == sort,
-                  section: sort == SessionListSort.values.first
-                      ? s.se1215SortBy
-                      : null,
+                  value: 'refresh',
+                  label: s.slMenuRefresh,
+                  icon: HIcons.refresh,
                 ),
-              if (_projectTree != null)
-                HermesAction(
-                  value: 'project-filter',
-                  label: s.se1215ProjectFilter,
-                  divided: true,
-                ),
-              if (_ownedActivityClient?.foreignSessionsAvailable == true)
-                HermesAction(
-                  value: 'import',
-                  label: s.fsImportMenu,
-                  icon: HIcons.download_for_offline_outlined,
-                  divided: _projectTree == null,
-                ),
-            ],
-          ),
-        ],
-      );
+                if (!_hiddenView && _archive != null)
+                  HermesAction(
+                    value: 'select',
+                    label: s.slSelectMany,
+                    icon: HIcons.check_box_outline_blank_rounded,
+                  ),
+                for (final sort in SessionListSort.values)
+                  HermesAction(
+                    value: 'sort:${sort.wire}',
+                    label: _sortLabel(s, sort),
+                    selected: _sort == sort,
+                    section: sort == SessionListSort.values.first
+                        ? s.se1215SortBy
+                        : null,
+                  ),
+                if (_projectTree != null)
+                  HermesAction(
+                    value: 'project-filter',
+                    label: s.se1215ProjectFilter,
+                    divided: true,
+                  ),
+                if (_ownedActivityClient?.foreignSessionsAvailable == true)
+                  HermesAction(
+                    value: 'import',
+                    label: s.fsImportMenu,
+                    icon: HIcons.download_for_offline_outlined,
+                    divided: _projectTree == null,
+                  ),
+              ],
+            ),
+          ],
+        );
 
   Widget _buildScreen(BuildContext context) {
     final s = Strings.of(context);
@@ -3344,7 +3922,7 @@ class _SessionListScreenState extends State<SessionListScreen>
     // with the list when a chat takes the pane. No bar runs across a chat.
     final phone = Responsive.sizeClassOf(context) == WindowSizeClass.compact;
     final header = _buildHeader(s, colors);
-    return Scaffold(
+    final scaffold = Scaffold(
       appBar: phone ? header : null,
       drawerEnableOpenDragGesture: HermesDrawer.openDragEnabled(context),
       drawerEdgeDragWidth: HermesDrawer.edgeDragWidth(context),
@@ -3419,6 +3997,14 @@ class _SessionListScreenState extends State<SessionListScreen>
           ),
         ),
       ),
+    );
+    // Back leaves the selection before it leaves the screen.
+    return PopScope(
+      canPop: _selection == null,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _endSelection();
+      },
+      child: scaffold,
     );
   }
 
@@ -3520,7 +4106,8 @@ class _SessionListScreenState extends State<SessionListScreen>
     Widget pane,
   ) => ChatSwitcherRail(
     agents: _switcherAgents(Strings.of(context), roster),
-    currentChatId: _paneSession?.id,
+    // A thread's own page beside the list is no row of the rail.
+    currentChatId: _paneWorkId == null ? _paneSession?.id : null,
     avatarCache: ProfileFace.cacheFor(
       widget.connection,
       rosterTicket: roster.ticket,
@@ -3686,6 +4273,8 @@ class _SessionListScreenState extends State<SessionListScreen>
     final profiles = <String, AgentProfile>{
       for (final profile in roster.profiles) _profileOwner(profile): profile,
     };
+    // A thread that waits marks its bot's face: the chip's own count.
+    final needs = _stripNeeds();
     return [
       for (final owner in owners)
         ChatSwitcherAgent(
@@ -3701,6 +4290,8 @@ class _SessionListScreenState extends State<SessionListScreen>
               ),
           profile: profiles[owner],
           more: more[owner] ?? false,
+          threads: _railThreads(s),
+          threadsWaiting: (needs[owner] ?? 0) > 0,
           chats: [
             for (final session in byOwner[owner] ?? const <Session>[])
               ChatSwitcherChat(
@@ -3711,6 +4302,32 @@ class _SessionListScreenState extends State<SessionListScreen>
               ),
           ],
         ),
+    ];
+  }
+
+  /// The conversations with agents the rail's panel lists apart from the
+  /// bot's chats. Hilos are not listed: they live in their chat. A
+  /// conversation with an agent belongs to no bot, so it is listed under
+  /// every one, as in the list.
+  List<ChatSwitcherChat> _railThreads(Strings s) {
+    final grouped = _hilFeed?.visible ?? false;
+    final agents = _agentChats;
+    return [
+      if (agents != null)
+        for (final session
+            in agents.sessions
+                .where((session) => !grouped || session.work == null)
+                .take(3))
+          ChatSwitcherChat(
+            id: 'console-agent:${session.id}',
+            title: agentThreadTitle(
+              title: session.title,
+              agentName: agents.labelOf(session),
+              cwd: session.cwd,
+            ),
+            time: _relativeTime(session.updatedAt, s),
+            mark: ChatSwitcherMark.none,
+          ),
     ];
   }
 
@@ -3731,6 +4348,13 @@ class _SessionListScreenState extends State<SessionListScreen>
   /// A row of the rail's panel: the chat by its id, through the same path
   /// a row of the list takes (the pane keeps the screen).
   void _openChatById(String id) {
+    if (id.startsWith('console-agent:')) {
+      final thread = _agentChats?.sessions
+          .where((s) => 'console-agent:${s.id}' == id)
+          .firstOrNull;
+      if (thread != null) unawaited(_openAgentChat(thread));
+      return;
+    }
     final pane = _paneSession;
     final session = pane != null && pane.id == id
         ? pane
@@ -3831,9 +4455,11 @@ class _SessionListScreenState extends State<SessionListScreen>
       );
     }
 
-    final filtered = _hiddenView ? _hiddenSessionsView() : _filteredSessions;
-    // Entradas intercaladas con cabeceras de fecha (estilo Claude: Hoy / Ayer…).
-    final entries = _groupedEntries(filtered);
+    final filtered = _withAgentChats(
+      _hiddenView ? _hiddenSessionsView() : _filteredSessions,
+    );
+    final moreAgentChats =
+        _agentRows.isNotEmpty && (_agentChats?.hasMore ?? false);
 
     // One scroll for the whole page: the search field, the category switch
     // and the notices are its first rows and leave with the conversations,
@@ -3848,6 +4474,7 @@ class _SessionListScreenState extends State<SessionListScreen>
         _buildSearchField(),
         _buildBotFilterRow(),
         _buildFilterControl(),
+        if (!_showArchived && !_hiddenView) _buildQuickFilters(),
         // Script-only scheduled jobs never create a session: their runs live
         // under each job (Desktop's sidebar cron section). The Automation tab
         // leads there instead of looking empty while jobs keep running.
@@ -3893,48 +4520,137 @@ class _SessionListScreenState extends State<SessionListScreen>
               // activado (interruptor global de Ajustes).
               DockPreferencesController.instance.listenable,
             ]),
-            builder: (context, _) => HermesControlsScroll.list(
-              // El dock se pinta ENCIMA de esta lista (overlay del
-              // `GeneralDockShell`) y no reserva hueco: sin esta
-              // reserva la última conversación queda detrás de la
-              // barra (bug confirmado en dispositivo real).
-              padding: EdgeInsets.fromLTRB(
-                16,
-                4,
-                16,
-                12 + _dockBottomReservation(context),
-              ),
-              itemCount: entries.length + (_loadingMore ? 1 : 0),
-              itemBuilder: (context, index) {
-                if (index == entries.length) {
-                  return const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 14),
-                    child: Center(child: ConsoleLoader.small(dimension: 20)),
+            builder: (context, _) {
+              // Entradas intercaladas con cabeceras de fecha (estilo Claude:
+              // Hoy / Ayer…). Here, under the live state's listeners: the
+              // «Trabajando» filter follows a chat that starts or stops.
+              final quick = _activeQuickFilter;
+              final grouped = _groupedEntries(
+                quick == _QuickFilter.all
+                    ? filtered
+                    : filtered.where(_passesQuickFilter).toList(),
+              );
+              // A filter that leaves nothing says so, not a blank list.
+              // Only once no page is left to read: until then the next page
+              // is on its way (see _fillQuickFilter).
+              if (quick != _QuickFilter.all) _fillQuickFilter();
+              final entries =
+                  grouped.isEmpty &&
+                      quick != _QuickFilter.all &&
+                      !_morePagesToRead
+                  ? const <Object>[_QuickEmptyEntry()]
+                  : grouped;
+              return HermesControlsScroll.list(
+                // El dock se pinta ENCIMA de esta lista (overlay del
+                // `GeneralDockShell`) y no reserva hueco: sin esta
+                // reserva la última conversación queda detrás de la
+                // barra (bug confirmado en dispositivo real).
+                padding: EdgeInsets.fromLTRB(
+                  16,
+                  4,
+                  16,
+                  12 + _dockBottomReservation(context),
+                ),
+                itemCount:
+                    entries.length +
+                    (moreAgentChats ? 1 : 0) +
+                    (_loadingMore ? 1 : 0),
+                itemBuilder: (context, index) {
+                  if (moreAgentChats && index == entries.length) {
+                    return TextButton(
+                      key: const ValueKey('agent-chats-more'),
+                      onPressed: () async {
+                        await openServerAgents(
+                          context,
+                          widget.connection,
+                          hub: _agentChats?.hub,
+                        );
+                        if (mounted) await _agentChats?.refresh();
+                      },
+                      child: Text(s.agtMoreAgentChats),
+                    );
+                  }
+                  if (index >= entries.length) {
+                    return const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 14),
+                      child: Center(child: ConsoleLoader.small(dimension: 20)),
+                    );
+                  }
+                  final entry = entries[index];
+                  if (entry is _QuickEmptyEntry) {
+                    return Padding(
+                      key: const ValueKey('session-quick-empty'),
+                      padding: const EdgeInsets.symmetric(
+                        vertical: HermesSpace.x8,
+                      ),
+                      child: Center(
+                        child: Text(
+                          s.slEmptySearchTitle,
+                          textAlign: TextAlign.center,
+                          style: HermesType.support.copyWith(
+                            color: colors.textTertiary,
+                          ),
+                        ),
+                      ),
+                    );
+                  }
+                  if (entry is _SessionGroupHeader) {
+                    return _SessionSectionLabel(header: entry);
+                  }
+                  if (entry is _SettledShelfEntry) {
+                    return _SettledShelf(
+                      count: entry.count,
+                      open: _settledOpen,
+                      onTap: () => setState(() => _settledOpen = !_settledOpen),
+                    );
+                  }
+                  if (entry is _BotShelfEntry) {
+                    return _SettledShelf(
+                      count: 0,
+                      label: entry.label,
+                      shelfKey: const ValueKey('session-bot-shelf'),
+                      open: _botsOpen,
+                      onTap: () => setState(() => _botsOpen = !_botsOpen),
+                    );
+                  }
+                  if (entry is _BotWorkRow) {
+                    return _SessionCardRow(
+                      first: entry.first,
+                      last: entry.last,
+                      sessionId: 'console-work:${entry.work.id}',
+                      child: _orphanWorkRow(entry.work, keyPrefix: 'work-bot'),
+                    );
+                  }
+                  final row = entry as _GroupedSessionRow;
+                  final session = row.session;
+                  return _SessionCardRow(
+                    first: row.first,
+                    last: row.last,
+                    sessionId: _cardSessionId(session),
+                    // v3: one box for every chat; an unread one that
+                    // finished is a tone lighter, as its row says «Nuevo».
+                    // Not while picking, not while it works.
+                    fresh:
+                        _rowIsThread(session) &&
+                        _selection == null &&
+                        !_liveStatusFor(session).isLive &&
+                        _showsUnread(session),
+                    child: _hiddenView
+                        ? _hiddenSessionRow(session, s)
+                        : _selection != null
+                        ? _selectableSessionRow(session, s, colors)
+                        : _sessionRow(session, s, colors),
                   );
-                }
-                final entry = entries[index];
-                if (entry is _SessionGroupHeader) {
-                  return _SessionSectionLabel(header: entry);
-                }
-                final row = entry as _GroupedSessionRow;
-                final session = row.session;
-                return _SessionCardRow(
-                  first: row.first,
-                  last: row.last,
-                  sessionId: session.id,
-                  child: _hiddenView
-                      ? _hiddenSessionRow(session, s)
-                      : _sessionRow(session, s, colors),
-                );
-              },
-            ),
+                },
+              );
+            },
           ),
       ],
     );
   }
 
-  /// The bot's own small sprite for [session]'s row: its silhouette, static.
-  Widget _botSprite(Session session, {bool working = false}) {
+  /// The bot's own sprite for a hidden chat's row: its silhouette, static.
+  Widget _botSprite(Session session) {
     final owner = Session.profileOwner(session.profile);
     final roster = BotRosterRegistry.shared.store(widget.connection.id);
     AgentProfile? profile;
@@ -3949,63 +4665,573 @@ class _SessionListScreenState extends State<SessionListScreen>
         rosterTicket: roster.ticket,
       ),
       size: _sessionSpriteSize,
-      working: working,
     );
   }
+
+  /// m1472: [session]'s profile in words (its display name, as the
+  /// profile row above the list says it), only in «Todo»; elsewhere null.
+  String? _profileWordFor(Session session) {
+    if (_activeCategory != SessionCategory.all) return null;
+    final owner = Session.profileOwner(session.profile);
+    final roster = BotRosterRegistry.shared.store(widget.connection.id);
+    for (final candidate in roster.profiles) {
+      if (_profileOwner(candidate) == owner) {
+        return profileDisplayLabel(Strings.of(context), candidate);
+      }
+    }
+    return owner == 'default' ? kMainProfileFallbackName : owner;
+  }
+
+  /// Whether [session] is a conversation's row at work. The header's «N en
+  /// vivo» and the «Trabajando» filter count these same rows, so the
+  /// numbers never disagree (an agent's thread or an orphan thread is not
+  /// such a row).
+  bool _rowWorks(Session session) =>
+      _rowIsThread(session) && _liveStatusFor(session).isLive;
+
+  /// v3: the filter in force: the archive and Hidden show everything (the
+  /// chips belong to the main list and are not there).
+  _QuickFilter get _activeQuickFilter =>
+      _showArchived || _hiddenView ? _QuickFilter.all : _quickFilter;
+
+  /// v3: an unread row that says «Nuevo» (one at work says its ring and
+  /// counts as working instead). «Sin leer · N» counts these.
+  bool _rowIsNew(Session session) =>
+      _rowIsThread(session) &&
+      _showsUnread(session) &&
+      !_liveStatusFor(session).isLive;
+
+  /// v3: the chat open beside the list, unread on the server: it is being
+  /// read, so it says no «Nuevo» and is not counted, but it keeps its row
+  /// under «Sin leer» instead of leaving from under the reader.
+  bool _paneIsBeingRead(Session session) =>
+      _paneSession?.id == session.id &&
+      _rowIsThread(session) &&
+      (_archive?.isSessionUnread(session) ?? false) &&
+      !_liveStatusFor(session).isLive;
+
+  /// v3: whether [session] passes the filter in force above the list.
+  bool _passesQuickFilter(Session session) => switch (_activeQuickFilter) {
+    _QuickFilter.all => true,
+    _QuickFilter.unread => _rowIsNew(session) || _paneIsBeingRead(session),
+    _QuickFilter.working => _rowWorks(session),
+  };
+
+  /// L11: whether [session]'s row is a T3 thread row ([_ThreadRow]): a
+  /// conversation of the main list (picked or not), not an agent's
+  /// thread, an orphan thread or a hidden chat.
+  bool _rowIsThread(Session session) =>
+      !_hiddenView &&
+      !_agentRows.containsKey(session.id) &&
+      !_workRows.containsKey(session.id);
+
+  /// v3: whether [session]'s row says «Leído»: the server read it after its
+  /// latest activity (a real `last_read_at`), and no «mark unread» waits.
+  /// Without the datum (an older server, a never-tracked chat) the row says
+  /// nothing rather than guess.
+  bool _readOnServer(Session session) =>
+      session.readOnServer && !(_archive?.isSessionUnread(session) ?? false);
+
+  /// Whether [session]'s row says unread: the server's `unread`, except for
+  /// the chat open beside the list, which the reader is reading (its own
+  /// replies postdate the watermark until it is left).
+  bool _showsUnread(Session session) =>
+      (_archive?.isSessionUnread(session) ?? false) &&
+      _paneSession?.id != session.id;
 
   /// Fila deslizable de una conversación.
   ///
   /// Dos gestos, ninguno destructivo:
-  ///  - hacia la derecha: "Fijar arriba" / "Desfijar", la acción del mockup.
+  ///  - hacia la derecha: "Fijar arriba" / "Desfijar", salvo que el lector
+  ///    haya encendido «Deslizar para archivar» (Ajustes → Chat), y entonces
+  ///    archiva / desarchiva (dentro de Archivo, la misma etiqueta).
   ///  - hacia la izquierda: "Gestionar", la entrada al menú de acciones que ya
-  ///    existía (y que sigue siendo la única vía a borrar, archivar, renombrar,
-  ///    detalles, ocultar y copiar ID).
+  ///    existía (y que sigue siendo la única vía a borrar, renombrar,
+  ///    detalles, ocultar y copiar ID; fijar vive ahí cuando la derecha
+  ///    archiva).
   /// Long-press se conserva como alternativa accesible para TalkBack y teclado.
   Widget _sessionRow(Session session, Strings s, HermesThemeColors colors) {
+    final agent = _agentRows[session.id];
+    if (agent != null) return _agentRow(session, agent, s);
+    final orphan = _workRows[session.id];
+    if (orphan != null) return _orphanWorkRow(orphan);
+    final nested = _nestedWorks(session);
     final archived = _isArchived(session);
     final pinned = _isPinned(session);
     final status = _liveStatusFor(session);
-    // Una compactación enciende la fila (punto + «Compactando») pero no
-    // ofrece «Detener»: no es un turno que se pueda parar.
     final streamActive = status.isLive;
-    final stoppable =
-        streamActive && status.phase != SessionLivePhase.compacting;
-    return Dismissible(
-      key: ValueKey('${session.id}-$archived'),
-      direction: DismissDirection.horizontal,
-      background: _SwipeAffordance(
-        alignment: Alignment.centerLeft,
-        icon: pinned ? HIcons.push_pin_outlined : HIcons.push_pin,
-        label: pinned ? s.slMenuUnpin : s.slMenuPin,
-      ),
-      secondaryBackground: _SwipeAffordance(
-        alignment: Alignment.centerRight,
-        icon: HIcons.tune_rounded,
-        label: s.slSwipeManage,
-      ),
-      confirmDismiss: (direction) async {
-        if (direction == DismissDirection.startToEnd) {
-          await _togglePin(session);
-        } else {
-          await _showSessionContextMenu(session);
-        }
-        // El gesto abre acciones o fija; nunca borra por arrastre.
-        return false;
+    // La preferencia del gesto es del aparato y puede cambiar en Ajustes
+    // mientras esta lista está detrás: la fila la escucha. v28 «Deslizar como
+    // un chicle» (audit R3): la fila se desliza y un botón redondo crece en el
+    // hueco; al soltar vuelve a su sitio, nunca sale de la lista.
+    return ListenableBuilder(
+      listenable: SessionSwipePrefs.shared,
+      builder: (context, _) {
+        final archivesOnSwipe = SessionSwipePrefs.shared.archivesOnSwipe;
+        return GumSwipe(
+          key: ValueKey('${session.id}-$archived'),
+          reduceMotion: MediaQuery.disableAnimationsOf(context),
+          toEnd: archivesOnSwipe
+              ? GumSwipeAction(
+                  icon: archived
+                      ? HIcons.unarchive_outlined
+                      : HIcons.archive_outlined,
+                  label: archived ? s.slMenuUnarchive : s.slMenuArchive,
+                  onTriggered: () => unawaited(_toggleArchive(session)),
+                )
+              : GumSwipeAction(
+                  icon: pinned ? HIcons.push_pin_outlined : HIcons.push_pin,
+                  label: pinned ? s.slMenuUnpin : s.slMenuPin,
+                  onTriggered: () => unawaited(_togglePin(session)),
+                ),
+          toStart: GumSwipeAction(
+            icon: HIcons.tune_rounded,
+            label: s.slSwipeManage,
+            onTriggered: () => unawaited(_showSessionContextMenu(session)),
+          ),
+          // L11 (the owner, 05-dic: calcar T3, v73 móvil 2): a row of T3's list,
+          // not a card with the bot's face.
+          child: _ThreadRow(
+            session: session,
+            folder: folderLeafName(session.gitRepoRoot ?? session.cwd),
+            profile: _profileWordFor(session),
+            title: _titleFor(session),
+            formattedTime: _relativeTime(session.lastActivityAt, s),
+            pinned: pinned,
+            unread: _showsUnread(session),
+            read: _readOnServer(session),
+            status: status,
+            streamActive: streamActive,
+            turnStartedAt: streamActive ? _turnStartedAt(session, status) : null,
+            // A chat with threads is one card with one line of them (v34);
+            // a live one tells them as one pill on its line (m1472).
+            threads: streamActive ? null : _cardThreads(session, nested),
+            threadSummary: streamActive && _hilFeed != null
+                ? workCardSummary(nested)
+                : null,
+            onTap: () => _openChat(session),
+            onLongPress: () => _showSessionContextMenu(session),
+          ),
+        );
       },
-      child: _SessionTile(
-        session: session,
-        leading: _botSprite(session, working: streamActive),
-        title: _titleFor(session),
-        formattedTime: _relativeTime(session.lastActivityAt, s),
-        pinned: pinned,
-        unread: _archive?.isSessionUnread(session) ?? false,
-        status: status,
-        streamActive: streamActive,
-        onStop: stoppable ? () => _stopSession(session) : null,
-        onTap: () => _openChat(session),
-        onLongPress: () => _showSessionContextMenu(session),
+    );
+  }
+
+  // ── Hilos ────────────────────────────────────────────────────────────────
+
+  /// Threads show on their chats' cards, the archived ones too; not in
+  /// Hidden or Automation.
+  bool get _listsThreads =>
+      (_hilFeed?.visible ?? false) &&
+      !_hiddenView &&
+      _activeCategory != SessionCategory.automation;
+
+  /// The threads line of [session]'s card (v34): one line that never
+  /// opens; null without threads, so the card stays as it was. The threads
+  /// are seen inside the chat.
+  Widget? _cardThreads(Session session, List<Work> works) {
+    final summary = workCardSummary(works);
+    if (_hilFeed == null || summary == null) return null;
+    return WorkCardThreads(
+      key: ValueKey('session-threads-line-${session.id}'),
+      summary: summary,
+      muted: _isArchived(session),
+    );
+  }
+
+  Map<String, List<Work>> get _threadsByChat {
+    final feed = _hilFeed;
+    if (feed == null || !_listsThreads) return const {};
+    final key = (feed, feed.revision);
+    if (_byChatKey != key) {
+      _byChatKey = key;
+      _byChatCache = worksByChat(feed.works);
+    }
+    return _byChatCache;
+  }
+
+  List<Work> _nestedWorks(Session session) =>
+      worksUnder(_threadsByChat, session.identityIds);
+
+  /// The bot [work] is listed under: its own while the server has it, else
+  /// the main one, so no thread is left under nobody.
+  String _threadOwner(Work work) {
+    final owner = workOwner(work);
+    if (owner == 'default') return owner;
+    final profiles = BotRosterRegistry.shared
+        .store(widget.connection.id)
+        .profiles;
+    return profiles.isEmpty ||
+            profiles.any((profile) => _profileOwner(profile) == owner)
+        ? owner
+        : 'default';
+  }
+
+  bool _inViewedBot(Work work) =>
+      _threadOwner(work) == Session.profileOwner(_profileScope.name);
+
+  /// «Todo» also lists the threads whose chat is not in the list.
+  List<Work> _orphanWorks() {
+    final feed = _hilFeed;
+    if (feed == null ||
+        !_listsThreads ||
+        _showArchived ||
+        _activeCategory != SessionCategory.all) {
+      return const [];
+    }
+    final listed = <String>{
+      for (final session in _sessions) ...session.identityIds,
+    };
+    final folder = _projectFilterFolder;
+    return [
+      for (final work in feed.works)
+        if (!listed.contains(work.origin.session) &&
+            _inViewedBot(work) &&
+            workMatches(feed, work, _searchQuery) &&
+            (folder == null ||
+                sessionInProjectFolder(
+                  folder,
+                  cwd: work.folder,
+                  gitRepoRoot: work.worktree?.repoRoot,
+                )))
+          work,
+    ];
+  }
+
+  /// M6: the threads a bot launched, each a row of its own under a shelf
+  /// folded at the list's foot, after «Terminados» («Dirige `bot` · N
+  /// hilos»). A bot's thread always hangs
+  /// from the bot's chat (`origin.session`), so «Chats» only counted it on
+  /// that chat's card, or not at all without that chat listed. Additive:
+  /// the card keeps its line, no conversation moves and no count changes.
+  /// The gates of the threads of «Todo»; the ones «Todo» already lists are
+  /// not repeated, nor the attempts a newer one replaced.
+  List<Work> _botWorks() {
+    final feed = _hilFeed;
+    if (feed == null || !_listsThreads || _showArchived) return const [];
+    final orphans = {for (final work in _orphanWorks()) work.id};
+    final folder = _projectFilterFolder;
+    final works = [
+      for (final work in feed.works)
+        if (work.createdBy.isBot &&
+            !orphans.contains(work.id) &&
+            _inViewedBot(work) &&
+            workMatches(feed, work, _searchQuery) &&
+            (folder == null ||
+                sessionInProjectFolder(
+                  folder,
+                  cwd: work.folder,
+                  gitRepoRoot: work.worktree?.repoRoot,
+                )))
+          work,
+    ];
+    final replaced = workSuperseded(works);
+    return [
+      for (final work in works)
+        if (!replaced.contains(work.id)) work,
+    ];
+  }
+
+  /// The chat a card stands for: the row of a thread whose chat is not
+  /// listed is that chat, marked while it is open beside the list.
+  String _cardSessionId(Session session) {
+    final work = _workRows[session.id];
+    if (work == null || !workHasChat(work)) return session.id;
+    return work.origin.session!;
+  }
+
+  Widget _orphanWorkRow(Work work, {String keyPrefix = 'work-orphan'}) {
+    final feed = _hilFeed!;
+    return WorkRow(
+      key: ValueKey('$keyPrefix-${work.id}'),
+      work: work,
+      connectionId: widget.connection.id,
+      nameOf: feed.agentLabel,
+      selected: work.id == _paneWorkId,
+      onTap: () => unawaited(_openWork(work)),
+      onLongPress: feed.readOnly
+          ? null
+          : () => showWorkActions(context, feed, work),
+    );
+  }
+
+  /// A thread opens where a chat would: beside the list when it has a pane.
+  Future<void> _openWork(Work work) async {
+    final feed = _hilFeed;
+    if (feed == null) return;
+    // A thread born from a chat is that chat (owner's design, 28 nov): it
+    // opens as any conversation does, in the pane on a wide screen.
+    if (workHasChat(work)) {
+      await _openChat(workChatSession(work));
+      return;
+    }
+    final panes = _panes.currentState;
+    if (panes == null || !panes.active) {
+      await openWork(context, widget.connection, work.id, hub: feed.hub);
+      return;
+    }
+    _views.chatOpened();
+    if (_paneWorkId == work.id && panes.hasDetail) return;
+    setState(() {
+      _paneWorkId = work.id;
+      _paneSession = null;
+    });
+    await panes.show<void>(
+      workRoute(widget.connection, work.id, hub: feed.hub),
+    );
+    if (_paneWorkId == work.id && mounted) {
+      setState(() => _paneWorkId = null);
+    }
+  }
+
+  // ── Agent threads among the chats ────────────────────────────────────────
+
+  /// [chats] with the server's agent threads dated among them, in the list's
+  /// own order. Not in Archive, Hidden or Automation, which are about Hermes'
+  /// sessions. A conversation with an agent belongs to no profile, so it is
+  /// listed under every bot; a thread (Hilos) without its chat in the list
+  /// stands under the bot that leads it. The rows are only for painting (the
+  /// header counts them too); selection and the actions on Hermes' sessions
+  /// never see them.
+  List<Session> _withAgentChats(List<Session> chats) {
+    final watched = _agentChats;
+    final feed =
+        watched != null && watched.sessions.isNotEmpty && _listsAgentChats
+        ? watched
+        : null;
+    final orphans = _orphanWorks();
+    if (feed == null && orphans.isEmpty) {
+      _agentRows.clear();
+      _workRows.clear();
+      _listedKey = null;
+      return chats;
+    }
+    final cutoff = _agentCutoff;
+    // [chats] is the memoized filtered list, so the same rows are merged and
+    // sorted once, not on every build.
+    final key = (
+      chats,
+      feed,
+      feed?.revision,
+      _hilFeed?.revision,
+      _hilFeed?.visible,
+      _activeCategory,
+      _profileScope.name,
+      _sort,
+      _searchQuery,
+      _projectFilterFolder,
+      cutoff,
+    );
+    if (_listedKey == key) return _listedCache;
+    _listedKey = key;
+    return _listedCache = _mergeAgentChats(chats, feed, orphans, cutoff);
+  }
+
+  /// While older Hermes chats are still unread, the oldest activity read: a
+  /// thread older than that waits for its page, so that no stretch of the list
+  /// shows threads alone. Null once the list is complete, and while searching
+  /// (search results are not paged by scrolling).
+  double? get _agentCutoff {
+    if (_searchQuery.trim().isNotEmpty || !_branchesMayHaveMore) return null;
+    double? oldest;
+    for (final session in _sessions) {
+      // A pinned chat and a local draft may be older than the pages read.
+      if (session.hasLocalDraft || _isPinned(session)) continue;
+      final at = session.lastActivityAt;
+      if (oldest == null || at < oldest) oldest = at;
+    }
+    return oldest;
+  }
+
+  List<Session> _mergeAgentChats(
+    List<Session> chats,
+    AgentChatsFeed? feed,
+    List<Work> orphans,
+    double? cutoff,
+  ) {
+    SessionListScreen.debugAgentMerges++;
+    _agentRows.clear();
+    _workRows.clear();
+    final query = _searchQuery.trim().toLowerCase();
+    final folder = _projectFilterFolder;
+    final rows = <Session>[];
+    for (final work in orphans) {
+      final id = 'console-work:${work.id}';
+      final row = Session(
+        id: id,
+        title: work.title,
+        model: '',
+        source: 'console-work',
+        messageCount: 0,
+        isActive: false,
+        preview: '',
+        startedAt: work.createdAt,
+        updatedAt: work.updatedAt,
+      );
+      if (cutoff != null && row.lastActivityAt < cutoff) continue;
+      _workRows[id] = work;
+      rows.add(row);
+    }
+    // A session of a thread is listed as that thread, not on its own.
+    final grouped = _hilFeed?.visible ?? false;
+    for (final thread in feed?.sessions ?? const <AgentSession>[]) {
+      if (grouped && thread.work != null) continue;
+      final label = feed!.labelOf(thread);
+      final title = agentThreadTitle(
+        title: thread.title,
+        agentName: label,
+        cwd: thread.cwd,
+      );
+      if (query.isNotEmpty &&
+          !title.toLowerCase().contains(query) &&
+          !label.toLowerCase().contains(query)) {
+        continue;
+      }
+      if (folder != null &&
+          !sessionInProjectFolder(folder, cwd: thread.cwd, gitRepoRoot: null)) {
+        continue;
+      }
+      // A thread id and a Hermes session id cannot collide.
+      final id = 'console-agent:${thread.id}';
+      final row = Session(
+        id: id,
+        title: title,
+        model: '',
+        source: 'console-agent',
+        messageCount: 0,
+        isActive: false,
+        preview: thread.cwd.isEmpty ? '' : shortServerPath(thread.cwd),
+        startedAt: thread.createdAt,
+        updatedAt: thread.updatedAt,
+      );
+      if (cutoff != null && row.lastActivityAt < cutoff) continue;
+      _agentRows[id] = thread;
+      rows.add(row);
+    }
+    if (rows.isEmpty) return chats;
+    return List<Session>.unmodifiable(
+      sortSessionList([...chats, ...rows], _sort, isPinned: _isPinned),
+    );
+  }
+
+  bool get _listsAgentChats =>
+      !_showArchived &&
+      !_hiddenView &&
+      _activeCategory != SessionCategory.automation;
+
+  Widget _agentRow(Session row, AgentSession thread, Strings s) {
+    final feed = _agentChats!;
+    final colors = Theme.of(context).hermes;
+    return _SessionTile(
+      key: ValueKey('agent-chat-${thread.id}'),
+      session: row,
+      leading: SizedBox.square(
+        dimension: _sessionSpriteSize,
+        child: Icon(HIcons.smart_toy_outlined, color: colors.accent),
+      ),
+      title: row.title,
+      formattedTime: _relativeTime(row.lastActivityAt, s),
+      badge: feed.labelOf(thread),
+      onTap: () => unawaited(_openAgentChat(thread)),
+      onLongPress: () => unawaited(_showAgentChatActions(thread)),
+    );
+  }
+
+  Future<void> _openAgentChat(AgentSession thread) async {
+    final feed = _agentChats;
+    if (feed == null) return;
+    final ({ConsoleAgentsLease lease, AgentThreadController thread}) opened;
+    try {
+      opened = feed.open(thread);
+    } on ConsoleAgentsException catch (error) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(content: Text(AgentsTexts.of(context).error(error))),
+      );
+      return;
+    }
+    final Future<void> route;
+    try {
+      route = openAgentThread(
+        context,
+        opened.thread,
+        agent: feed.agentOf(thread),
+        hub: feed.hub,
+      );
+    } finally {
+      // The route holds its own lease by now.
+      opened.lease.release();
+    }
+    await route;
+    if (mounted) await feed.refresh();
+  }
+
+  /// Rename and delete. A read-only connection only opens.
+  Future<void> _showAgentChatActions(AgentSession thread) async {
+    final feed = _agentChats;
+    if (feed == null || feed.readOnly) return;
+    final s = Strings.of(context);
+    final rename = await showHermesSurface<bool>(
+      context: context,
+      surfaceKey: const ValueKey('agent-chat-actions'),
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              key: const ValueKey('agent-chat-rename'),
+              leading: const Icon(HIcons.edit_outlined),
+              title: Text(s.acpRenameSession),
+              onTap: () => Navigator.of(context).pop(true),
+            ),
+            ListTile(
+              key: const ValueKey('agent-chat-delete'),
+              leading: Icon(
+                HIcons.delete_outline_rounded,
+                color: Theme.of(context).hermes.error,
+              ),
+              title: Text(s.commonDelete),
+              onTap: () => Navigator.of(context).pop(false),
+            ),
+          ],
+        ),
       ),
     );
+    if (rename == null || !mounted) return;
+    try {
+      if (rename) {
+        final title = await showAgentRenameDialog(
+          context,
+          current: thread.title,
+        );
+        if (title != null) await feed.rename(thread, title);
+        return;
+      }
+      final confirmed = await showHermesDialog<bool>(
+        context: context,
+        title: s.acpDeleteSessionTitle,
+        message: s.acpDeleteSessionBody,
+        useRootNavigator: true,
+        actions: [
+          HermesDialogAction(
+            label: s.commonCancel,
+            value: false,
+            style: HermesDialogActionStyle.cancel,
+          ),
+          HermesDialogAction(
+            key: const ValueKey('agent-chat-delete-confirm'),
+            label: s.commonDelete,
+            value: true,
+            style: HermesDialogActionStyle.destructive,
+          ),
+        ],
+      );
+      if (confirmed == true) await feed.delete(thread);
+    } on Object catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(content: Text(AgentsTexts.of(context).error(error))),
+      );
+    }
   }
 
   /// A row of Archive > Hidden: where it is hidden, and a direct Show.
@@ -4059,6 +5285,14 @@ class _SessionListScreenState extends State<SessionListScreen>
     );
   }
 
+  /// What each bot's threads wait on the owner for (the main one under
+  /// `default`).
+  Map<String, int> _stripNeeds() {
+    final feed = _hilFeed;
+    if (feed == null) return const {};
+    return workNeedsByOwner(feed, _threadOwner);
+  }
+
   /// One chip per bot of the roster, its sprite and name: the profile
   /// switcher's own logic (the active profile scopes this list), one tap
   /// away from the list. Nothing to choose between with a single bot.
@@ -4071,14 +5305,14 @@ class _SessionListScreenState extends State<SessionListScreen>
   /// searching: the other profiles' pages are not searched.
   Widget _buildBotFilterRow() {
     final roster = BotRosterRegistry.shared.store(widget.connection.id);
-    final counted =
-        Responsive.sizeClassOf(context) != WindowSizeClass.compact;
+    final counted = Responsive.sizeClassOf(context) != WindowSizeClass.compact;
     return ListenableBuilder(
       listenable: Listenable.merge([
         _profileScope,
         roster,
         if (counted) _railChats,
         if (counted && _archive != null) _archive!,
+        ?_hilFeed,
       ]),
       builder: (context, _) {
         final profiles = roster.profiles;
@@ -4089,6 +5323,7 @@ class _SessionListScreenState extends State<SessionListScreen>
           rosterTicket: roster.ticket,
         );
         final searching = _searchQuery.trim().isNotEmpty;
+        final needs = _stripNeeds();
         final railChats = counted
             ? _railChatsByOwner(roster, searching: false)
             : null;
@@ -4133,6 +5368,7 @@ class _SessionListScreenState extends State<SessionListScreen>
                       more: counts == null
                           ? false
                           : _stripCount(counts, _profileOwner(profile)).more,
+                      needs: needs[_profileOwner(profile)] ?? 0,
                       cache: faces,
                       selected: _profileOwner(profile) == _profileScope.owner,
                       onTap: () => unawaited(
@@ -4184,6 +5420,66 @@ class _SessionListScreenState extends State<SessionListScreen>
       child: SizedBox(width: double.infinity, child: categories),
     );
   }
+
+  /// v3 (maqueta aprobada, as T3): «Todos · Sin leer · N · Trabajando · N»
+  /// above the list. The counts are the rows each filter keeps (the same
+  /// test), and follow the live state.
+  Widget _buildQuickFilters() => ListenableBuilder(
+    listenable: Listenable.merge([
+      _activeIdsGate,
+      _liveStatusGate,
+      ?_globalActivity,
+    ]),
+    builder: (context, _) {
+      final s = Strings.of(context);
+      var unread = 0;
+      var working = 0;
+      for (final session in _withAgentChats(_filteredSessions)) {
+        if (_rowIsNew(session)) unread++;
+        if (_rowWorks(session)) working++;
+      }
+      String counted(String label, int count) =>
+          count > 0 ? '$label · $count' : label;
+      Widget chip(_QuickFilter value, String key, String label) =>
+          _QuickFilterChip(
+            key: ValueKey(key),
+            label: label,
+            selected: _quickFilter == value,
+            onTap: () => setState(() {
+              _quickFilter = value;
+              _nextPageFailed = false;
+            }),
+          );
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(
+          HermesSpace.x4,
+          0,
+          HermesSpace.x4,
+          HermesSpace.x1,
+        ),
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              chip(_QuickFilter.all, 'session-quick-all', s.slQuickAll),
+              const SizedBox(width: HermesSpace.x2 - 2),
+              chip(
+                _QuickFilter.unread,
+                'session-quick-unread',
+                counted(s.slSectionUnread, unread),
+              ),
+              const SizedBox(width: HermesSpace.x2 - 2),
+              chip(
+                _QuickFilter.working,
+                'session-quick-working',
+                counted(s.slQuickWorking, working),
+              ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
 
   /// The archive's toggle, in the header: a 48 dp target around the icon,
   /// filled while the archive shows.
@@ -4310,32 +5606,136 @@ class _SessionSectionLabel extends StatelessWidget {
 
   const _SessionSectionLabel({required this.header});
 
+  /// The most of the line the label may take.
+  static const double labelShare = 0.8;
+
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).hermes;
     final style = HermesType.caption.copyWith(color: colors.textTertiary);
-    // La cabecera respira sobre su tarjeta y separa secciones sin necesidad de
-    // una caja propia.
+    // v3 (as T3): the label small and quiet, as it is written («Fijadas»,
+    // «Hoy»), a hairline to its count; no caps and no box of its own.
     return Semantics(
       header: true,
       child: Padding(
-        padding: EdgeInsets.fromLTRB(4, header.first ? 6 : 26, 4, 10),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            // The label in small caps on the left, its count on the right,
-            // both in the quiet tone.
-            Expanded(
-              child: Text(
-                header.label.toUpperCase(),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: style,
+        padding: EdgeInsets.fromLTRB(
+          HermesSpace.x1,
+          header.first ? HermesSpace.x1 : HermesSpace.x3,
+          HermesSpace.x1,
+          HermesSpace.x2,
+        ),
+        // The label keeps all it needs (up to most of the line, then «…»);
+        // the hairline takes what is left.
+        child: LayoutBuilder(
+          builder: (context, box) => Row(
+            children: [
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: box.maxWidth * labelShare,
+                ),
+                child: Text(
+                  header.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: style,
+                ),
+              ),
+              const SizedBox(width: HermesSpace.x2),
+              Expanded(
+                child: Container(
+                  key: const ValueKey('session-section-line'),
+                  height: 1,
+                  color: HermesChrome.of(colors).line,
+                ),
+              ),
+              const SizedBox(width: HermesSpace.x2),
+              Text('${header.count}', style: style),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// v3: where a quick filter that leaves nothing says so.
+class _QuickEmptyEntry {
+  const _QuickEmptyEntry();
+}
+
+/// v3: one filter above the list, a quiet pill as the maqueta's; the
+/// chosen one on the tonal ground. A 48 dp target around it.
+class _QuickFilterChip extends StatelessWidget {
+  const _QuickFilterChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    super.key,
+  });
+
+  /// How much of the primary ink the chosen pill's ground takes: the
+  /// maqueta's `.chip.on`, a lifted ground that also reads over the
+  /// ambient glass (lighter on a dark page, darker on a light one).
+  static const double chosenLift = 0.2;
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).hermes;
+    const shape = StadiumBorder();
+    return Semantics(
+      button: true,
+      selected: selected,
+      // The whole 48 dp target chooses it; the touch is drawn on the pill.
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: HermesSpace.tap),
+          child: Center(
+            widthFactor: 1,
+            child: DecoratedBox(
+              decoration: ShapeDecoration(
+                color: selected
+                    ? colors.textPrimary.withValues(alpha: chosenLift)
+                    : null,
+                shape: StadiumBorder(
+                  side: BorderSide(color: HermesChrome.of(colors).line),
+                ),
+              ),
+              child: Material(
+                type: MaterialType.transparency,
+                shape: shape,
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: onTap,
+                  customBorder: shape,
+                  // One tap for the screen reader: the target's, above.
+                  excludeFromSemantics: true,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: HermesSpace.x3,
+                      vertical: HermesSpace.x1,
+                    ),
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      softWrap: false,
+                      style: HermesType.support.copyWith(
+                        color: selected
+                            ? colors.textPrimary
+                            : colors.textSecondary,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ),
-            const SizedBox(width: HermesSpace.x2),
-            Text('${header.count}', style: style),
-          ],
+          ),
         ),
       ),
     );
@@ -4364,6 +5764,7 @@ class _BotFilterChip extends StatelessWidget {
     required this.onTap,
     this.count,
     this.more = false,
+    this.needs = 0,
     super.key,
   });
 
@@ -4383,6 +5784,9 @@ class _BotFilterChip extends StatelessWidget {
   /// «N+»: the server has chats past [count].
   final bool more;
 
+  /// What the profile's threads wait on the owner for, in amber.
+  final int needs;
+
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).hermes;
@@ -4397,14 +5801,17 @@ class _BotFilterChip extends StatelessWidget {
     return Semantics(
       button: true,
       selected: selected,
-      label: count == null
-          ? label
-          : chatSwitcherCountLabel(
-              Strings.of(context),
-              label,
-              count,
-              more: more,
-            ),
+      label: [
+        count == null
+            ? label
+            : chatSwitcherCountLabel(
+                Strings.of(context),
+                label,
+                count,
+                more: more,
+              ),
+        if (needs > 0) Strings.of(context).hilBotNeeds(needs),
+      ].join(', '),
       onTap: onTap,
       excludeSemantics: true,
       child: InkWell(
@@ -4429,10 +5836,10 @@ class _BotFilterChip extends StatelessWidget {
                 // (0 → 3) used to swap `face` for `Stack(face, badge)`,
                 // which rebuilt the face from nothing and it blinked.
                 // The badge stays within the face's height (the name
-                  // sits 2 px under it) and leans out of the face's corner
-                  // by 10 dp: no wider than the face and the chip's padding
-                  // (a «10+» in large text over a short name's chip shrinks
-                  // rather than cover the next face).
+                // sits 2 px under it) and leans out of the face's corner
+                // by 10 dp: no wider than the face and the chip's padding
+                // (a «10+» in large text over a short name's chip shrinks
+                // rather than cover the next face).
                 Stack(
                   clipBehavior: Clip.none,
                   children: [
@@ -4460,8 +5867,20 @@ class _BotFilterChip extends StatelessWidget {
                           ),
                         ),
                       ),
-                    ],
-                  ),
+                    if (needs > 0)
+                      Positioned(
+                        right: -8,
+                        bottom: -2,
+                        child: AmberCount(
+                          needs,
+                          size: 18,
+                          key: ValueKey(
+                            'session-bot-filter-needs-${profile.name}',
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
                 const SizedBox(height: 2),
                 Text(
                   label,
@@ -4535,71 +5954,83 @@ class _SessionListSkeleton extends StatelessWidget {
   );
 }
 
-/// Una conversación como píldora propia: relleno de cristal, el mismo
-/// acabado que los botones a escala de caja (contorno en dos tonos, filo de
-/// luz arriba y sombra corta) y separación entre filas. Sin blur sobre el
-/// contenido: todo se pinta, así que una lista larga no cuesta más.
+/// v3 (maqueta aprobada 09-dic, as T3): every conversation is ONE tonal box
+/// of its own, the same shape and height whatever its state: the theme's
+/// surface, radius 14, air between boxes, no rim of colour, no strip and no
+/// tint. A pinned or working chat says so on its row (pin, ring), not with
+/// its box. Only an unread one that finished is a tone lighter. Beside the
+/// chat (wide window), the open one keeps its selected look.
 class _SessionCardRow extends StatelessWidget {
   /// How much of the card is its surface; the rest lets the backdrop through.
   static const double _cardGlass = 0.58;
+
+  /// How much of the ink lifts an unread box («un tono más clara»).
+  static const double _freshLift = 0.05;
 
   final bool first;
   final bool last;
   final String? sessionId;
   final Widget child;
 
+  /// An unread conversation that finished: its box is a tone lighter.
+  final bool fresh;
+
   const _SessionCardRow({
     required this.first,
     required this.last,
     required this.child,
     this.sessionId,
+    this.fresh = false,
   });
 
-  /// Air between two pills and the corner radius of each.
-  static const double gap = 8;
-  static const double radius = HermesRadius.card;
+  /// Air between two boxes and the corner radius of each (the maqueta's
+  /// 14 px, T3's thread row).
+  static const double gap = 6;
+  static const double radius = 14;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).hermes;
     final chrome = HermesChrome.of(colors);
     final wide = _WideListScope.maybeOf(context);
-    // Every conversation is ONE pill of its own: its own glass fill, a hair
-    // of border and air between rows, never a line of text on the page and
-    // never a slab of joined rows. No blur over the content: the fill, the
-    // rims and the short compact shadow are painted.
     final selected =
         wide != null && sessionId != null && wide.selectedId == sessionId;
     final shape = BorderRadius.circular(radius);
-    final glass = HermesGlassLook.of(context);
-    // Beside the chat the open conversation is the lifted one.
+    Color lifted(Color fill) => fresh
+        ? Color.alphaBlend(
+            colors.textPrimary.withValues(alpha: _freshLift),
+            fill,
+          )
+        : fill;
+    // El recorte mantiene el deslizamiento dentro de las esquinas
+    // redondeadas de la tarjeta.
     final body = ClipRRect(
       borderRadius: shape,
-      // El recorte mantiene el deslizamiento dentro de las esquinas
-      // redondeadas de la tarjeta.
       child: Material(type: MaterialType.transparency, child: child),
     );
+    final glass = HermesGlassLook.of(context);
     final Widget pill;
     if (glass != null) {
       pill = HermesGlassLook.body(
         glass,
         shape,
-        fill: glass.cardFill,
+        fill: lifted(glass.cardFill),
         line: selected ? glass.selectedLine : null,
         lifted: true,
         compact: true,
         child: body,
       );
     } else {
+      final fill = selected
+          ? colors.surface
+          : HermesSoftLight.solid(context)
+          ? HermesSoftLight.cardFill(context, colors)
+          : colors.surface.withValues(alpha: _cardGlass);
       pill = DecoratedBox(
         decoration: BoxDecoration(
-          color: selected
-              ? colors.surface
-              : HermesSoftLight.solid(context)
-              ? HermesSoftLight.cardFill(context, colors)
-              : colors.surface.withValues(alpha: _cardGlass),
+          color: lifted(fill),
           borderRadius: shape,
-          border: Border.all(color: selected ? colors.accent : chrome.line),
+          border: selected ? Border.all(color: colors.accent) : null,
           boxShadow: selected ? chrome.shadow : null,
         ),
         child: body,
@@ -4615,43 +6046,735 @@ class _SessionCardRow extends StatelessWidget {
   }
 }
 
-/// Fondo revelado al deslizar una fila: icono + etiqueta sobre la superficie
-/// de la tarjeta, sin tintes de alarma (ninguna de las dos acciones borra).
-class _SwipeAffordance extends StatelessWidget {
-  final AlignmentGeometry alignment;
-  final IconData icon;
+/// M6: where «Dirige `bot` · N hilos» goes among the list's entries.
+class _BotShelfEntry {
+  const _BotShelfEntry(this.label);
   final String label;
+}
 
-  const _SwipeAffordance({
-    required this.alignment,
-    required this.icon,
-    required this.label,
+/// M6: a bot's thread under the bot's shelf.
+class _BotWorkRow {
+  const _BotWorkRow(this.work, {required this.first, required this.last});
+  final Work work;
+  final bool first;
+  final bool last;
+}
+
+/// L11: where «Terminados (N)» goes among the list's entries.
+class _SettledShelfEntry {
+  const _SettledShelfEntry(this.count);
+  final int count;
+}
+
+/// L11 (T3's «Settled (4)» shelf, v73 móvil 2): the folded group at the
+/// list's foot. «Terminados (N)», its chevron and a hairline to the edge;
+/// a touch (48 dp) opens or folds it.
+class _SettledShelf extends StatelessWidget {
+  const _SettledShelf({
+    required this.count,
+    required this.open,
+    required this.onTap,
+    this.label,
+    this.shelfKey = const ValueKey('session-settled-shelf'),
   });
+
+  final int count;
+  final bool open;
+  final VoidCallback onTap;
+
+  /// M6: the bot's shelf says its own words ([count] is then unused).
+  final String? label;
+  final Key shelfKey;
+
+  /// What the words leave: the chevron, its gaps and some hairline.
+  static const double _reserve =
+      HermesSpace.x1 + HermesSpace.x4 + HermesSpace.x3 + HermesSpace.x6;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).hermes;
-    return ColoredBox(
-      color: colors.surfaceVariant,
-      child: Align(
-        alignment: alignment,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 22),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+    final ink = colors.textTertiary;
+    return Semantics(
+      button: true,
+      child: InkWell(
+        key: shelfKey,
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(HermesRadius.card),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: HermesSpace.tap),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: HermesSpace.x4),
+            // The words give way (ellipsis) before the chevron and a
+            // stretch of the hairline do, with large text too.
+            child: LayoutBuilder(
+              builder: (context, box) => Row(
+                children: [
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: (box.maxWidth - _reserve).clamp(
+                        0.0,
+                        double.infinity,
+                      ),
+                    ),
+                    child: Text(
+                      label ?? Strings.of(context).l11Settled(count),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: HermesType.support.copyWith(color: ink),
+                    ),
+                  ),
+                  const SizedBox(width: HermesSpace.x1),
+                  Icon(
+                    open ? HIcons.expand_less : HIcons.expand_more,
+                    size: HermesSpace.x4,
+                    color: ink,
+                  ),
+                  const SizedBox(width: HermesSpace.x3),
+                  Expanded(
+                    child: Container(
+                      height: 1,
+                      color: HermesChrome.of(colors).line,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// v3 (maqueta aprobada 09-dic, as T3's thread row): one conversation on
+/// two fixed lines inside its box. In front, in a fixed column, a line
+/// message icon that follows the state (white when new, grey otherwise)
+/// or, while it works, the ring; the pin (11 dp, accent) before a pinned
+/// title; the title on one line; under it one grey line (the live state
+/// «Pensando…», «Terminó» or «Respuesta nueva», its folder, its profile in
+/// «Todo», its threads). On the right, always, the state (only Trabajando · Nuevo ·
+/// Leído) and under it the time, both in figures of fixed width. What
+/// changes while it works never changes the row's height: every line is
+/// one line with an ellipsis. Selecting, its box goes in front ([leading]).
+class _ThreadRow extends StatelessWidget {
+  const _ThreadRow({
+    required this.session,
+    required this.folder,
+    required this.title,
+    required this.formattedTime,
+    required this.onTap,
+    required this.onLongPress,
+    this.leading,
+    this.profile,
+    this.pinned = false,
+    this.unread = false,
+    this.read = false,
+    this.streamActive = false,
+    this.status = SessionLiveStatus.idle,
+    this.turnStartedAt,
+    this.threads,
+    this.threadSummary,
+  });
+
+  /// The message icon in front (and the ring in its place while the chat
+  /// works), its fixed column, and the pin (the maqueta's 21, 22 and
+  /// 11 px).
+  static const double frontIconSize = 21;
+  static const double frontWidth = 22;
+  static const double pinSize = 11;
+
+  /// The ring on the right, only when the column in front has no room.
+  static const double ringSize = 11;
+
+  /// The most of the row the state on the right may take.
+  static const double stateShare = 0.38;
+
+  /// Under this width (scaled with the text) the icon in front leaves the
+  /// row: it only adorns it, the title and its state need the room (large
+  /// text on the Fold's outer screen). The ring then goes back to the
+  /// state on the right.
+  static const double frontRoom = 220;
+
+  final Session session;
+
+  /// In front of the row: the selection's box.
+  final Widget? leading;
+
+  /// The folder's own name; null: none is written.
+  final String? folder;
+
+  /// The profile's name, in words; only in «Todo», where profiles mix.
+  final String? profile;
+  final String title;
+  final String formattedTime;
+  final bool pinned;
+  final bool unread;
+
+  /// The server read it after its latest activity (`last_read_at`).
+  final bool read;
+  final bool streamActive;
+  final SessionLiveStatus status;
+
+  /// When the chat's turn started, for the time on the right; null when
+  /// no start is known here.
+  final DateTime? turnStartedAt;
+  final VoidCallback onTap;
+  final VoidCallback onLongPress;
+
+  /// The threads line of a chat at rest (v34), on the grey line.
+  final Widget? threads;
+
+  /// The chat's threads, told as one pill on a live row's line.
+  final WorkCardSummary? threadSummary;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).hermes;
+    final strings = Strings.of(context);
+    final id = session.id;
+    final wide = _WideListScope.maybeOf(context);
+    final showsUnread = unread && !streamActive;
+    final showsRead = read && !showsUnread && !streamActive;
+    const tabular = [FontFeature.tabularFigures()];
+    final small = HermesType.support.copyWith(
+      height: 1.25,
+      color: colors.textTertiary,
+    );
+    const gap = SizedBox(width: HermesSpace.x2);
+    final detailStyle = small.copyWith(color: colors.textSecondary);
+    final preview = sessionListPreview(session) ?? '';
+    final highlights = session.hasLocalDraft
+        ? null
+        : sessionSearchHighlights(session);
+
+    // ── The grey line ──────────────────────────────────────────────────
+    Widget oneLine(String text, {Key? key, TextStyle? style}) => Text(
+      text,
+      key: key,
+      maxLines: 1,
+      softWrap: false,
+      overflow: TextOverflow.ellipsis,
+      style: style ?? small,
+    );
+    // The folder leaves the line when not even its icon and a few letters
+    // fit (the Fold's outer screen, text ×2).
+    final folderPart = folder == null
+        ? null
+        : LayoutBuilder(
+            builder: (context, box) =>
+                box.maxWidth <
+                    MediaQuery.textScalerOf(context)
+                        .scale(HermesType.supportSize * 3)
+                ? const SizedBox.shrink()
+                : Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        HIcons.folder_outlined,
+                        size: HermesType.supportSize,
+                        color: colors.textSecondary,
+                      ),
+                      const SizedBox(width: HermesSpace.x1),
+                      Flexible(
+                        child: oneLine(
+                          folder!,
+                          key: ValueKey('session-folder-$id'),
+                          style: small.copyWith(color: colors.textSecondary),
+                        ),
+                      ),
+                    ],
+                  ),
+          );
+    final separator = Text(' · ', style: small);
+    final Widget support;
+    if (highlights != null) {
+      // A search hit says where the words are.
+      support = Text.rich(
+        TextSpan(
+          children: [
+            for (final span in highlights)
+              TextSpan(
+                text: span.text,
+                style: span.highlighted
+                    ? TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: colors.textPrimary,
+                      )
+                    : null,
+              ),
+          ],
+        ),
+        key: ValueKey('session-snippet-$id'),
+        maxLines: 1,
+        softWrap: false,
+        overflow: TextOverflow.ellipsis,
+        style: detailStyle,
+      );
+    } else {
+      // What the line says first: the live state, a draft, the wait, or
+      // how its last turn ended. It is read whole; the folder, the profile
+      // and the threads follow only where the line has room for them (the
+      // live row's state was never cut, m1472).
+      final String leadText;
+      final String leadKey;
+      final TextStyle leadStyle;
+      if (streamActive) {
+        leadText = sessionLiveStatusLabel(strings, status);
+        leadKey = 'session-running-$id';
+        leadStyle = small.copyWith(color: colors.textSecondary);
+      } else if (session.hasLocalDraft) {
+        leadText = [
+          _sentenceCase(strings.slDraftBadge),
+          if (preview.isNotEmpty) preview,
+        ].join(' · ');
+        leadKey = 'session-draft-$id';
+        leadStyle = detailStyle;
+      } else {
+        // A chat with threads at rest: its threads line tells it (the
+        // state on the right says Nuevo or Leído), so it has the room.
+        leadText = threads != null
+            ? ''
+            : showsUnread
+            ? strings.slRowNewReply
+            : session.messageCount > 0
+            ? strings.slRowFinished
+            : '';
+        leadKey = 'session-state-line-$id';
+        leadStyle = small;
+      }
+      Widget lead = oneLine(leadText, key: ValueKey(leadKey), style: leadStyle);
+      if (streamActive) {
+        lead = Semantics(
+          container: true,
+          excludeSemantics: true,
+          label: leadText,
+          child: lead,
+        );
+      }
+      final summary = threadSummary;
+      final who = profile;
+      support = LayoutBuilder(
+        builder: (context, box) {
+          final scaler = MediaQuery.textScalerOf(context);
+          final painter = TextPainter(
+            text: TextSpan(
+              text: leadText,
+              style: DefaultTextStyle.of(context).style.merge(leadStyle),
+            ),
+            textDirection: Directionality.of(context),
+            textScaler: scaler,
+            maxLines: 1,
+          )..layout();
+          final leadWidth = painter.width.ceilToDouble();
+          painter.dispose();
+          // Less than this left after the lead: the rest stays off the line.
+          final extrasFit =
+              box.maxWidth - leadWidth >=
+              scaler.scale(HermesSpace.x8 + HermesSpace.x6);
+          final sep = leadText.isEmpty ? null : separator;
+          return Row(
             children: [
-              Icon(icon, size: 18, color: colors.textPrimary),
-              const SizedBox(height: 4),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: colors.textPrimary,
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: box.maxWidth),
+                child: lead,
+              ),
+              if (extrasFit) ...[
+                if (who != null) ...[
+                  ?sep,
+                  Flexible(
+                    child: oneLine(who, key: ValueKey('session-profile-$id')),
+                  ),
+                ],
+                if (folderPart != null) ...[
+                  if (who != null) separator else ?sep,
+                  Flexible(child: folderPart),
+                ],
+                if (streamActive && summary != null) ...[
+                  // Whole or not at all, with its gap: a cut pill tells no
+                  // count.
+                  Flexible(
+                    child: LayoutBuilder(
+                      builder: (context, room) =>
+                          room.maxWidth >=
+                              gap.width! +
+                                  _ThreadsPill.wholeWidth(context, summary)
+                          ? Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                gap,
+                                // Never past the line, should the measure
+                                // fall short.
+                                Flexible(
+                                  child: _ThreadsPill(
+                                    key: ValueKey('session-threads-chip-$id'),
+                                    summary: summary,
+                                  ),
+                                ),
+                              ],
+                            )
+                          : const SizedBox.shrink(),
+                    ),
+                  ),
+                ] else if (threads case final threads? when !streamActive) ...[
+                  if (who != null || folderPart != null) separator else ?sep,
+                  Flexible(child: threads),
+                ],
+              ],
+            ],
+          );
+        },
+      );
+    }
+
+    // ── The state on the right ─────────────────────────────────────────
+    final stateStyle = HermesType.support.copyWith(
+      height: 1.25,
+      fontWeight: FontWeight.w600,
+      fontFeatures: tabular,
+    );
+    Widget stateLine(String key, Color ink, Widget? mark, String text) => Row(
+      key: ValueKey(key),
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (mark != null) ...[mark, const SizedBox(width: HermesSpace.x1 + 1)],
+        Flexible(
+          child: Text(
+            text,
+            maxLines: 1,
+            softWrap: false,
+            overflow: TextOverflow.ellipsis,
+            style: stateStyle.copyWith(color: ink),
+          ),
+        ),
+      ],
+    );
+    // The ring in the accent (T3's blue) while it works; a turn waiting
+    // for the user in the warning tone, a last known state in grey, as the
+    // row told them before (its grey line says which).
+    final stale = status.stale || status.phase == SessionLivePhase.unknown;
+    final asks = status.phase == SessionLivePhase.waitingForUser;
+    final ringInk = asks
+        ? colors.warning
+        : stale
+        ? colors.textTertiary
+        : colors.accent;
+    Widget ring(double size) => ExcludeSemantics(
+      child: CustomPaint(
+        key: ValueKey('session-working-ring-$id'),
+        size: Size.square(size),
+        painter: _WorkingRingPainter(ringInk),
+      ),
+    );
+    // Opción C: the ring goes in front, in the message icon's place; on
+    // the right only when the column in front has no room (never both).
+    final Widget Function(bool ringOnRight) stateFor;
+    if (streamActive) {
+      final ink = asks || stale ? ringInk : colors.accentText;
+      final summary = threadSummary;
+      final started = turnStartedAt;
+      final threadWorks =
+          summary != null && summary.state == WorkCardState.working;
+      // The time of the chat's turn (its start, as Home reads it), else
+      // the one a thread at work told. A chat at work on another surface
+      // has no start to count from: the ring alone (its grey line already
+      // says «Trabajando…», «Pensando…»).
+      // Its own layer: the clock repaints every second, the row does not.
+      stateFor = (ringOnRight) => ExcludeSemantics(
+        child: started != null || threadWorks
+            ? RepaintBoundary(
+                child: WorkClock(
+                  builder: (context, now) {
+                    final seconds = started != null
+                        ? math.max(0, now.difference(started).inSeconds)
+                        : workCardWorkingSeconds(summary!, now);
+                    return stateLine(
+                      'session-status-working-$id',
+                      ink,
+                      ringOnRight ? ring(ringSize) : null,
+                      seconds == null ? '' : _clockText(seconds),
+                    );
+                  },
+                ),
+              )
+            : stateLine(
+                'session-status-working-$id',
+                ink,
+                ringOnRight ? ring(ringSize) : null,
+                '',
+              ),
+      );
+    } else if (showsUnread) {
+      final state = Semantics(
+        label: strings.slUnreadDot,
+        excludeSemantics: true,
+        child: stateLine(
+          'session-status-new-$id',
+          colors.success,
+          Container(
+            key: ValueKey('session-unread-$id'),
+            width: HermesSpace.x2 - 2,
+            height: HermesSpace.x2 - 2,
+            decoration: BoxDecoration(
+              color: colors.success,
+              shape: BoxShape.circle,
+            ),
+          ),
+          // «NUEVO», the old tag's word, written as a state: «Nuevo».
+          strings.slUnreadBadge.isEmpty
+              ? ''
+              : strings.slUnreadBadge[0].toUpperCase() +
+                    strings.slUnreadBadge.substring(1).toLowerCase(),
+        ),
+      );
+      stateFor = (_) => state;
+    } else if (showsRead) {
+      final state = stateLine(
+        'session-status-read-$id',
+        colors.textTertiary,
+        Icon(
+          HIcons.check_rounded,
+          size: HermesType.supportSize,
+          color: colors.textTertiary,
+        ),
+        strings.slStatusRead,
+      );
+      stateFor = (_) => state;
+    } else {
+      // No datum: an empty line keeps the time where every row has it.
+      final state = Text('', style: stateStyle);
+      stateFor = (_) => state;
+    }
+    final time = Text(
+      formattedTime,
+      key: ValueKey('session-time-$id'),
+      maxLines: 1,
+      softWrap: false,
+      overflow: TextOverflow.ellipsis,
+      style: small.copyWith(fontFeatures: tabular),
+    );
+
+    // ── The title line ─────────────────────────────────────────────────
+    final titleLine = Row(
+      children: [
+        // The owner, 09-dic: the pin goes in front of the title, in the accent,
+        // and says «Fijada» to a screen reader.
+        if (pinned) ...[
+          Semantics(
+            label: strings.slPinnedRow,
+            child: Icon(
+              HIcons.push_pin,
+              key: ValueKey('session-pin-$id'),
+              size: pinSize,
+              color: colors.accent,
+            ),
+          ),
+          const SizedBox(width: HermesSpace.x1 + 1),
+        ],
+        Flexible(
+          child: Text(
+            title.isNotEmpty ? title : strings.slNoTitle,
+            maxLines: 1,
+            softWrap: false,
+            overflow: TextOverflow.ellipsis,
+            style: HermesType.body.copyWith(
+              letterSpacing: -0.2,
+              fontWeight: showsUnread ? FontWeight.w700 : FontWeight.w500,
+              color: colors.textPrimary,
+            ),
+          ),
+        ),
+        if (session.isJob) ...[
+          gap,
+          Text(
+            strings.slReportBadge,
+            maxLines: 1,
+            style: HermesType.caption.copyWith(
+              fontWeight: FontWeight.w600,
+              color: colors.accent,
+            ),
+          ),
+        ],
+      ],
+    );
+
+    // In front (opción C): a line message icon, white when the chat has
+    // something new and grey otherwise; while it works, the ring in its
+    // place, of its size. No box behind it; the state on the right says it
+    // in words.
+    final front = ExcludeSemantics(
+      child: SizedBox(
+        key: ValueKey('session-lead-$id'),
+        width: frontWidth,
+        child: Center(
+          child: streamActive
+              ? ring(frontIconSize)
+              : Icon(
+                  HIcons.message_outlined,
+                  key: ValueKey('session-message-icon-$id'),
+                  size: frontIconSize,
+                  color: showsUnread
+                      ? colors.textPrimary
+                      : colors.textSecondary,
+                ),
+        ),
+      ),
+    );
+
+    // The column in front only where the row has the room for it.
+    bool frontFits(BuildContext context, BoxConstraints box) =>
+        box.maxWidth >= MediaQuery.textScalerOf(context).scale(frontRoom);
+
+    final row = ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: _sessionRowHeight),
+      child: Padding(
+        padding: EdgeInsets.symmetric(
+          horizontal: wide != null ? HermesSpace.inset : HermesSpace.x3,
+          vertical: HermesSpace.rowV,
+        ),
+        child: LayoutBuilder(
+          builder: (context, box) => Row(
+            children: [
+              if (leading case final leading?) ...[
+                leading,
+                const SizedBox(width: HermesSpace.x3),
+              ],
+              if (frontFits(context, box)) ...[
+                front,
+                const SizedBox(width: HermesSpace.gap),
+              ],
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    titleLine,
+                    const SizedBox(height: HermesSpace.x1 - 1),
+                    support,
+                  ],
+                ),
+              ),
+              gap,
+              // The state never takes the title's line from it: at most a
+              // share of the row (large text on a narrow screen).
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: box.maxWidth * stateShare,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    stateFor(!frontFits(context, box)),
+                    const SizedBox(height: HermesSpace.x1 - 1),
+                    time,
+                  ],
                 ),
               ),
             ],
           ),
+        ),
+      ),
+    );
+    return InkWell(onTap: onTap, onLongPress: onLongPress, child: row);
+  }
+}
+
+/// A working time in figures, as T3's: «2:14», «1:02:40».
+String _clockText(int seconds) {
+  final h = seconds ~/ 3600;
+  final m = (seconds % 3600) ~/ 60;
+  final s = seconds % 60;
+  String two(int v) => v.toString().padLeft(2, '0');
+  return h > 0 ? '$h:${two(m)}:${two(s)}' : '$m:${two(s)}';
+}
+
+/// v3: the working ring (T3's dotted circle), drawn still: the time beside
+/// it is what moves.
+class _WorkingRingPainter extends CustomPainter {
+  _WorkingRingPainter(this.color);
+  final Color color;
+
+  /// Dots around the ring.
+  static const int _dots = 8;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final stroke = size.width * 0.15;
+    final rect = Rect.fromCircle(
+      center: size.center(Offset.zero),
+      radius: (size.width - stroke) / 2,
+    );
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = stroke;
+    const sweep = math.pi / _dots;
+    for (var i = 0; i < _dots; i++) {
+      canvas.drawArc(rect, i * 2 * sweep, sweep * 0.5, false, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_WorkingRingPainter old) => old.color != color;
+}
+
+/// A live chat's threads, as one pill: «25 hilos». Its words say how many;
+/// a thread asking for the owner or failed tints it (the state the threads
+/// line used to tell in words), a screen reader hears the whole line.
+class _ThreadsPill extends StatelessWidget {
+  const _ThreadsPill({required this.summary, super.key});
+
+  final WorkCardSummary summary;
+
+  static const _padding = EdgeInsets.symmetric(horizontal: HermesSpace.x2);
+  static final _style = HermesType.caption.copyWith(height: 1.3);
+
+  /// The width [summary]'s pill takes whole, its words, padding and edge.
+  static double wholeWidth(BuildContext context, WorkCardSummary summary) {
+    final painter = TextPainter(
+      text: TextSpan(
+        text: Strings.of(context).hilThreadsCount(summary.works.length),
+        style: DefaultTextStyle.of(context).style.merge(
+          MediaQuery.boldTextOf(context)
+              ? _style.merge(const TextStyle(fontWeight: FontWeight.bold))
+              : _style,
+        ),
+      ),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    final text = painter.width.ceilToDouble();
+    painter.dispose();
+    return text + _padding.horizontal + Border.all().dimensions.horizontal;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Strings.of(context);
+    final colors = Theme.of(context).hermes;
+    final ink = switch (summary.tone) {
+      WorkTone.attention ||
+      WorkTone.error => workToneColor(colors, summary.tone),
+      _ => colors.textSecondary,
+    };
+    return Semantics(
+      container: true,
+      excludeSemantics: true,
+      label: workCardCount(s, summary),
+      child: Container(
+        padding: _padding,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(HermesRadius.tag),
+          border: Border.all(color: colors.divider),
+        ),
+        child: Text(
+          s.hilThreadsCount(summary.works.length),
+          maxLines: 1,
+          softWrap: false,
+          overflow: TextOverflow.ellipsis,
+          style: _style.copyWith(color: ink),
         ),
       ),
     );
@@ -4881,18 +7004,7 @@ class _SessionTile extends StatelessWidget {
   final Widget? leading;
   final String title;
   final String formattedTime;
-  final bool pinned;
 
-  /// The server's read state (Desktop's unread dot).
-  final bool unread;
-
-  /// Hay un stream del chat en curso en segundo plano para esta sesión: la
-  /// respuesta/ejecución sigue aunque saliste. Cuenta como "viva".
-  final bool streamActive;
-
-  /// ss1215: the session's single derived status (chat, list and Home).
-  final SessionLiveStatus status;
-  final Future<void> Function()? onStop;
   final VoidCallback onTap;
   final VoidCallback onLongPress;
 
@@ -4901,27 +7013,21 @@ class _SessionTile extends StatelessWidget {
   final String? hiddenNote;
   final VoidCallback? onShow;
 
+  /// Who answers, on a server agent's thread.
+  final String? badge;
+
   const _SessionTile({
+    super.key,
+    this.badge,
     required this.session,
     this.leading,
     required this.title,
     required this.formattedTime,
-    this.pinned = false,
-    this.unread = false,
-    this.streamActive = false,
-    this.status = SessionLiveStatus.idle,
-    this.onStop,
     required this.onTap,
     required this.onLongPress,
     this.hiddenNote,
     this.onShow,
   });
-
-  /// Semantic state of the live row: the dot and the status line share its
-  /// colour (green working, calm tint compacting, amber waiting, muted
-  /// stale/idle), so the status never reads like the title.
-  SessionStatusTone get _statusTone =>
-      sessionStatusToneFor(sessionLiveStatusKind(status), stale: status.stale);
 
   @override
   Widget build(BuildContext context) {
@@ -4930,9 +7036,6 @@ class _SessionTile extends StatelessWidget {
     // Desktop's sidebar paints the session's own preview or no line at all
     // (session-row.tsx); no placeholder stands in for a missing preview.
     final preview = sessionListPreview(session) ?? '';
-    final activityLabel = status.isLive
-        ? sessionLiveStatusLabel(strings, status)
-        : strings.slRunningBadge;
     // El borrador se cuenta como texto descriptivo hilado en la línea de
     // vista previa ("Borrador · Resume los cambios…"), no como una píldora
     // de color aparte: es lo que pide el mockup y lo que evita las "cajitas".
@@ -4947,20 +7050,6 @@ class _SessionTile extends StatelessWidget {
     final highlights = session.hasLocalDraft || hiddenNote != null
         ? null
         : sessionSearchHighlights(session);
-    final liveTone = sessionStatusColor(colors, _statusTone);
-    final showUnread =
-        unread &&
-        !streamActive &&
-        status.phase != SessionLivePhase.waitingForUser;
-    final unreadDot = Semantics(
-      label: strings.slUnreadDot,
-      child: Container(
-        key: ValueKey('session-unread-${session.id}'),
-        width: 8,
-        height: 8,
-        decoration: BoxDecoration(color: colors.accent, shape: BoxShape.circle),
-      ),
-    );
     // Mock 134-A: beside the chat the time closes the preview line («… · 20
     // h»), so the title keeps the column's width (audit 2.1, P1: a column
     // of its own took 90-120 dp of a 300 dp list).
@@ -5029,29 +7118,31 @@ class _SessionTile extends StatelessWidget {
                             ),
                           ),
                         ),
-                        // Punto de "te necesita": la señal de atención del
-                        // mockup, sin robarle sitio al título.
-                        if (!streamActive &&
-                            status.phase ==
-                                SessionLivePhase.waitingForUser) ...[
+                        if (badge case final agent?) ...[
                           const SizedBox(width: 7),
-                          // TalkBack reads what the dot means (audit 2.1).
-                          Semantics(
-                            label: sessionLiveStatusLabel(strings, status),
-                            child: Container(
-                              key: ValueKey('session-attention-${session.id}'),
-                              width: 7,
-                              height: 7,
-                              decoration: BoxDecoration(
-                                color: colors.warning,
-                                shape: BoxShape.circle,
+                          Container(
+                            key: ValueKey('session-agent-badge-${session.id}'),
+                            constraints: const BoxConstraints(maxWidth: 120),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: colors.accent.withValues(alpha: 0.15),
+                              borderRadius: BorderRadius.circular(
+                                HermesRadius.tag,
+                              ),
+                            ),
+                            child: Text(
+                              agent,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: HermesType.caption.copyWith(
+                                fontWeight: FontWeight.w600,
+                                color: colors.accent,
                               ),
                             ),
                           ),
-                        ],
-                        if (showUnread && timeInPreview) ...[
-                          const SizedBox(width: 7),
-                          unreadDot,
                         ],
                         if (session.isJob) ...[
                           const SizedBox(width: 7),
@@ -5074,57 +7165,9 @@ class _SessionTile extends StatelessWidget {
                             ),
                           ),
                         ],
-                        if (pinned) ...[
-                          const SizedBox(width: 7),
-                          Icon(
-                            HIcons.push_pin,
-                            size: 13,
-                            color: colors.textDisabled,
-                          ),
-                        ],
                       ],
                     ),
-                    if (streamActive)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 3),
-                        child: Semantics(
-                          container: true,
-                          excludeSemantics: true,
-                          label: activityLabel,
-                          // The state is told once, here: a ring turning
-                          // beside its text, not a dot before the title.
-                          child: Row(
-                            children: [
-                              HermesWorkingRing(
-                                key: ValueKey(
-                                  'session-live-ring-${session.id}',
-                                ),
-                                color: liveTone,
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                // Smaller and lighter than the title, in the
-                                // state's own colour (it used to be the
-                                // title's white).
-                                child: Text(
-                                  activityLabel,
-                                  key: ValueKey(
-                                    'session-running-${session.id}',
-                                  ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: HermesType.support.copyWith(
-                                    height: 1.25,
-                                    fontWeight: FontWeight.w500,
-                                    color: liveTone,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      )
-                    else if (highlights != null)
+                    if (highlights != null)
                       Padding(
                         padding: const EdgeInsets.only(top: 3),
                         child: previewLine(
@@ -5179,10 +7222,6 @@ class _SessionTile extends StatelessWidget {
                   ],
                 ),
               ),
-              if (onStop != null) ...[
-                const SizedBox(width: 8),
-                SessionRowStopControl(onStop: onStop!),
-              ],
               if (onShow != null) ...[
                 const SizedBox(width: 12),
                 TextButton.icon(
@@ -5193,16 +7232,10 @@ class _SessionTile extends StatelessWidget {
                 ),
               ] else if (!timeInPreview) ...[
                 const SizedBox(width: 12),
-                // The time at the end of the row and, under it, the unread
-                // dot.
-                Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(formattedTime, style: timeStyle),
-                    if (showUnread) ...[const SizedBox(height: 6), unreadDot],
-                  ],
-                ),
+                // The time at the end of the row. L11: the unread dot, the
+                // threads and Stop went with the main list's rows to
+                // [_ThreadRow]; the rows still drawn here never had them.
+                Text(formattedTime, style: timeStyle),
               ],
             ],
           ),
@@ -5249,7 +7282,11 @@ class _ChatPanePlaceholder extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(HIcons.forum_outlined, size: 40, color: colors.textSecondary),
+              Icon(
+                HIcons.forum_outlined,
+                size: 40,
+                color: colors.textSecondary,
+              ),
               const SizedBox(height: 12),
               Text(
                 Strings.of(context).tabletPickConversation,

@@ -1,4 +1,7 @@
+import '../services/screen_read_timing.dart';
+
 import 'package:hermes_android/core/design/hicons.dart';
+
 import 'dart:async';
 import 'dart:io';
 
@@ -7,16 +10,19 @@ import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../../main.dart' show HermesAppState;
 import '../browser/in_app_browser_policy.dart' show isBrowsableWebUri;
 import '../browser/open_web_link.dart';
 import '../design/hermes_design.dart';
 import '../feedback/feedback_policy.dart';
 import '../navigation/chat_route.dart';
+import '../services/active_profile_scope.dart';
 import '../services/artifact_media.dart';
 import '../services/chat_content_extractor.dart';
 import '../services/connection_manager.dart';
 import '../services/generated_media_service.dart';
 import '../services/global_artifacts.dart';
+import '../services/link_opening_prefs.dart';
 import '../theme/app_theme.dart';
 import '../utils/session_title.dart';
 import '../widgets/artifacts/artifact_sections.dart';
@@ -45,10 +51,15 @@ class ArtifactsScreen extends StatefulWidget {
     this.openInApp,
     this.download,
     this.profile,
+    this.connManager,
     super.key,
   });
 
   final SavedConnection connection;
+
+  /// Whose active profile keeps the last list on the phone; the app's by
+  /// default. Without one nothing is kept.
+  final ConnectionManager? connManager;
 
   /// Only this profile's artifacts (a bot's profile page). Null: every
   /// profile's, as the drawer's «Artefactos» shows them.
@@ -62,7 +73,8 @@ class ArtifactsScreen extends StatefulWidget {
   final void Function(BuildContext context, Session session)? openChat;
 
   /// Opens an `http`/`https` link inside the app; the in-app browser by
-  /// default.
+  /// default (tests inject a fake). The setting may send links outside
+  /// instead ([LinkOpeningPrefs]).
   final void Function(BuildContext context, Uri uri)? openInApp;
 
   /// Brings an image or file of [session] into the media cache; the
@@ -100,6 +112,9 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
   @override
   void initState() {
     super.initState();
+    // `[lecturas]`: every way in (menu, Home cards, dock, notifications,
+    // a restored tab) starts this screen's load; the menu's mark is reused.
+    ScreenReadTiming.opened('artifacts', owner: this);
     final source =
         widget.source ??
         DashboardGlobalArtifactsSource(
@@ -108,6 +123,7 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
     _controller = GlobalArtifactsController(
       source: source,
       cacheKey: widget.connection.id,
+      kept: keptArtifactsFor(context, widget.connection, widget.connManager),
     )..addListener(_changed);
     _thumbnails = ChatContentThumbnailLoader(
       fetch: (item) => artifactImageFile(
@@ -193,6 +209,7 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
         MaterialPageRoute(
           builder: (_) => GalleryScreen(
             connection: widget.connection,
+            connManager: widget.connManager,
             source: widget.source,
             openChat: widget.openChat,
             download: widget.download,
@@ -202,31 +219,61 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
     );
   }
 
+  /// An `http`/`https` [uri] in the browser the setting picks. False when it
+  /// did not take it.
+  Future<bool> _openLink(Uri uri) => LinkOpeningPrefs.openOutside
+      ? _launchOutside(uri)
+      : Future.value(_openInApp(uri));
+
+  /// [uri] in the phone's browser (`LaunchMode.externalApplication`); false
+  /// when nothing on the phone took it.
+  Future<bool> _launchOutside(Uri uri) async {
+    try {
+      return await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// [uri] in the in-app browser, coming back here; false when it is not a
+  /// web address.
+  bool _openInApp(Uri uri) {
+    final open = widget.openInApp;
+    if (open != null) {
+      if (!isBrowsableWebUri(uri)) return false;
+      open(context, uri);
+      return true;
+    }
+    return openWebLinkInApp(
+      context,
+      uri,
+      backLabel: Strings.of(context).brwBackToArtifacts,
+    );
+  }
+
+  /// The long press of a link row: the same address in the OTHER browser.
+  void _openLinkElsewhere(ChatContentItem item) {
+    final uri = Uri.tryParse(item.href);
+    if (uri == null) return;
+    if (LinkOpeningPrefs.openOutside) {
+      _openInApp(uri);
+    } else {
+      // Not _openLink: that one follows the setting, and this is the gesture
+      // that goes against it.
+      unawaited(_launchOutside(uri));
+    }
+  }
+
   Future<void> _open(ChatContentItem item) async {
     if (_opening) return;
     final strings = Strings.of(context);
     final notice = AppFeedback.of(context);
     if (item.kind == ChatContentKind.link) {
+      // The browser the setting picks (Settings → Chat → «Abrir los enlaces
+      // fuera»); a long press on the row opens the other one.
       final uri = Uri.tryParse(item.href);
       if (uri == null) return;
-      final inApp = widget.openInApp;
-      if (inApp != null && isBrowsableWebUri(uri)) {
-        inApp(context, uri);
-        return;
-      }
-      if (openWebLinkInApp(
-        context,
-        uri,
-        backLabel: strings.brwBackToArtifacts,
-      )) {
-        return;
-      }
-      bool ok;
-      try {
-        ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
-      } catch (_) {
-        ok = false;
-      }
+      final ok = await _openLink(uri);
       if (!ok && mounted) {
         notice.notify(FeedbackKind.error, strings.sa1215OpenFailed(item.label));
       }
@@ -326,9 +373,26 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
           onChanged: (value) => setState(() => _filter = value),
         ),
       ],
-      if (state.phase == GlobalArtifactsPhase.indexing ||
+      // Over the list already shown, a thin line: the list stays readable
+      // while the read refreshes it.
+      if (_controller.showsPrevious)
+        const Padding(
+          key: ValueKey('artifacts-refreshing'),
+          padding: EdgeInsets.only(bottom: HermesSpace.x3),
+          child: LinearProgressIndicator(minHeight: 2),
+        )
+      else if (state.phase == GlobalArtifactsPhase.indexing ||
           state.phase == GlobalArtifactsPhase.listing)
         _Progress(state: state),
+      if (_controller.refreshFailed)
+        Padding(
+          padding: const EdgeInsets.only(bottom: HermesSpace.x3),
+          child: Text(
+            strings.botDelivStale,
+            key: const ValueKey('artifacts-stale'),
+            style: HermesType.support.copyWith(color: colors.warning),
+          ),
+        ),
       if (state.skipped > 0 ||
           state.truncated > 0 ||
           state.capped ||
@@ -442,6 +506,7 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
                     : null,
                 onOpen: (item) => unawaited(_open(item)),
                 onCopy: (item) => unawaited(_copy(item)),
+                onOpenElsewhere: _openLinkElsewhere,
                 keyOf: (item) => byItem[item]?.key ?? item.label,
                 originOf: (item) => _originOf(strings, item),
               );
@@ -569,4 +634,21 @@ class _Partial extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Where «Artefactos» and «Galería» keep their last list: [connection]
+/// and the profile active now, from [manager] or the app's. Null (nothing
+/// kept, nothing painted) without one.
+GlobalArtifactsKept? keptArtifactsFor(
+  BuildContext context,
+  SavedConnection connection,
+  ConnectionManager? manager,
+) {
+  final connections =
+      manager ?? context.findAncestorStateOfType<HermesAppState>()?.connManager;
+  if (connections == null) return null;
+  return GlobalArtifactsKept(
+    connection,
+    ActiveProfileScope.of(connections, connection.id).capture(),
+  );
 }

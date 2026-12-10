@@ -1,0 +1,43 @@
+{
+  "method": "bots.status",
+  "request": {
+    "jsonrpc": "2.0",
+    "id": 25,
+    "method": "bots.status",
+    "params": {}
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 25,
+    "result": {
+      "bots": [
+        {
+          "profile": "atlas",
+          "label": "Atlas",
+          "plugin_enabled": true,
+          "tools_loaded": [
+            "dashboard",
+            "gateway"
+          ],
+          "restart_required": false,
+          "tool_listed": null,
+          "autonomy": "confirm",
+          "apps_allowed": [],
+          "wake": "on"
+        },
+        {
+          "profile": "default",
+          "label": "Hermes",
+          "plugin_enabled": false,
+          "tools_loaded": [],
+          "restart_required": false,
+          "tool_listed": null,
+          "autonomy": "confirm",
+          "apps_allowed": [],
+          "wake": "off"
+        }
+      ]
+    }
+  },
+  "notes": "tool_listed is always null (no API to ask; the app offers reload.mcp {session_id, confirm:true}). wake: on = allow_gateway_injection set for that profile; off = not set; unavailable = the dashboard has no context for that profile."
+}

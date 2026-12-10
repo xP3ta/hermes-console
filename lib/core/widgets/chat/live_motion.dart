@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../design/hicons.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/hermes_tokens.dart';
 import 'chat_live_icon.dart';
@@ -184,12 +185,21 @@ class LiveBrain extends StatelessWidget {
   final double size;
 
   @override
-  Widget build(BuildContext context) => ChatLiveIcon(
-    ChatLiveGlyph.reasoning,
-    live: !quiet && seconds != null,
-    size: size,
-    color: Theme.of(context).hermes.textSecondary,
-  );
+  Widget build(BuildContext context) {
+    final color = Theme.of(context).hermes.textSecondary;
+    // Once thought, the still brain T3 puts on every reasoning row
+    // (thread-work-log.tsx:1105); the reasoning glyph's fallback is a tree
+    // of nodes, not a brain (ronda 1, captura 02).
+    if (quiet || seconds == null) {
+      return Icon(HIcons.psychology_outlined, size: size, color: color);
+    }
+    return ChatLiveIcon(
+      ChatLiveGlyph.reasoning,
+      live: true,
+      size: size,
+      color: color,
+    );
+  }
 }
 
 /// A word with a sheen that runs over its letters; still without a clock.

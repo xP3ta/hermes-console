@@ -76,10 +76,11 @@ void main() {
     // Owner (1.2.15): «cuando trabaja va como dando brincos… lo dejaría en
     // reposo siempre». The sprite on the island is its resting drawing in
     // EVERY state and never produces a frame of motion.
-    testWidgets('the sprite is the resting drawing, still, whatever Hermes is '
-        'doing: working, needs you, offline, failed, just finished', (
-      tester,
-    ) async {
+    // barra-1463 ronda 2 (the owner: «como la app oficial de Hermes»): the sprite
+    // breathes at rest and acts out what Hermes is doing; this supersedes
+    // QA 9493's «always still».
+    testWidgets('the sprite moves and acts out what Hermes is doing: '
+        'working, needs you, offline, failed, just finished', (tester) async {
       debugMascotSpritesStill = false;
       addTearDown(() => debugMascotSpritesStill = true);
       const live = ActivitySnapshot(turnActive: true, current: _tool);
@@ -130,26 +131,23 @@ void main() {
           justFinished: true,
         ),
       ];
-      int? restingCell;
       for (final request in requests) {
         await tester.pumpWidget(_app(_header(request)));
         await tester.pump();
         final finder = find.byType(MascotSprite);
         final sprite = tester.widget<MascotSprite>(finder);
         final reason = '${request.state.name} error=${request.error}';
-        expect(sprite.state, MascotState.idle, reason: reason);
-        expect(sprite.still, isTrue, reason: reason);
+        expect(
+          sprite.state,
+          mascotStateOfHeader(request.state),
+          reason: reason,
+        );
+        expect(sprite.still, isFalse, reason: reason);
         final view = tester.state(finder) as MascotSpriteDebugView;
-        expect(view.debugMoving, isFalse, reason: reason);
-        expect(view.debugPlaying, MascotState.idle, reason: reason);
-        restingCell ??= view.debugCell;
-        // Ten seconds on: the same cell, no timer ever armed.
-        for (var i = 0; i < 20; i++) {
-          await tester.pump(const Duration(milliseconds: 500));
-          expect(view.debugCell, restingCell, reason: reason);
-          expect(debugMascotActiveTimers, 0, reason: reason);
-        }
+        expect(view.debugMoving, isTrue, reason: reason);
       }
+      await tester.pumpWidget(const SizedBox());
+      expect(debugMascotActiveTimers, 0);
     });
 
     testWidgets('QA 9493: a room request keeps the members\' original faces; '

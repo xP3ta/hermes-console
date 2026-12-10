@@ -42,11 +42,15 @@ class KanbanSelectionBar extends StatelessWidget {
           ),
           child: Text(label),
         );
+    // Flota sobre el tablero sin sombra de elevación (L3b): la recorta la
+    // línea del chrome.
     return Material(
       key: const ValueKey('kanban-selection-bar'),
       color: colors.surfaceVariant,
-      elevation: 6,
-      borderRadius: BorderRadius.circular(HermesRadius.floating),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(HermesRadius.floating),
+        side: BorderSide(color: HermesChrome.of(colors).line),
+      ),
       child: Padding(
         padding: const EdgeInsets.symmetric(
           horizontal: HermesSpace.x3,

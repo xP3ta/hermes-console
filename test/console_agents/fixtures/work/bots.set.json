@@ -1,0 +1,32 @@
+{
+  "method": "bots.set",
+  "request": {
+    "jsonrpc": "2.0",
+    "id": 26,
+    "method": "bots.set",
+    "params": {
+      "profile": "atlas",
+      "autonomy": "auto"
+    }
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 26,
+    "result": {
+      "bot": {
+        "profile": "atlas",
+        "label": "Atlas",
+        "plugin_enabled": true,
+        "tools_loaded": [
+          "dashboard",
+          "gateway"
+        ],
+        "restart_required": false,
+        "tool_listed": null,
+        "autonomy": "auto",
+        "apps_allowed": [],
+        "wake": "unavailable"
+      }
+    }
+  }
+}

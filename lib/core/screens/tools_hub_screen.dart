@@ -33,6 +33,7 @@ class HermesToolDestination {
     this.subtitle,
     this.beforeOpen,
     this.onOpen,
+    this.searchTerms = const [],
   });
 
   final String id;
@@ -60,6 +61,11 @@ class HermesToolDestination {
   /// (the bot's card needs the Bots screen). The list calls it instead of
   /// pushing [builder], after [beforeOpen].
   final VoidCallback? onOpen;
+
+  /// More names the search of the list finds this row by: what lives inside
+  /// its screen and once had a row of its own (Caché inside Datos, Mascotas
+  /// inside Aspecto…). Never shown.
+  final List<String> searchTerms;
 }
 
 /// Opens [destination] from a list of destinations: says why when it cannot
@@ -167,7 +173,10 @@ class _ToolsHubScreenState extends State<ToolsHubScreen> {
         .where(
           (destination) =>
               destination.label.toLowerCase().contains(query) ||
-              destination.group.toLowerCase().contains(query),
+              destination.group.toLowerCase().contains(query) ||
+              destination.searchTerms.any(
+                (term) => term.toLowerCase().contains(query),
+              ),
         )
         .toList(growable: false);
   }

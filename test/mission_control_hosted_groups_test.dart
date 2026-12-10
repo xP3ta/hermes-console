@@ -1010,6 +1010,21 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('1 member'), findsOneWidget);
+    // A room needs 2 to 6 bots (Hermes Desktop `create-dialog.tsx`): one
+    // alone cannot be saved yet, and says why.
+    expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
+    expect(
+      find.byKey(const ValueKey('mission-hosted-create-members-range')),
+      findsOneWidget,
+    );
+    final reviewerRow = find.byKey(
+      const ValueKey('mission-hosted-create-member-reviewer'),
+    );
+    await tester.ensureVisible(reviewerRow);
+    await tester.pumpAndSettle();
+    await tester.tap(reviewerRow);
+    await tester.pumpAndSettle();
+    expect(find.text('2 members'), findsOneWidget);
     expect(tester.widget<FilledButton>(confirm).onPressed, isNotNull);
     expect(tester.takeException(), isNull);
   });
@@ -1711,7 +1726,15 @@ void main() {
     await tester.pumpAndSettle();
 
     Future<void> menu(String item) async {
-      await tester.longPress(find.byKey(const ValueKey('room-header')));
+      // The island at rest is hidden (no size); a long press on the title
+      // does what one on it did (tramo 12). Ronda 150 (9b3e93c0) moved the
+      // island's lane under the row, off the title.
+      await tester.longPress(
+        find.descendant(
+          of: find.byKey(const ValueKey('room-header-bar')),
+          matching: find.byKey(const ValueKey('chat-header-title-tap')),
+        ),
+      );
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(ValueKey('room-menu-$item')));
       await tester.pumpAndSettle();

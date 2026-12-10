@@ -83,7 +83,14 @@ void main() {
         Widget header(List<HostedGroupMember> members) => _shell(
           theme,
           RoomHeaderBar(
-            title: 'Sala de pruebas del equipo',
+            // Tramo 12 (f0981335, the owner): the faces are the room's logo in
+            // the header's one centred line, logo + title. The reference
+            // below is the same header with nobody in it, where the cluster
+            // is empty and that line re-centres: a title would then sit
+            // where the faces go and its glyphs would count as a halo. With
+            // no title the line does not move between the two shots, so
+            // «behind» is truly what is behind each face.
+            title: '',
             status: '',
             members: members,
             states: const {'m-astra': RoomTurnState.working},
@@ -100,6 +107,10 @@ void main() {
           header([for (final h in _bots.keys) _member(h)]),
         );
         await tester.pump(const Duration(seconds: 1));
+        expect(
+          find.byKey(const ValueKey('room-header-cluster')),
+          findsOneWidget,
+        );
         final report = await probeHalo(
           tester,
           faces: find.descendant(

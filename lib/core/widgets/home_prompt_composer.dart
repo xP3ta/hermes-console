@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 
 import '../theme/app_theme.dart';
 import 'attachment_source_sheet.dart';
+import 'chat/console_composer.dart' show ConsoleSendFace;
 import 'hermes_premium_ui.dart';
 import '../feedback/haptics.dart';
 
@@ -199,29 +200,17 @@ class _HomePromptComposerState extends State<HomePromptComposer> {
             size: 38,
             visual: HermesTactileActionVisual.quiet,
           ),
-          SizedBox.square(
-            dimension: 48,
-            child: Center(
-              child: HermesTactileAction(
-                key: const ValueKey('home-prompt-send'),
-                icon: canSubmit
-                    ? HIcons.arrow_upward_rounded
-                    : HIcons.graphic_eq_rounded,
-                semanticLabel: canSubmit
-                    ? widget.sendTooltip
-                    : widget.voiceTooltip,
-                onPressed: !widget.enabled
-                    ? null
-                    : canSubmit
-                    ? _submit
-                    : widget.onVoicePressed,
-                backgroundColor: colors.accent,
-                foregroundColor: colors.onAccent,
-                enabled: widget.enabled,
-                size: 42,
-                iconSize: canSubmit ? 20 : 21,
-              ),
-            ),
+          // v30 (owner, T3): the flat send of every chat box; with nothing
+          // written it stays the voice action, dim.
+          ConsoleSendFace(
+            key: const ValueKey('home-prompt-send'),
+            icon: canSubmit
+                ? HIcons.arrow_upward_rounded
+                : HIcons.graphic_eq_rounded,
+            tooltip: canSubmit ? widget.sendTooltip : widget.voiceTooltip,
+            onPressed: canSubmit ? _submit : widget.onVoicePressed,
+            enabled: widget.enabled,
+            quiet: !canSubmit,
           ),
         ],
       ),

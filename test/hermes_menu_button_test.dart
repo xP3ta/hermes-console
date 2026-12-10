@@ -216,9 +216,13 @@ void main() {
     });
   }
 
+  // r150-contraste (the owner): the system's high contrast no longer changes the
+  // look (HermesContrast.isHigh is always false). The opaque menu of the high
+  // contrast case below still holds because every surface is solid anyway
+  // (solido-1459), not because of high contrast.
   for (final reason in [
     'reduced motion',
-    'high contrast',
+    'high contrast (ignored: solid anyway)',
     'low RAM',
     'blur off',
   ]) {
@@ -236,7 +240,7 @@ void main() {
           app(
             onSelected: chosen.add,
             reduceMotion: reason == 'reduced motion',
-            highContrast: reason == 'high contrast',
+            highContrast: reason == 'high contrast (ignored: solid anyway)',
           ),
         );
         await tester.tap(find.byKey(const ValueKey('dots')));
